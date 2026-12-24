@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { setTimeout: sleep } = require('node:timers/promises');
 const execute = promisify(execFile);
 const { packagedAcceptance, ownedRoot, powershell } = require('./packaged-acceptance');
 const { windowsUpdateAcceptance } = require('./windows-update-acceptance');
@@ -21,7 +22,19 @@ async function uninstall(directory) {
   const files = (await fs.readdir(directory)).filter(name => /^Uninstall .*\.exe$/i.test(name));
   assert.equal(files.length, 1, 'Expected a single NSIS uninstaller.');
   await nsis(path.join(directory, files[0]));
-  assert.deepEqual(await installationState(), [], 'The test installation must be unregistered.');
+  // NSIS can exit its launcher before the temporary uninstaller finishes.
+  await waitForUnregistration();
+}
+async function waitForUnregistration({ readState = installationState, timeoutMs = 120000, intervalMs = 250 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let state;
+  do {
+    state = await readState();
+    if (state.length === 0) return;
+    if (Date.now() >= deadline) break;
+    await sleep(Math.min(intervalMs, Math.max(0, deadline - Date.now())));
+  } while (Date.now() <= deadline);
+  assert.deepEqual(state, [], 'The test installation must be unregistered.');
 }
 async function assertScope(directory, scope, version) {
   const state = await installationState(); assert.equal(state.length, 1);
@@ -74,4 +87,4 @@ if (require.main === module) {
   if (Object.values(values).some(value => !value)) { console.error('Required: --installer PATH --baseline-user PATH --baseline-machine PATH --root EMPTY_DIRECTORY --version VERSION'); process.exitCode = 1; }
   else windowsInstallAcceptance(values).catch(error => { console.error(error); process.exitCode = 1; });
 }
-module.exports = { windowsInstallAcceptance, installationState };
+module.exports = { windowsInstallAcceptance, installationState, waitForUnregistration };

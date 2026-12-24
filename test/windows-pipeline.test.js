@@ -7,6 +7,15 @@ const crypto = require('node:crypto');
 const { windowsChecksums } = require('../scripts/windows-checksums');
 const { ownedRoot, waitForAppState } = require('../scripts/packaged-acceptance');
 
+test('NSIS cleanup waits for child unregistration and fails if registration remains', async () => {
+  const { waitForUnregistration } = require('../scripts/windows-install-acceptance');
+  const registered = [{ scope: 'HKCU', DisplayVersion: '1.8.1', InstallLocation: 'test installation' }];
+  let calls = 0;
+  await waitForUnregistration({ readState: async () => ++calls < 3 ? registered : [], intervalMs: 1, timeoutMs: 1000 });
+  assert.equal(calls, 3);
+  await assert.rejects(waitForUnregistration({ readState: async () => registered, timeoutMs: 0 }), /must be unregistered/);
+});
+
 test('historical installer overrides preserve the builder publish configuration and installation modes', async t => {
   const { baselineBuildConfig } = require('../scripts/build-windows-baseline');
   const { getConfig, validateConfiguration } = require('app-builder-lib/out/util/config/config');
