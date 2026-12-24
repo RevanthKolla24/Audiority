@@ -10,6 +10,7 @@ public static extern bool PostMessageW(System.IntPtr window, uint message, Syste
 '@
 $processName = [IO.Path]::GetFileName($Executable).Replace("'", "''")
 $deadline = [DateTime]::UtcNow.AddSeconds(45)
+$seen = @()
 while ([DateTime]::UtcNow -lt $deadline) {
   $processes = Get-CimInstance Win32_Process -Filter "Name = '$processName'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -and $_.ExecutablePath -eq $Executable -and $_.CommandLine.Contains($Profile) }
@@ -17,9 +18,9 @@ while ([DateTime]::UtcNow -lt $deadline) {
     $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$process.ProcessId)
     $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $condition)
     foreach ($window in $windows) {
+      $seen = @($window.Current.ClassName, $window.Current.Name)
       $name = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Restore Queue')
-      $type = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-      $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.AndCondition]::new($name, $type))
+      $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $name)
       if ($null -ne $button) {
         $invoke = $null
         if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
@@ -52,4 +53,4 @@ while ([DateTime]::UtcNow -lt $deadline) {
   }
   Start-Sleep -Milliseconds 100
 }
-throw 'The expected acceptance-process Restore Queue dialog was not found.'
+throw "The expected acceptance-process Restore Queue dialog was not found (processes=$(@($processes).Count), windows=$($seen -join ', '))."

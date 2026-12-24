@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
+const execute = require('node:util').promisify(require('node:child_process').execFile);
 const repository = path.resolve(__dirname, '..');
 const windows = process.platform === 'win32';
 const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -71,7 +72,9 @@ test('Windows restore automation activates the named native dialog for an isolat
   child = spawn(executable, [fixture], { env, stdio: 'pipe' });
   exited = once(child, 'exit');
   let stderr = ''; child.stderr.on('data', chunk => { stderr += chunk; });
-  execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', path.join(repository, 'scripts/restore-windows-dialog.ps1'), '-Executable', executable, '-Profile', root], { timeout: 50000, stdio: 'pipe' });
+  try {
+    await execute(powershell, ['-NoProfile', '-NonInteractive', '-File', path.join(repository, 'scripts/restore-windows-dialog.ps1'), '-Executable', executable, '-Profile', root], { timeout: 50000 });
+  } catch (error) { error.message += `\nElectron diagnostics: ${stderr}`; throw error; }
   const [code] = await exited;
   assert.equal(code, 0, stderr);
 });
