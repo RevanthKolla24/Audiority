@@ -1,7 +1,6 @@
 /*
  * preload.js
  * Isolated bridge between the UI and Electron. Exposes named operations instead of unrestricted Node.js access. Guide: request methods; dropped-file paths; backend update subscription.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 // main.js enables contextIsolation (separate JS worlds), sandbox (restricted renderer),
@@ -9,12 +8,23 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 // invoke sends a request to ipcMain and returns a Promise; on listens for pushed updates.
 contextBridge.exposeInMainWorld('audiority', {
   platform: process.platform,
+  getStartupState: () => ipcRenderer.invoke('get-startup-state'),
   getSetup: () => ipcRenderer.invoke('get-setup'),
+  testSample: (id, position) => ipcRenderer.invoke('test-sample', id, position),
+  cancelSample: () => ipcRenderer.invoke('cancel-sample'),
+  cancelPreview: () => ipcRenderer.invoke('cancel-preview'),
+  forgetOutput: id => ipcRenderer.invoke('forget-output', id),
   previewProfile: value => ipcRenderer.invoke('preview-profile', value),
+  previewProfileTracks: (value, id) => ipcRenderer.invoke('preview-profile-tracks', value, id),
+  retryWithoutNormalization: id => ipcRenderer.invoke('retry-without-normalization', id),
+  retryItem: id => ipcRenderer.invoke('start', { jobId: id }),
+  setTrackReplaceOriginal: (id, index, value) => ipcRenderer.invoke('set-track-replace-original', id, index, value),
+  setTrackCopyOnly: (id, index, value) => ipcRenderer.invoke('set-track-copy-only', id, index, value),
   profileOperation: action => ipcRenderer.invoke('profile-operation', action),
   pickFiles: () => ipcRenderer.invoke('pick-files'),
   pickImportFolder: () => ipcRenderer.invoke('pick-import-folder'),
   cancelImport: () => ipcRenderer.invoke('cancel-import'),
+  retryInspection: id => ipcRenderer.invoke('retry-inspection', id),
   getAppearance: () => ipcRenderer.invoke('get-appearance'),
   getAppSettings: () => ipcRenderer.invoke('get-app-settings'),
   getUpdateState: () => ipcRenderer.invoke('get-update-state'),
@@ -23,7 +33,8 @@ contextBridge.exposeInMainWorld('audiority', {
   saveAppSettings: value => ipcRenderer.invoke('save-app-settings', value),
   getStatistics: () => ipcRenderer.invoke('get-statistics'),
   statisticsOperation: action => ipcRenderer.invoke('statistics-operation', action),
-  exportDiagnostics: () => ipcRenderer.invoke('export-diagnostics'),
+  getDiagnostics: options => ipcRenderer.invoke('get-diagnostics', options),
+  exportDiagnostics: options => ipcRenderer.invoke('export-diagnostics', options),
   themeOperation: action => ipcRenderer.invoke('theme-operation', action),
   updateThemeIcon: dataURL => ipcRenderer.invoke('update-theme-icon', dataURL),
   addFiles: files => ipcRenderer.invoke('add-files', files.map(file => webUtils.getPathForFile(file))),
@@ -39,5 +50,6 @@ contextBridge.exposeInMainWorld('audiority', {
   resume: () => ipcRenderer.invoke('resume'),
   clear: () => ipcRenderer.invoke('clear'),
   reveal: id => ipcRenderer.invoke('reveal', id),
+  openCatalogReference: source => ipcRenderer.invoke('open-catalog-reference', source),
   onUpdate: callback => { ipcRenderer.on('update', (_event, update) => callback(update)); }
 });

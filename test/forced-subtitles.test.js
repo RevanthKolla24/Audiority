@@ -32,7 +32,7 @@ test('title-based forced flags preserve ASS and dispositions after language filt
     assert.equal(retained[0].disposition.default, 1);
     assert.equal(retained[0].disposition.hearing_impaired, 1);
     assert.ok(retained.every(s => s.codec_name === 'ass'));
-    await engine.verifySubtitles(item, result.output);
+    await engine.verifyCopiedStreams(item, result.output);
     // Compare only content hashes: forced disposition is intentionally changed.
     const hashes = async (file, selector) => {
       const probe = JSON.parse((await run(tools.ffprobe, ['-v', 'error', '-select_streams', selector, '-show_streams', '-show_packets', '-show_data_hash', 'sha256', '-show_entries', 'stream=extradata_hash:packet=data_hash', '-of', 'json', file])).stdout);

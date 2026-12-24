@@ -11,7 +11,12 @@ test('installer targets use explicit agreements and bundle prepared tools', asyn
   assert.deepEqual(build.mac.target, ['dmg', 'zip']);
   assert.deepEqual(build.publish, [{ provider: 'github', owner: 'RevanthKolla24', repo: 'Audiority' }]);
   assert.deepEqual(build.win.target, ['nsis']);
-  assert.equal(build.nsis.perMachine, true);
+  assert.equal(build.nsis.perMachine, false);
+  assert.equal(build.nsis.selectPerMachineByDefault, false);
+  assert.equal(build.nsis.allowElevation, true);
+  assert.equal(build.win.signExecutable, false);
+  assert.ok(build.files.includes('!**/.DS_Store'));
+  for (const script of ['start', 'test:ui', 'test:ui:windows']) assert.ok(scripts[script].startsWith('node scripts/run-electron.js '));
   assert.equal(build.nsis.oneClick, false);
   assert.equal(build.nsis.allowToChangeInstallationDirectory, true);
   assert.equal(build.nsis.license, 'build/license.txt');
@@ -30,8 +35,11 @@ test('installer targets use explicit agreements and bundle prepared tools', asyn
   assert.ok(fs.readFileSync(path.join(root, build.dmg.license), 'utf8').includes('MIT License'));
   assert.ok(build.mac.extraResources.some(r => r.from === 'legal-tools' && r.to === 'tools'));
   assert.ok(build.win.extraResources.some(r => r.from === 'legal-tools-win' && r.to === 'tools'));
+  for (const [target, folder] of [['mac', 'mac-arm64'], ['win', 'win-x64']]) assert.ok(build[target].extraResources.some(resource => resource.from === `build/native/${folder}` && resource.to === 'native' && resource.filter.includes('manifest.json')));
+  assert.equal(scripts.prestart, 'node scripts/prepare-native.js');
+  assert.equal(scripts.pretest, scripts.prestart);
   assert.ok(build.extraResources.some(r => r.from === build.dmg.license && r.to === 'license.txt'));
-  assert.ok(scripts.pack.startsWith('npm run prepare:tools &&'));
+  assert.ok(scripts.pack.startsWith('npm run prepare:tools -- --host &&'));
   assert.ok(scripts['dist:mac'].startsWith('npm run prepare:tools -- mac &&'));
   assert.ok(scripts['dist:win'].startsWith('npm run prepare:tools -- win &&'));
 });
@@ -59,7 +67,10 @@ for (const newline of ['\n', '\r\n']) test(`release builds have read-only tokens
   assert.match(workflow, /  publish:[\s\S]*?    permissions:\n      contents: write/);
   const actions = [...workflow.matchAll(/uses: ([^\s#]+)/g)].map(match => match[1]);
   assert.ok(actions.length >= 5);
-  for (const action of actions) assert.match(action, /^[\w.-]+\/[\w.-]+@[a-f0-9]{40}$/);
+  for (const action of actions) {
+    if (action === './.github/actions/windows-acceptance') continue;
+    assert.match(action, /^[\w.-]+\/[\w.-]+@[a-f0-9]{40}$/);
+  }
   assert.equal((workflow.match(/persist-credentials: false/g) || []).length,
     actions.filter(action => action.startsWith('actions/checkout@')).length);
 });

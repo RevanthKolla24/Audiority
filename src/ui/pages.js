@@ -1,10 +1,16 @@
 /*
  * ui/pages.js
  * Renderer-side Settings and Statistics pages. Shares renderer helpers and asks the backend to save validated data. Guide: preferences; palette previews; page navigation; statistics; events.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 let currentPage = 'queue', preferencesData;
 let preferencesDirty = false;
+function renderThreadingCapabilities(capabilities) {
+  const known = capabilities && Object.values(capabilities).every(value => typeof value === 'boolean');
+  const unsupported = known && Object.values(capabilities).every(value => value === false);
+  $('pref-threads').disabled = !!unsupported;
+  $('threading-support').textContent = unsupported ? 'These audio encoders do not support multiple threads. Your saved limit is retained for builds that do.' : known ? 'The limit applies only to encoders that support multiple threads.' : 'Encoder support is checked when media tools are first used. This limit does not control verification scans.';
+}
+api.onUpdate(update => { if (update.type === 'tool-capabilities') renderThreadingCapabilities(update.encoderThreading); });
 function updatePreferencesDraftState() {
   $('settings-dirty').textContent = preferencesDirty ? 'Unsaved changes' : '';
   $('settings-discard').hidden = !preferencesDirty;
@@ -21,7 +27,7 @@ $('update-check').addEventListener('click', () => safe(async () => renderUpdateS
 $('update-install').addEventListener('click', () => safe(async () => renderUpdateState(await api.installUpdate())));
 api.onUpdate(update => { if (update.type === 'app-update') renderUpdateState(update.state); });
 safe(async () => renderUpdateState(await api.getUpdateState()));
-const preferenceBooleans = ['trashOriginals', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'clearCompletedOnRestart', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames'];
+const preferenceBooleans = ['convertTextSubtitlesToSrt', 'trashOriginals', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'clearCompletedOnRestart', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames'];
 // Apply preferences: receives value. Updates state or visible controls; callers use the side effect.
 function applyPreferences(value) {
   document.documentElement.classList.toggle('compact', value.compact);
@@ -32,12 +38,14 @@ function fillPreferences(data) {
   preferencesDirty = false;
   updatePreferencesDraftState();
   preferencesData = data;
+  updateWatchControls();
   $('pref-watchEnabled').checked = data.preferences.watchEnabled;
   $('settings-watch-folder').textContent = data.preferences.watchFolder || 'No watch folder selected';
   $('pref-allowedLanguages').value = (data.preferences.allowedLanguages || []).join(', ');
   for (const key of preferenceBooleans) $(`pref-${key}`).checked = data.preferences[key];
   for (const key of ['threads', 'inspectionConcurrency', 'outputSuffix']) $(`pref-${key}`).value = data.preferences[key];
   $('pref-performanceMode').value = data.preferences.performanceMode || 'balanced';
+  renderThreadingCapabilities(data.encoderThreading);
   $('settings-output').textContent = data.outputDirectory || 'No output folder selected';
   $('settings-result').textContent = data.warning || '';
   applyPreferences(data.preferences);
@@ -57,7 +65,7 @@ function renderPresetThemes() {
   for (const mode of ['light', 'dark']) {
     parent.append(element('h3', '', mode === 'light' ? 'Light' : 'Dark & high contrast'));
     for (const theme of appearanceData.builtins.filter(t => t.mode === mode)) {
-      const button = element('button', 'theme-preset'); button.type = 'button';
+      const button = element('button', 'theme-preset'); button.disabled = themePending; button.type = 'button';
       button.setAttribute('aria-pressed', String(theme.id === appearanceData.state.activeId));
       const palette = element('span', 'palette');
       for (const token of ['background', 'surface', 'accent', 'text']) { const swatch = element('i'); swatch.style.backgroundColor = theme.colors[token]; palette.append(swatch); }
@@ -80,7 +88,7 @@ function showPage(page) {
   $('setup').hidden = page !== 'queue' || !!savedSettings;
   $('workspace').hidden = page !== 'queue' || !savedSettings;
   for (const name of ['queue', 'settings', 'statistics']) { if (page === name) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current'); }
-  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Statistics' : savedSettings ? 'Conversion queue' : 'Create a playback profile';
+  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create a playback profile';
   if (page === 'queue') render();
 }
 // A slow page request must never override a newer navigation choice or profile draft.
@@ -117,7 +125,7 @@ $('settings-discard').addEventListener('click', () => safe(async () => {
   if (version === preferencesEditVersion) fillPreferences(data);
 }));
 $('app-settings-form').addEventListener('submit', event => { event.preventDefault(); safe(async () => {
-  if ($('settings-save').disabled) return;
+  if (!preferencesData || $('settings-save').disabled) return;
   const pageVersion = navigationVersion, editVersion = preferencesEditVersion, originalData = preferencesData;
   const value = { ...preferencesData.preferences };
   value.watchEnabled = $('pref-watchEnabled').checked;
@@ -128,31 +136,54 @@ $('app-settings-form').addEventListener('submit', event => { event.preventDefaul
   value.performanceMode = $('pref-performanceMode').value;
   $('settings-save').disabled = true;
   $('settings-discard').disabled = true;
+  updateWatchControls();
   try {
     const data = await api.saveAppSettings(value);
     if (pageVersion !== navigationVersion || profileEditing || preferencesData !== originalData) return;
     if (editVersion === preferencesEditVersion) {
       fillPreferences(data);
-      $('settings-result').textContent = 'Settings saved.';
+      $('settings-result').textContent = data.warning || 'Settings saved.';
     } else {
       $('settings-result').textContent = 'Submitted settings saved. Your newer edits are not saved yet.';
     }
   }
-  finally { $('settings-save').disabled = false; $('settings-discard').disabled = false; }
+  finally { $('settings-save').disabled = false; $('settings-discard').disabled = false; updateWatchControls(); }
 }); });
 $('settings-pick-output').addEventListener('click', () => safe(chooseOutputFolder));
+let pickingWatchFolder = false;
+function updateWatchControls() {
+  const busy = !preferencesData || startupBusy || recoveryBusy || importing || running || managingProfiles || pickingWatchFolder || $('settings-save').disabled;
+  $('settings-pick-watch').disabled = busy;
+  $('settings-clear-watch').disabled = busy || !preferencesData.preferences.watchFolder;
+}
+function editWatchFolder(folder) {
+  preferencesData.preferences.watchFolder = folder;
+  if (!folder) $('pref-watchEnabled').checked = false;
+  $('settings-watch-folder').textContent = folder || 'No watch folder selected';
+  preferencesEditVersion++;
+  preferencesDirty = true;
+  updatePreferencesDraftState();
+  updateWatchControls();
+}
+$('settings-clear-watch').addEventListener('click', () => editWatchFolder(''));
 $('settings-pick-watch').addEventListener('click', () => safe(async () => {
-  const folder = await api.pickWatchFolder();
-  if (folder) { preferencesEditVersion++; preferencesDirty = true; updatePreferencesDraftState(); preferencesData.preferences.watchFolder = folder; $('settings-watch-folder').textContent = folder; }
+  if (!preferencesData || pickingWatchFolder) return;
+  const original = preferencesData;
+  pickingWatchFolder = true;
+  updateWatchControls();
+  try {
+    const folder = await api.pickWatchFolder();
+    if (folder && preferencesData === original) editWatchFolder(folder);
+  } finally { pickingWatchFolder = false; updateWatchControls(); }
 }));
 $('settings-edit-profile').addEventListener('click', () => safe(async () => { if (!savedSettings) throw new Error('Create a playback profile first.'); showPage('queue'); openSetup(); }));
 $('settings-diagnostics').addEventListener('click', () => safe(() => api.exportDiagnostics()));
-const gb = bytes => `${(bytes / 1e9).toFixed(2)} GB`;
+const gb = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e3).toFixed(1)} kB`;
 // Render statistics: receives { stats, warning, enabled }. Updates state or visible controls; callers use the side effect.
 function renderStatistics({ stats, warning, enabled }) {
   $('stats-note').textContent = `${enabled ? 'Local recording enabled' : 'Recording paused'} · Since ${new Date(stats.since).toLocaleDateString()}. Source GB means full source files producing verified outputs, not audio bytes encoded. GB is decimal. History starts with this feature; repeat exports count as separate jobs. ${warning || ''}`;
   const t = stats.totals; const cards = $('stats-cards'); cards.replaceChildren();
-  for (const [label, value] of [['Files converted', t.completed], ['Source data processed', gb(t.sourceBytes)], ['Output written', gb(t.outputBytes)], ['Tracks re-encoded', t.encoded], ['DTS cores extracted', t.extracted], ['Tracks downmixed', t.downmixed], ['Tracks copied in outputs', t.copied], ['Processing time', `${(t.processingSeconds / 3600).toFixed(2)} h`], ['Media duration', `${(t.mediaSeconds / 3600).toFixed(2)} h`], ['Failed attempts', t.failed], ['Cancelled attempts', t.cancelled]]) {
+  for (const [label, value] of [['Files converted', t.completed], ['Source data processed', gb(t.sourceBytes)], ['Output written', gb(t.outputBytes)], ['Tracks re-encoded', t.encoded], ['DTS cores extracted', t.extracted], ['Tracks downmixed', t.downmixed], ['Source tracks copied without conversion', t.copied], ['Processing time', `${(t.processingSeconds / 3600).toFixed(2)} h`], ['Media duration', `${(t.mediaSeconds / 3600).toFixed(2)} h`], ['Failed attempts', t.failed], ['Cancelled attempts', t.cancelled]]) {
     const card = element('div', 'stat-card'); card.append(element('span', 'meta', label), element('strong', '', String(value))); cards.append(card);
   }
   const breakdown = (id, entries) => { const parent = $(id); parent.replaceChildren(); if (!entries.length) parent.append(element('p', 'meta', 'No activity yet.')); for (const [label, value] of entries) { const row = element('div', 'stats-row'); row.append(element('span', '', label), element('span', '', String(value))); parent.append(row); } };
@@ -164,14 +195,28 @@ function renderStatistics({ stats, warning, enabled }) {
 $('stats-refresh').addEventListener('click', () => safe(async () => renderStatistics(await api.getStatistics())));
 for (const action of ['export', 'reset']) $(`stats-${action}`).addEventListener('click', () => safe(async () => renderStatistics(await api.statisticsOperation(action))));
 api.onUpdate(update => { if (update.type === 'statistics-changed' && currentPage === 'statistics') safe(async () => renderStatistics(await api.getStatistics())); });
-safe(async () => { const data = await api.getAppSettings(); fillPreferences(data); $('app-version').textContent = `Audiority ${data.version}`; render(); });
+safe(async () => { const data = await api.getAppSettings(); fillPreferences(data); $('app-version').textContent = `Audiority ${data.version}${data.buildId ? ` · ${data.buildId}` : ''}`; render(); });
+
+// Panels share one form so switching categories does not discard drafts.
+function showSettingsCategory(category) {
+  for (const panel of document.querySelectorAll('[data-settings-panel]')) panel.hidden = panel.dataset.settingsPanel !== category;
+  $('appearance-panel').hidden = category !== 'appearance';
+  $('about-panel').hidden = category !== 'privacy';
+  for (const button of document.querySelectorAll('[data-settings]')) {
+    if (button.dataset.settings === category) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  }
+}
+for (const button of document.querySelectorAll('[data-settings]')) button.addEventListener('click', () => showSettingsCategory(button.dataset.settings));
+// Show the invalid field's category before native form validation focuses it.
+$('app-settings-form').addEventListener('invalid', event => {
+  const panel = event.target.closest('[data-settings-panel]');
+  if (panel) showSettingsCategory(panel.dataset.settingsPanel);
+}, true);
+showSettingsCategory('files');
 
 // Keep secondary explanations available without burying everyday settings.
-for (const [id, title] of [['settings-watch-folder', 'How watch-folder imports work'], ['theme-presets', 'Choose a color theme']]) {
-  const node = $(id);
-  const content = id === 'theme-presets' ? node : node.parentElement.querySelector('p.meta:last-child');
-  const details = element('details', 'settings-explanation');
-  details.append(element('summary', '', title));
-  content.before(details);
-  details.append(content);
-}
+const themeChoices = element('details', 'settings-explanation');
+themeChoices.append(element('summary', '', 'Browse theme presets'));
+$('theme-presets').before(themeChoices);
+themeChoices.append($('theme-presets'));

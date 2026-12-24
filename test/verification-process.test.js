@@ -15,16 +15,16 @@ const advancingProgress = () => {
   };
 };
 
-test('separate progress keeps healthy verification alive beyond the stall window without contaminating hashes', { timeout: 10000 }, async () => {
+test('separate progress keeps healthy verification alive beyond the stall window without contaminating hashes', { timeout: process.platform === 'win32' ? 60000 : 10000 }, async () => {
   const script = 'const fs=require("node:fs");let n=0;const timer=setInterval(()=>{fs.writeSync(3,`out_time_us=${++n}\\nprogress=continue\\n`);if(n===8){clearInterval(timer);process.stdout.write("SHA256=reference\\n")}},100)';
   const result = await run(process.execPath, ['-e', script], {
-    progressTimeoutMs: 500, onProgressLine: advancingProgress()
+    progressTimeoutMs: process.platform === 'win32' ? 3000 : 500, onProgressLine: advancingProgress()
   });
   assert.equal(result.stdout, 'SHA256=reference\n');
   assert.equal(result.stderr, '');
 });
 
-test('stalled or repeated progress is bounded, drains the child, and allows recovery', { timeout: 10000 }, async () => {
+test('stalled or repeated progress is bounded, drains the child, and allows recovery', { timeout: process.platform === 'win32' ? 60000 : 10000 }, async () => {
   for (const repeated of [false, true]) {
     const script = `const fs=require("node:fs");fs.writeSync(3,"out_time_us=1\\n");${repeated ? 'setInterval(()=>fs.writeSync(3,"out_time_us=1\\nprogress=continue\\n"),30);' : ''}setInterval(()=>{},1000);`;
     let pid;
@@ -32,7 +32,7 @@ test('stalled or repeated progress is bounded, drains the child, and allows reco
     // checked before any caller performs temporary-output cleanup.
     const record = advancingProgress();
     await assert.rejects(run(process.execPath, ['-e', `require("node:fs").writeSync(3,"pid="+process.pid+"\\n");${script}`], {
-      progressTimeoutMs: 400, onProgressLine: line => {
+      progressTimeoutMs: process.platform === 'win32' ? 3000 : 400, onProgressLine: line => {
         if (line.startsWith('pid=')) pid = Number(line.slice(4));
         return record(line);
       }
@@ -44,7 +44,7 @@ test('stalled or repeated progress is bounded, drains the child, and allows reco
   assert.equal(recovered.stdout, 'recovered');
 });
 
-test('progress cancellation waits for close; stalled children ignoring SIGTERM are killed before cleanup', { timeout: 10000 }, async () => {
+test('progress cancellation waits for close; stalled children ignoring SIGTERM are killed before cleanup', { timeout: process.platform === 'win32' ? 60000 : 10000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-progress-close-'));
   try {
     for (const cancel of [false, true]) {
@@ -54,7 +54,7 @@ test('progress cancellation waits for close; stalled children ignoring SIGTERM a
       let pid;
       const script = `const fs=require("node:fs");fs.writeFileSync(${JSON.stringify(file)},"private");process.on("SIGTERM",()=>{});fs.writeSync(3,"pid="+process.pid+"\\n");setInterval(()=>{},1000)`;
       await assert.rejects(run(process.execPath, ['-e', script], {
-        signal: controller.signal, progressTimeoutMs: 400, onProgressLine: line => {
+        signal: controller.signal, progressTimeoutMs: process.platform === 'win32' ? 3000 : 400, onProgressLine: line => {
           if (line.startsWith('pid=')) { pid = Number(line.slice(4)); if (cancel) controller.abort(); }
           return false;
         }

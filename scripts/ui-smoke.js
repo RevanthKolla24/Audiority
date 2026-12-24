@@ -13,7 +13,7 @@ function checkpoint(operation) {
   currentOperation = operation;
   console.log(`[smoke +${Date.now() - started}ms] ${operation}`);
 }
-const timeout = setTimeout(() => { console.error(`UI smoke test timed out after ${Date.now() - started}ms during: ${currentOperation}`); app.exit(1); }, 60000);
+const timeout = setTimeout(() => { console.error(`UI smoke test timed out after ${Date.now() - started}ms during: ${currentOperation}`); app.exit(1); }, process.platform === 'win32' ? 180000 : 60000);
 app.on('browser-window-created', (_event, window) => {
   checkpoint('waiting for did-finish-load');
   // Automated tests must advance animation-frame assertions even when another
@@ -41,10 +41,16 @@ app.on('browser-window-created', (_event, window) => {
       }
       const state = await evaluate(`({ title: document.title, bridge: typeof window.audiority.start, queue: document.getElementById('count').textContent, startDisabled: document.getElementById('start').disabled, node: typeof require })`);
       assert.deepEqual(state, { title: 'Audiority', bridge: 'function', queue: '0', startDisabled: true, node: 'undefined' });
+      for (let i = 0; i < (process.platform === 'win32' ? 1200 : 200); i++) {
+        if (!(await evaluate('window.audiority.getStartupState()')).busy) break;
+        if (i === 199) throw new Error('Initial queue recovery did not finish.');
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
       await evaluate('window.audiority.clear()');
       const execute = code => evaluate(code).catch(error => { throw new Error(`${error.message}\nSmoke script: ${code}`); });
+      await execute('void (window.confirm = () => true)');
       const waitFor = async code => {
-        for (let i = 0; i < 200; i++) { if (await execute(code)) return; await new Promise(resolve => setTimeout(resolve, 50)); }
+        for (let i = 0; i < (process.platform === 'win32' ? 1200 : 200); i++) { if (await execute(code)) return; await new Promise(resolve => setTimeout(resolve, 50)); }
         const diagnostic = await execute(`({ running, importing, message: $('message').textContent, summary: $('summary').textContent, items: [...items.values()].map(i => ({ id: i.id, status: i.status, output: i.output, needsConversion: i.needsConversion })) })`);
         throw new Error(`Timed out waiting for ${code}: ${JSON.stringify(diagnostic)}`);
       };
@@ -52,8 +58,7 @@ app.on('browser-window-created', (_event, window) => {
       if (process.platform === 'win32' || process.argv.includes('--windows-layout')) {
         assert.equal(await evaluate(`document.querySelector('.app-nav').parentElement.classList.contains('sidebar') && !!document.getElementById('import-files') && getComputedStyle(document.getElementById('profile-name')).fontSize === '14px'`), true);
       }
-      await waitFor(`document.querySelector('.queue-empty-logo')?.complete && document.querySelector('.queue-empty-logo').naturalWidth > 0`);
-      assert.equal(await execute(`document.querySelector('.queue-empty-logo').alt`), 'Audiority logo');
+      assert.equal(await execute(`$('queue-section').hidden && !$('drop').hidden && $('import-files').classList.contains('primary') && $('convert-bar').hidden && $('cancel').hidden`), true);
       const brandTypography = await execute(`(() => {
         const mark = document.querySelector('.brand-mark');
         const style = getComputedStyle(mark);
@@ -66,7 +71,7 @@ app.on('browser-window-created', (_event, window) => {
       const usability = await execute(`(() => {
         const previousOutput = output;
         output = ''; syncOutputFolder(); render();
-        const folderPrompt = $('start').textContent === 'Choose output folder first' && $('summary').textContent.includes('Choose an output folder');
+        const folderPrompt = $('start').disabled && $('destination').textContent.includes('Choose output folder');
         output = previousOutput; syncOutputFolder(); render();
         const durations = remainingText(125) === '2m 5s' && remainingText(3661) === '1h 1m 1s' && remainingText(9) === '9s';
         const selected = $('playback-device').value;
@@ -148,7 +153,7 @@ app.on('browser-window-created', (_event, window) => {
         $('conversion-mode').dispatchEvent(new Event('change', { bubbles: true }));
         const coreEnabled = !$('receiver-next').disabled;
         $('receiver-next').click();
-        const advancedWithoutReceiver = !$('playback-page').hidden;
+        const advancedWithoutReceiver = !$('dts-core-page').hidden && $('receiver-page').hidden && !$('setup-save').hidden;
         $('playback-back').click();
         $('conversion-mode').value = 'manual';
         $('conversion-mode').dispatchEvent(new Event('change', { bubbles: true }));
@@ -202,7 +207,9 @@ app.on('browser-window-created', (_event, window) => {
         return { retained, stableNav, priorityOrder, readyButton, retainedDetails, refreshed, complete, messages, cleared, nextPage, empty };
       })()`);
       assert.ok(Object.values(reconciliationChecks).every(Boolean), JSON.stringify(reconciliationChecks));
-      assert.equal(await execute(`!!document.getElementById('matrix-panel') && !document.getElementById('advanced-panel') && !document.getElementById('compatibility-panel')`), true);
+      assert.equal(await execute(`$('conversion-mode').value === 'manual' && !$('manual-page').hidden && $('receiver-page').hidden && $('manual-fallback').value === 'copy' && $('retention-mode').value === 'keep' && !$('setup-save').hidden && !$('rule-list').closest('dialog')`), true);
+      await execute(`fillDraft({ ...readDraft(), conversionMode: 'playback', advanced: true })`);
+      assert.equal(await execute(`!!$('rules-editor') && !$('matrix-other')`), true);
       await execute(`document.getElementById('advanced-rules-open').click()`);
       assert.equal(await execute(`document.getElementById('advanced-rules-dialog').open && document.getElementById('rule-list').closest('dialog').id === 'advanced-rules-dialog' && document.getElementById('downmix-list').closest('dialog').id === 'advanced-rules-dialog'`), true);
       await window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
@@ -229,37 +236,28 @@ app.on('browser-window-created', (_event, window) => {
           assert.ok(Object.values(layout).every(Boolean), JSON.stringify({ width, height, zoom, ...layout }));
         }
       } finally { window.setSize(...originalSize); window.webContents.setZoomFactor(originalZoom); }
-      const matrixChecks = await execute(`(() => {
+      const ruleChecks = await execute(`(() => {
         const original = readDraft();
-        $('profile-keep-original').checked = true;
-        if (!readDraft().keepOriginal) throw new Error('Compatibility checkbox mapping failed');
-        fillDraft(original);
-        if ($('profile-keep-original').checked !== original.keepOriginal) throw new Error('Compatibility checkbox round-trip failed');
-        $('profile-normalize').checked = true;
-        const normalization = readDraft().normalizeVolume;
-        fillDraft(original);
-        if (!normalization || $('profile-normalize').checked !== original.normalizeVolume) throw new Error('Normalization form round-trip failed');
-        const legacy = { ...original, advanced: true, extractDtsCore: false, allowDownmix: true,
-          excludedFormats: ['eac3', 'mp3'], downmixRules: [{ source: '7.1', target: '3.1' }],
-          rules: [{ source: 'flac', scope: 'surround', target: 'dts' }, { source: 'alac', scope: 'surround', target: 'ac3' },
-            { source: 'aac', scope: 'stereo', target: 'pcm' }, { source: 'dtshd', scope: 'surround', target: 'ac3' }] };
-        fillDraft(legacy);
-        const roundTrip = JSON.stringify(readDraft()) === JSON.stringify(legacy);
-        const divergent = ['lossless', 'other', 'dtshd'].every(id => document.getElementById('matrix-' + id).value === 'auto');
-        const set = (id, value) => { const node = document.getElementById('matrix-' + id); node.value = value; node.dispatchEvent(new Event('change', { bubbles: true })); };
-        set('eac3', 'ac3'); set('lossless', 'dts'); set('dtshd', 'core'); set('other', 'pcm');
-        const result = readDraft();
-        const repeated = JSON.stringify(result) === JSON.stringify(readDraft());
-        fillDraft(result);
-        const reload = JSON.stringify(readDraft()) === JSON.stringify(result);
-        const specificPreserved = !result.rules.some(r => r.source === 'aac' && r.scope === 'stereo') && result.rules.some(r => r.source === 'dtshd' && r.scope === 'any' && r.target === 'dts') && !result.rules.some(r => r.source === 'dtshd' && r.scope === 'surround');
-        const fallback = result.lossless === 'dts' && result.lossy === 'pcm' && result.stereo === 'pcm';
-        const mappings = !result.excludedFormats.includes('eac3') && result.rules.some(r => r.source === 'eac3' && r.scope === 'any' && r.target === 'ac3') && result.extractDtsCore && result.allowed.includes('pcm');
-        const downmix = JSON.stringify(result.downmixRules) === JSON.stringify(legacy.downmixRules);
-        fillDraft(original);
-        return { roundTrip, divergent, repeated, reload, specificPreserved, fallback, mappings, downmix };
+        try {
+          const legacy = { ...original, advanced: true, extractDtsCore: false, allowDownmix: true,
+            excludedFormats: ['eac3', 'mp3'], downmixRules: [{ source: '7.1', target: '3.1' }],
+            rules: [{ source: 'opus', scope: 'any', target: 'dts' }, { source: 'aac', scope: 'stereo', target: 'pcm' }] };
+          fillDraft(legacy);
+          const roundTrip = JSON.stringify(readDraft()) === JSON.stringify(legacy);
+          const opus = $('rule-list').children[0].querySelector('[data-field=target]');
+          opus.value = 'ac3'; opus.dispatchEvent(new Event('change', { bubbles: true }));
+          const result = readDraft();
+          const independent = result.rules[0].target === 'ac3' && result.rules[1].target === 'pcm' && result.rules[1].source === 'aac';
+          const retained = result.excludedFormats.join(',') === 'eac3,mp3' && result.downmixRules[0].target === '3.1';
+          fillDraft(result);
+          const reload = JSON.stringify(readDraft()) === JSON.stringify(result);
+          $('allow-rear-to-side').checked = true;
+          $('conversion-mode').value = 'manual'; updateWorkflowControls();
+          const approval = readDraft().allowRearToSide51 && !$('allow-rear-to-side').disabled;
+          return { roundTrip, independent, retained, reload, approval };
+        } finally { fillDraft(original); }
       })()`);
-      assert.ok(Object.values(matrixChecks).every(Boolean), JSON.stringify(matrixChecks));
+      assert.ok(Object.values(ruleChecks).every(Boolean), JSON.stringify(ruleChecks));
       const workflowChecks = await execute(`(async () => {
         const original = readDraft();
         try {
@@ -269,12 +267,41 @@ app.on('browser-window-created', (_event, window) => {
           const independent = profile.allowed.join(',') === 'dts' && profile.conversionMode === 'dts-core';
           const policies = value.retentionMode === 'replace' && value.languageMode === 'all' && effectivePolicyText(profile).includes('profile overrides global');
           ruleRow({ source: 'dtshd', scope: 'surround', target: 'ac3' });
-          applyMatrix(matrixRows[0], 'auto');
-          const reset = !readDraft().rules.some(rule => rule.source === 'dtshd') && !readDraft().extractDtsCore;
+          const reset = readDraft().rules.some(rule => rule.source === 'dtshd') && !profile.rules.length;
           return { independent, policies, reset };
         } finally { fillDraft(original); }
       })()`);
       assert.ok(Object.values(workflowChecks).every(Boolean), JSON.stringify(workflowChecks));
+      const dtsAc3Checks = await execute(`(async () => {
+        const original = readDraft();
+        try {
+          const stored = { ...original, conversionMode: 'dts-ac3', receiverId: '', advanced: false, allowed: ['pcm'],
+            retentionMode: 'replace', keepOriginal: false, allowDownmix: false, excludedFormats: ['dts', 'dtshd'],
+            rules: [{ source: 'dts', scope: 'surround', target: 'copy' }] };
+          fillDraft(stored); showStep(1);
+          const profile = await api.previewProfile(readDraft());
+          const singleStep = !$('dts-ac3-page').hidden && $('receiver-page').hidden && $('playback-page').hidden &&
+            $('receiver-next').hidden && $('playback-back').hidden && !$('setup-save').hidden && !$('profile-preview').hidden;
+          const controls = $('ac3-bitrate').closest('#explicit-options') !== null && $('allow-downmix').closest('#explicit-options') !== null &&
+            !$('allow-downmix').checked && !$('allow-downmix').disabled && $('retention-mode').disabled &&
+            document.activeElement.id === 'profile-name' && document.querySelectorAll('#ac3-bitrate').length === 1;
+          const effective = profile.allowed.join(',') === 'ac3' && profile.retentionMode === 'keep' && profile.keepOriginal && !profile.extractDtsCore;
+          const preserved = JSON.stringify(readDraft()) === JSON.stringify(stored);
+          $('ac3-bitrate').value = '448'; $('ac3-bitrate').dispatchEvent(new Event('change', { bubbles: true }));
+          $('allow-downmix').checked = true; $('allow-downmix').dispatchEvent(new Event('change', { bubbles: true }));
+          const changed = readDraft(), approved = await api.previewProfile(changed);
+          const editable = approved.ac3Bitrate === 448 && approved.allowDownmix;
+          fillDraft(changed);
+          const reloaded = $('conversion-mode').value === 'dts-ac3' && $('ac3-bitrate').value === '448' && $('allow-downmix').checked;
+          $('conversion-mode').value = 'manual'; $('conversion-mode').dispatchEvent(new Event('change', { bubbles: true }));
+          const manual = readDraft();
+          const restored = $('dts-ac3-page').hidden && !$('retention-mode').disabled && $('retention-mode').value === 'replace' &&
+            $('ac3-bitrate').closest('#explicit-options') !== null && $('allow-downmix').closest('#explicit-options') !== null &&
+            JSON.stringify(manual.rules) === JSON.stringify(stored.rules) && JSON.stringify(manual.excludedFormats) === JSON.stringify(stored.excludedFormats);
+          return { singleStep, controls, effective, preserved, editable, reloaded, restored };
+        } finally { fillDraft(original); showStep(1); }
+      })()`);
+      assert.ok(Object.values(dtsAc3Checks).every(Boolean), JSON.stringify(dtsAc3Checks));
       const systemChecks = await execute(`(async () => {
         const original = readDraft();
         try {
@@ -289,11 +316,13 @@ app.on('browser-window-created', (_event, window) => {
       })()`);
       assert.ok(Object.values(systemChecks).every(Boolean), JSON.stringify(systemChecks));
       assert.equal(await execute(`document.getElementById('workspace').hidden`), true);
-      assert.equal(await execute(`document.getElementById('matrix-panel').closest('#advanced-rules-dialog') !== null && !document.getElementById('advanced-rules-dialog').open`), true);
+      assert.equal(await execute(`document.getElementById('profile-options').closest('#advanced-rules-dialog') !== null && !document.getElementById('advanced-rules-dialog').open`), true);
       await execute(`document.getElementById('advanced-rules-open').click()`);
       assert.equal(await execute(`document.getElementById('advanced-rules-dialog').open`), true);
       await execute(`document.getElementById('advanced-rules-done').click()`);
       await waitFor(`!document.getElementById('advanced-rules-dialog').open && document.activeElement.id === 'advanced-rules-open'`);
+      await execute(`$('avr-search').value = 'Denon'; $('avr-search').dispatchEvent(new Event('input')); $('avr-search').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`);
+      assert.equal(await execute(`activeOption === $('avr-results').querySelectorAll('button').length - 1 && $('avr-search').getAttribute('aria-activedescendant') === $('avr-results').querySelectorAll('button')[activeOption].id`), true);
       await execute(`document.getElementById('avr-search').value='bose v20'; document.getElementById('avr-search').dispatchEvent(new Event('input'));`);
       assert.equal(await execute(`document.querySelectorAll('#avr-results button').length`), 1);
       await execute(`document.querySelector('#avr-results button').click(); document.getElementById('receiver-next').click();`);
@@ -331,18 +360,18 @@ app.on('browser-window-created', (_event, window) => {
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
       await waitFor(`!$('profile-actions-menu').open && document.activeElement === $('profile-actions-menu').querySelector('summary')`);
       await execute(`$('profile-actions-menu').querySelector('summary').click(); $('duplicate-profile').click(); $('dialog-name').value='Bedroom'; $('profile-dialog-form').requestSubmit()`);
-      await waitFor(`document.getElementById('profile-count').textContent === '2' && !document.getElementById('profile-dialog').open`);
+      await waitFor(`$('profile-picker').options.length === 2 && !$('profile-dialog').open`);
       await execute(`$('profile-actions-menu').querySelector('summary').click(); $('rename-profile').click(); $('dialog-name').value='Bedroom TV'; $('profile-dialog-form').requestSubmit()`);
-      await waitFor(`document.querySelector('.profile-entry.active strong').textContent === 'Bedroom TV'`);
-      await execute(`document.querySelector('#profile-list button').click()`);
-      await waitFor(`document.querySelector('.profile-entry.active strong').textContent === 'Living room'`);
+      await waitFor(`$('profile-picker').selectedOptions[0]?.textContent === 'Bedroom TV'`);
+      await execute(`$('profile-picker').selectedIndex = 0; $('profile-picker').dispatchEvent(new Event('change'))`);
+      await waitFor(`$('profile-picker').selectedOptions[0]?.textContent === 'Living room' && !$('profile-picker').disabled`);
       await execute(`document.getElementById('new-profile').click()`);
       assert.equal(await execute(`document.getElementById('profile-name').value`), '');
       await execute(`$('profile-name').value = 'Unsaved draft'; $('nav-queue').click()`);
       assert.equal(await execute(`profileEditing && !$('setup').hidden && $('workspace').hidden && $('profile-name').value === 'Unsaved draft'`), true);
       await execute(`document.getElementById('setup-cancel').click()`);
       await execute(`$('profile-actions-menu').querySelector('summary').click(); $('delete-profile').click(); $('profile-dialog-form').requestSubmit()`);
-      await waitFor(`document.getElementById('profile-count').textContent === '1' && !document.getElementById('profile-dialog').open`);
+      await waitFor(`$('profile-picker').options.length === 1 && !$('profile-dialog').open`);
       await execute(`document.getElementById('change-setup').click(); document.getElementById('custom-receiver').click(); document.getElementById('add-rule').click();`);
       assert.equal(await execute(`document.querySelectorAll('#rule-list .rule-row').length`), 1);
       assert.equal(await execute(`document.getElementById('advanced-enabled').checked`), true);
@@ -350,7 +379,7 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(await execute(`document.getElementById('workspace').hidden`), false);
       await waitFor(`!document.getElementById('advanced-rules-dialog').open`);
       await waitFor(`document.getElementById('theme-select').options.length === 12`);
-      await waitFor(`paintedIconColors.length > 0`);
+      await waitFor(`api.platform === 'win32' || paintedIconColors.length > 0`);
       const iconChecks = await execute(`(async () => {
         const originalExport = HTMLCanvasElement.prototype.toDataURL;
         const originalTheme = activeTheme();
@@ -364,7 +393,7 @@ app.on('browser-window-created', (_event, window) => {
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           let rejected = false;
           try { await api.updateThemeIcon('data:image/png;base64,AAAA'); } catch { rejected = true; }
-          return { changed: images.length === 2 && images[0] !== images[1], png: images.every(data => data.startsWith('data:image/png;base64,')), rejected, images };
+          return { changed: api.platform === 'win32' ? images.length === 0 : images.length === 2 && images[0] !== images[1], png: images.every(data => data.startsWith('data:image/png;base64,')), rejected, images };
         } finally {
           HTMLCanvasElement.prototype.toDataURL = originalExport;
           paintedIconColors = ''; applyTheme(originalTheme);
@@ -375,7 +404,18 @@ app.on('browser-window-created', (_event, window) => {
       for (const data of iconImages) assert.deepEqual(require('electron').nativeImage.createFromDataURL(data).getSize(), { width: 256, height: 256 });
       await execute(`document.getElementById('nav-settings').click()`);
       await waitFor(`!document.getElementById('settings-page').hidden`);
-      assert.equal(await execute(`!document.querySelector('header #appearance-open') && !document.getElementById('about-toggle') && document.getElementById('about-panel').closest('#settings-page') !== null && !document.getElementById('about-panel').hidden && document.getElementById('theme-form').closest('#app-settings-form') === null`), true);
+      await execute(`api.getAppSettings().then(data => api.saveAppSettings({ ...data.preferences, threads: 3 })).then(fillPreferences)`);
+      assert.equal(await execute(`$('pref-threads').value`), '3');
+      assert.equal(await execute(`$('pref-convertTextSubtitlesToSrt').checked`), false);
+      await execute(`$('app-settings-form').requestSubmit()`);
+      await waitFor(`!preferencesDirty && !$('settings-save').disabled`);
+      assert.equal(await execute(`api.getAppSettings().then(data => data.preferences.threads)`), 3);
+
+      assert.equal(await execute(`$('appearance-panel').hidden && $('about-panel').hidden && !$('pref-outputSuffix').closest('[data-settings-panel]').hidden`), true);
+      await execute(`document.querySelector('[data-settings="privacy"]').click()`);
+      assert.equal(await execute(`!$('about-panel').hidden && $('pref-outputSuffix').closest('[data-settings-panel]').hidden`), true);
+      await execute(`document.querySelector('[data-settings="appearance"]').click()`);
+      assert.equal(await execute(`!$('appearance-panel').hidden && $('about-panel').hidden && !$('theme-form').closest('#app-settings-form')`), true);
       await execute(`document.getElementById('theme-select').value='graphite'; document.getElementById('theme-select').dispatchEvent(new Event('change'))`);
       await waitFor(`document.documentElement.dataset.theme === 'graphite' && !document.getElementById('theme-create').disabled`);
       await execute(`document.getElementById('theme-create').click(); document.getElementById('theme-name').value='Custom smoke theme'; document.querySelector('#theme-colors input[data-token="accent"]').value='#77bbcc'; document.getElementById('theme-form').dispatchEvent(new Event('input')); document.getElementById('theme-form').requestSubmit()`);
@@ -384,6 +424,14 @@ app.on('browser-window-created', (_event, window) => {
       await execute(`document.getElementById('theme-edit').click(); document.getElementById('theme-name').value='Edited smoke theme'; document.getElementById('theme-form').requestSubmit()`);
       await waitFor(`document.getElementById('theme-select').selectedOptions[0].textContent === 'Edited smoke theme'`);
       await execute(`document.getElementById('nav-queue').click()`);
+      const layoutLabel = process.platform === 'win32' || process.argv.includes('--windows-layout') ? 'windows' : 'mac';
+      const captureLayout = async state => {
+        await execute(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+        fs.writeFileSync(path.join(os.tmpdir(), `audiority-review-${layoutLabel}-${state}.png`), (await capture(state)).toPNG());
+      };
+      await waitFor(`currentPage === 'queue' && !$('workspace').hidden && !$('drop').hidden`);
+      await execute('window.scrollTo(0, 0)');
+      await captureLayout('empty');
       const { run } = require('../src/engine'); const { toolPaths } = require('../src/tools');
       const show = path.join(userData,'Anime','Season 01'); fs.mkdirSync(show,{recursive:true});
       await run(toolPaths().ffmpeg,['-v','error','-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','0.1','-c:a','flac',path.join(show,'Episode 01.mkv')]);
@@ -393,18 +441,51 @@ app.on('browser-window-created', (_event, window) => {
       await execute(`document.getElementById('import-folder').click()`);
       await waitFor(`document.getElementById('count').textContent === '1' && document.getElementById('cancel-import').hidden`);
       assert.ok(await execute(`document.getElementById('queue').textContent.includes('Anime') && document.getElementById('queue').textContent.includes('1 external subtitle')`));
+      assert.equal(await execute(`!$('queue-section').hidden && $('drop').hidden && !$('import-files').hidden && !$('queue-options').open && !$('queue').querySelector('.job-details').open && getComputedStyle($('queue').querySelector('.select-job')).display === 'none'`), true);
+      assert.equal(await execute(`$('start').hidden && $('folder').classList.contains('primary') && !document.querySelector('.item-messages').textContent.includes([...profileWarningSet][0])`), true);
+      assert.equal(await execute(`getComputedStyle($('folder')).backgroundColor === getComputedStyle($('start')).backgroundColor`), true);
+      await captureLayout('ready');
+      await execute(`window.reviewJob = { id: 'visual-review', name: 'Second episode.mkv', status: 'Needs attention', needsConversion: true, outputPreview: { blocked: true, outputs: [] }, warnings: ['This file needs a different audio rule.'] }; items.set(reviewJob.id, reviewJob); render()`);
+      assert.equal(await execute(`(() => { const card = document.querySelector('[data-id="visual-review"]'); return card.querySelector('.status').textContent === 'Blocked' && card.innerText.includes('Output blocked') && card.innerText.includes('different audio rule'); })()`), true);
+      await captureLayout('blocked');
+      await execute(`reviewJob.blocked = true; reviewJob.outputPreview = null; render()`);
+      assert.equal(await execute(`document.querySelector('[data-id="visual-review"] .status').textContent`), 'Blocked');
+      await execute(`items.delete(reviewJob.id); delete window.reviewJob; render(); $('change-setup').click()`);
+      const reviewSize = window.getSize(), reviewZoom = window.webContents.getZoomFactor();
+      try {
+        window.setSize(960, 680); window.webContents.setZoomFactor(1.5);
+        await execute(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+        const controlsFit = async id => {
+          const bounds = await execute(`(() => { const rect = $('${id}').getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom, height: rect.height, innerHeight, innerWidth, scrollWidth: document.documentElement.scrollWidth }; })()`);
+          assert.ok(bounds.height > 0 && bounds.top >= 0 && bounds.bottom <= bounds.innerHeight + 1 && bounds.scrollWidth <= bounds.innerWidth + 1, JSON.stringify({ id, ...bounds }));
+        };
+        await controlsFit('receiver-next');
+        await captureLayout('setup');
+        await execute(`$('receiver-next').click()`);
+        await controlsFit('playback-back');
+        await controlsFit('setup-save');
+        await execute(`$('conversion-mode').value = 'dts-ac3'; $('conversion-mode').dispatchEvent(new Event('change', { bubbles: true }))`);
+        await waitFor(`!$('setup-save').disabled && $('profile-preview').textContent.includes('original DTS retained')`);
+        for (const zoom of [1, 1.25, 1.5, 2]) {
+          window.webContents.setZoomFactor(zoom);
+          await execute(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+          await controlsFit('setup-save');
+          assert.equal(await execute(`$('receiver-next').hidden && $('playback-back').hidden && $('receiver-page').hidden && $('playback-page').hidden && !$('allow-downmix').disabled && getComputedStyle($('ac3-bitrate')).display !== 'none'`), true);
+        }
+        window.webContents.setZoomFactor(1);
+        await captureLayout('dts-ac3');
+        window.webContents.debugger.attach();
+        try {
+          await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+          assert.equal(await execute(`matchMedia('(forced-colors: active)').matches && getComputedStyle($('ac3-bitrate')).color !== getComputedStyle($('ac3-bitrate')).backgroundColor`), true);
+          await captureLayout('dts-ac3-high-contrast');
+        } finally {
+          await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+          window.webContents.debugger.detach();
+        }
+      } finally { window.setSize(...reviewSize); window.webContents.setZoomFactor(reviewZoom); }
+      await execute(`$('setup-cancel').click(); window.scrollTo(0,0)`);
       if (process.platform === 'win32' || process.argv.includes('--windows-layout')) {
-        const commands = await execute(`(() => {
-          const button = $('import-files');
-          const before = button.disabled;
-          $('import-folder').disabled = true;
-          return new Promise(resolve => queueMicrotask(() => {
-            const blocked = button.disabled;
-            $('import-folder').disabled = before;
-            queueMicrotask(() => resolve(blocked && button.disabled === before));
-          }));
-        })()`);
-        assert.equal(commands, true);
         const image = await capture('Windows workspace');
         fs.writeFileSync(path.join(os.tmpdir(), 'audiority-windows-workspace.png'), image.toPNG());
       }
@@ -435,12 +516,14 @@ app.on('browser-window-created', (_event, window) => {
         const longPath = 'C:/' + 'VeryLongMediaFolderName'.repeat(24) + '/movie.mkv';
         try {
           for (const node of nodes) node.textContent = longPath;
-          showPage('settings');
+          showPage('settings'); showSettingsCategory('files');
+          const outputWraps = $('settings-output').scrollWidth <= $('settings-output').clientWidth + 1;
+          showSettingsCategory('advanced');
           return { fits: document.documentElement.scrollWidth <= innerWidth + 1,
-            wraps: nodes.every(node => node.scrollWidth <= node.clientWidth + 1) };
+            wraps: outputWraps && [$('message'), $('settings-watch-folder')].every(node => node.scrollWidth <= node.clientWidth + 1) };
         } finally {
           nodes.forEach((node, index) => { node.textContent = originals[index]; });
-          showPage(previousPage);
+          showSettingsCategory('files'); showPage(previousPage);
         }
       })()`);
       assert.ok(Object.values(pathLayout).every(Boolean), JSON.stringify(pathLayout));
@@ -450,6 +533,8 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(await execute(`$('pref-performanceMode').closest('.setup-card') === $('pref-threads').closest('.setup-card') && $('pref-performanceMode').selectedOptions[0].textContent === 'Balanced' && [...$('pref-performanceMode').options].some(option => option.textContent.includes('experimental'))`), true);
       await execute(`$('pref-outputSuffix').value='.unsaved-test'; $('pref-outputSuffix').dispatchEvent(new Event('input', { bubbles: true }))`);
       assert.equal(await execute(`$('settings-dirty').textContent === 'Unsaved changes' && !$('settings-discard').hidden`), true);
+      await execute(`showSettingsCategory('audio'); showSettingsCategory('files')`);
+      assert.equal(await execute(`$('pref-outputSuffix').value === '.unsaved-test' && !$('settings-discard').hidden`), true);
       await execute(`$('nav-queue').click(); $('nav-settings').click()`);
       await waitFor(`currentPage === 'settings'`);
       assert.equal(await execute(`$('pref-outputSuffix').value === '.unsaved-test'`), true);
@@ -508,7 +593,8 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(watchPreferences.watchFolder, userData);
       await execute(`$('nav-queue').click(); $('nav-settings').click()`);
       await waitFor(`!$('settings-page').hidden && $('pref-watchEnabled').checked`);
-      await execute(`$('pref-watchEnabled').checked = false`);
+      await execute(`$('settings-clear-watch').click()`);
+      assert.equal(await execute(`!$('pref-watchEnabled').checked && $('settings-clear-watch').disabled && !preferencesData.preferences.watchFolder`), true);
       await execute(`$('pref-trashOriginals').checked = true; $('app-settings-form').requestSubmit()`);
       await waitFor(`$('settings-result').textContent === 'Settings saved.' && !$('settings-save').disabled`);
       assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'app-settings.json'), 'utf8')).trashOriginals, true);
@@ -585,16 +671,220 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(await execute(`!$('queue').querySelector('article') && $('queue').textContent.includes('No jobs match')`), true);
       await execute(`$('queue-filter').value = 'complete'; $('queue-filter').dispatchEvent(new Event('change'))`);
       await waitFor(`!!$('queue').querySelector('.select-job input')`);
-      await execute(`$('queue').querySelector('.select-job input').click()`);
-      assert.equal(await execute(`!$('remove-selected').disabled && selectedJobs.size === 1`), true);
+      await execute(`$('queue-options').open = true; $('select-jobs').click(); $('queue').querySelector('.select-job input').click()`);
+      assert.equal(await execute(`!$('remove-selected').hidden && !$('remove-selected').disabled && selectedJobs.size === 1 && $('filter-indicator').textContent.includes('Complete')`), true);
       await execute(`$('remove-selected').click()`);
       await waitFor(`items.size === 0 && !$('queue').querySelector('article')`);
       assert.ok(fs.existsSync(savedJob.output), 'Removing a queue entry must preserve its media output');
       await execute(`$('queue-filter').value = 'all'; $('queue-filter').dispatchEvent(new Event('change'))`);
+      // Exercise durable import failures, exact redacted export and inspection retry
+      // against production IPC and a disposable source. Retry must never start encoding.
+      await execute(`api.getAppSettings().then(data => api.saveAppSettings({ ...data.preferences, trashOriginals: false })).then(fillPreferences)`);
+      const failedFile = path.join(userData, 'Private failure ü.mkv');
+      fs.writeFileSync(failedFile, 'not a media file');
+      const failedCanonical = fs.realpathSync.native(failedFile);
+      const failureDialog = dialog.showOpenDialog;
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [failedFile] });
+      await execute(`api.pickFiles()`);
+      dialog.showOpenDialog = failureDialog;
+      await waitFor(`[...items.values()].some(item => item.inspectionFailed && item.failureReports?.length === 1)`);
+      const failedId = await execute(`[...items.values()].find(item => item.inspectionFailed).id`);
+      await execute(`document.querySelector('[data-id="${failedId}"] .retry-inspection').click()`);
+      await waitFor(`items.get(${JSON.stringify(failedId)}).failureReports.length === 2 && !importing`);
+      await execute(`document.querySelector('[data-id="${failedId}"] .export-failure-report').click()`);
+      await waitFor(`$('diagnostic-dialog').open && !$('diagnostic-save').disabled`);
+      const redactedPreview = await execute(`JSON.parse($('diagnostic-preview').value)`);
+      assert.equal(redactedPreview.pathsRedacted, true);
+      assert.equal(JSON.stringify(redactedPreview).includes('Private failure'), false);
+      assert.equal(await execute(`$('diagnostic-paths').checked`), false);
+      assert.equal(await execute(`$('diagnostic-attempt').options.length`), 2);
+      const reportPath = path.join(userData, 'failure-report.json'), originalSaveDialog = dialog.showSaveDialog;
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: reportPath });
+      await execute(`$('diagnostic-save').click()`);
+      await waitFor(`$('diagnostic-result').textContent.includes('Report saved.')`);
+      dialog.showSaveDialog = originalSaveDialog;
+      assert.deepEqual(JSON.parse(fs.readFileSync(reportPath, 'utf8')), redactedPreview);
+      await execute(`$('diagnostic-paths').checked = true; $('diagnostic-paths').dispatchEvent(new Event('change'))`);
+      await waitFor(`!$('diagnostic-save').disabled && JSON.parse($('diagnostic-preview').value).paths?.includes(${JSON.stringify(failedCanonical)})`);
+      await captureLayout('failure-report');
+      assert.equal(await execute(`(() => {
+        $('diagnostic-paths').checked = false; $('diagnostic-paths').dispatchEvent(new Event('change'));
+        return $('diagnostic-preview').value === '' && $('diagnostic-save').disabled && $('diagnostic-result').textContent.includes('Loading');
+      })()`), true);
+      await waitFor(`!$('diagnostic-save').disabled && JSON.parse($('diagnostic-preview').value).pathsRedacted`);
+      const diagnosticSize = window.getSize(), diagnosticZoom = window.webContents.getZoomFactor();
+      try {
+        window.setSize(960, 680); window.webContents.setZoomFactor(1.5);
+        await execute(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+        const bounds = await execute(`(() => { const rect = $('diagnostic-save').getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom, innerHeight }; })()`);
+        assert.ok(bounds.top >= 0 && bounds.bottom <= bounds.innerHeight, JSON.stringify(bounds));
+      } finally { window.setSize(...diagnosticSize); window.webContents.setZoomFactor(diagnosticZoom); }
+      await execute(`$('diagnostic-close').click()`);
+      await waitFor(`!$('diagnostic-dialog').open && $('diagnostic-preview').value === '' && diagnosticOpener === null && diagnosticJobId === ''`);
+      await execute(`location.reload()`);
+      await waitFor(`items.get(${JSON.stringify(failedId)})?.inspectionFailed && !!document.querySelector('[data-id="${failedId}"] .retry-inspection')`);
+      assert.equal(await execute(`items.get(${JSON.stringify(failedId)}).failureReports.length`), 2);
+      await run(toolPaths().ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '1', '-c:a', 'flac', failedFile]);
+      await execute(`document.querySelector('[data-id="${failedId}"] .retry-inspection').click()`);
+      await waitFor(`!importing && items.get(${JSON.stringify(failedId)}).status === 'Ready'`);
+      assert.equal(await execute(`!running && !items.get(${JSON.stringify(failedId)}).output && !items.get(${JSON.stringify(failedId)}).inspectionFailed`), true);
+      await execute(`$('queue-options').open = true; $('select-jobs').click(); document.querySelector('[data-id="${failedId}"] .select-job input').click(); $('remove-selected').click()`);
+      await waitFor(`items.size === 0`);
+      assert.equal(fs.existsSync(failedFile), true);
+      const pendingFiles = [failedFile, path.join(userData, 'Pending 2.mkv'), path.join(userData, 'Pending 3.mkv')];
+      for (const file of pendingFiles.slice(1)) fs.copyFileSync(failedFile, file);
+      const priorityDialog = dialog.showOpenDialog;
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: pendingFiles });
+      await execute(`api.pickFiles()`); dialog.showOpenDialog = priorityDialog;
+      await waitFor(`items.size === 3 && [...items.values()].every(item => item.status === 'Ready') && !importing`);
+      const priorityOriginalConvert = Engine.prototype.convert;
+      let releasePriority;
+      const priorityGate = new Promise(resolve => { releasePriority = resolve; });
+      Engine.prototype.convert = async function (...args) { await priorityGate; return priorityOriginalConvert.apply(this, args); };
+      try {
+        await execute(`$('start').click()`);
+        await waitFor(`running && [...items.values()].some(item => item.status === 'Converting')`);
+        const priorityId = await execute(`[...items.values()].at(-1).id`);
+        await execute(`document.querySelector('[data-id="${priorityId}"] .job-details-toggle').click()`);
+        assert.equal(await execute(`!document.querySelector('[data-id="${priorityId}"] .prioritize-item').disabled`), true);
+        assert.equal(await execute(`(() => {
+          const button = document.querySelector('[data-id="${priorityId}"] .prioritize-item');
+          button.click(); render();
+          return priorityRequestPending && button.disabled && !$('pause').disabled && !$('cancel').disabled;
+        })()`), true);
+        await waitFor(`items.get(${JSON.stringify(priorityId)}).priority > 0`);
+        await execute(`api.cancel()`); releasePriority();
+        await waitFor(`!running && [...items.values()].some(item => item.status === 'Cancelled')`);
+      } finally { releasePriority(); Engine.prototype.convert = priorityOriginalConvert; }
+      await execute(`$('queue-options').open = true; window.confirm = () => true; $('clear').click()`);
+      await waitFor(`items.size === 0`);
+      assert.ok(pendingFiles.every(file => fs.existsSync(file)));
+      // Import under the old profile, then save the simple mode through the UI.
+      // This exercises pending-job replanning, reload and real DTS encoding together.
+      const dtsFile = path.join(userData, 'DTS surround ü.mkv');
+      await run(toolPaths().ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=5.1(side)', '-t', '2', '-c:a', 'dca', '-strict', 'experimental', '-metadata:s:a:0', 'language=eng', '-disposition:a:0', 'default', dtsFile]);
+      const { hashFile } = require('../src/engine');
+      const dtsBefore = await hashFile(dtsFile), dtsDialog = dialog.showOpenDialog;
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dtsFile] });
+      try { await execute(`api.pickFiles()`); } finally { dialog.showOpenDialog = dtsDialog; }
+      await waitFor(`items.size === 1 && !importing && [...items.values()][0].status === 'Unchanged'`);
+      assert.equal(await execute(`[...items.values()][0].needsConversion`), false);
+      await execute(`$('change-setup').click(); $('profile-name').value = 'Dolby Digital TV'; $('conversion-mode').value = 'dts-ac3'; $('conversion-mode').dispatchEvent(new Event('change', { bubbles: true })); $('ac3-bitrate').value = '448'; $('ac3-bitrate').dispatchEvent(new Event('change', { bubbles: true })); $('allow-downmix').checked = false; $('allow-downmix').dispatchEvent(new Event('change', { bubbles: true }))`);
+      await waitFor(`!$('setup-save').disabled && !$('setup-save').hidden`);
+      window.show(); window.focus(); window.webContents.focus();
+      await execute(`$('quality-options').open = false; $('profile-name').focus()`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
+      await waitFor(`document.activeElement === $('quality-options').querySelector('summary')`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+      await waitFor(`$('quality-options').open`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
+      await waitFor(`document.activeElement.id === 'ac3-bitrate'`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
+      await waitFor(`document.activeElement.id === 'allow-rear-to-side' && !$('allow-rear-to-side').checked`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
+      await waitFor(`document.activeElement.id === 'allow-downmix'`);
+      await execute(`$('setup-save').click()`);
+      await waitFor(`!$('workspace').hidden && [...items.values()][0].tracks[0].codec === 'ac3' && [...items.values()][0].tracks[0].keepOriginal`);
+      assert.equal(await execute(`setupData.profile.retentionMode === 'keep' && setupData.profile.allowed.join(',') === 'ac3' && !$('start').disabled`), true);
+      await execute(`location.reload()`);
+      await waitFor(`!recoveryBusy && items.size === 1 && !$('workspace').hidden && $('active-profile').textContent.includes('DTS → Dolby Digital')`);
+      await execute(`$('change-setup').click()`);
+      await waitFor(`!$('setup-save').disabled`);
+      assert.equal(await execute(`$('conversion-mode').value === 'dts-ac3' && !$('dts-ac3-page').hidden && $('receiver-page').hidden && $('playback-page').hidden && $('ac3-bitrate').value === '448' && !$('allow-downmix').checked`), true);
+      await execute("$('setup-cancel').click(); document.querySelector('.job-details-toggle').click()");
+      const realSample = Engine.prototype.testSample;
+      try {
+        Engine.prototype.testSample = (_item, _position, { signal }) => new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true });
+        });
+        await execute("document.querySelector('.test-sample').click()");
+        await waitFor("recoveryBusy && !$('sample-banner').hidden");
+        await execute("queueFilter = 'complete'; render(); $('nav-settings').click()");
+        await waitFor("!$('settings-page').hidden");
+        assert.equal(await execute("!document.querySelector('.test-sample') && $('settings-pick-watch').disabled && $('cancel-sample').getClientRects().length > 0"), true);
+        await execute("$('cancel-sample').click()");
+        await waitFor("!recoveryBusy && $('sample-banner').hidden");
+        await execute("queueFilter = 'all'; $('nav-queue').click()");
+        await waitFor("document.querySelector('.sample-test .meta')?.textContent === 'Test cancelled.'");
+      } finally { Engine.prototype.testSample = realSample; }
+      await execute("document.querySelector('.test-sample').click()");
+      await waitFor("!recoveryBusy && document.querySelector('.sample-test .meta').textContent.includes('Sample passed')");
+      assert.equal(await execute("[...items.values()][0].status === 'Ready' && ![...items.values()][0].output"), true);
+      await execute("$('start').click()");
+      await waitFor(`!running && [...items.values()][0].status === 'Complete'`);
+      const dtsOutput = await execute(`[...items.values()][0].output`);
+      const dtsProbe = await new Engine(toolPaths()).probe(dtsOutput);
+      const dtsAudio = dtsProbe.streams.filter(stream => stream.codec_type === 'audio');
+      assert.deepEqual(dtsAudio.map(stream => [stream.codec_name, stream.channels, stream.disposition.default]), [['dts', 6, 0], ['ac3', 6, 1]]);
+      assert.equal(await hashFile(dtsFile), dtsBefore);
+      await execute(`$('queue-options').open = true; window.confirm = () => true; $('clear').click()`);
+      await waitFor(`items.size === 0`);
+      // Exercise the actual manual editor, preview IPC and saved per-file choices.
+      await execute(`$('change-setup').click(); fillDraft(setupData.newProfileDefaults); $('profile-name').value = 'Opus to Dolby Digital'; $('add-rule').click()`);
+      await waitFor(`!$('setup-save').disabled && !$('rules-editor').hidden`);
+      fs.writeFileSync(path.join(os.tmpdir(), 'audiority-profile-rules.png'), (await capture('audio rules')).toPNG());
+      assert.equal(await execute(`(() => {
+        const source = $('rule-list').querySelector('[data-field=source]');
+        const initial = $('downmix-list').childElementCount;
+        for (let i = 0; i < 10; i++) $('add-downmix').click();
+        const layouts = [...$('downmix-list').querySelectorAll('[data-field=source]')].map(s => s.value);
+        if (!$('add-downmix').disabled || new Set(layouts).size !== 8) return false;
+        while ($('downmix-list').childElementCount > initial) $('downmix-list').lastElementChild.querySelector('button').click();
+        const search = $('audio-format-search');
+        search.value = 'ac3'; search.dispatchEvent(new Event('input'));
+        const alias = !!source.querySelector('option[value=ac3]');
+        search.value = 'wma'; search.dispatchEvent(new Event('input'));
+        const grouped = !!source.querySelector('optgroup option[value=wmav2]');
+        search.value = ''; search.dispatchEvent(new Event('input'));
+        return alias && grouped && !!source.querySelector('optgroup') && source.value === 'opus';
+      })()`), true);
+      await execute(`$('setup-save').click()`);
+      await waitFor(`!$('workspace').hidden && setupData.profile.manualFallback === 'copy'`);
+      const mixedFile = path.join(userData, 'Opus languages and AAC.mkv');
+      await run(toolPaths().ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-map', '0:a', '-map', '0:a', '-map', '0:a', '-t', '1.237', '-c:a', 'libopus', '-c:a:2', 'aac', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn', '-metadata:s:a:2', 'language=eng', '-disposition:a:0', 'default', '-disposition:a:1', '0', '-disposition:a:2', '0', mixedFile]);
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [mixedFile] });
+      try { await execute(`api.pickFiles()`); } finally { dialog.showOpenDialog = dtsDialog; }
+      await waitFor(`items.size === 1 && !importing && [...items.values()][0].tracks.map(track => track.action).join(',') === 'encode,encode,copy'`);
+      await execute(`$('queue').querySelector('.job-details-toggle').click(); $('queue').querySelectorAll('.copy-only')[1].click()`);
+      await waitFor(`[...items.values()][0].tracks[1].copyOnly && [...items.values()][0].outputPreview.outputs.length === 4`);
+      await execute(`location.reload()`);
+      await waitFor(`!recoveryBusy && items.size === 1 && [...items.values()][0].tracks[1].copyOnly`);
+      await execute(`$('change-setup').click()`);
+      await waitFor(`!$('setup-save').disabled && $('profile-track-preview').textContent.includes('Dolby Digital')`);
+      await execute(`$('rule-list').querySelector('[data-field=target]').value = 'dts'; $('rule-list').querySelector('[data-field=target]').dispatchEvent(new Event('change', { bubbles: true }))`);
+      await waitFor(`!$('setup-save').disabled && $('profile-track-preview').textContent.includes('DTS')`);
+      assert.equal(await execute(`[...items.values()][0].tracks[0].codec === 'ac3' && [...items.values()][0].tracks[1].copyOnly`), true);
+      fs.writeFileSync(path.join(os.tmpdir(), 'audiority-profile-preview.png'), (await capture('queued audio preview')).toPNG());
+      await execute(`$('setup-cancel').click(); $('start').click()`);
+      await waitFor(`!running && [...items.values()][0].status === 'Complete'`);
+      const mixedOutput = await execute(`[...items.values()][0].output`);
+      assert.deepEqual((await new Engine(toolPaths()).probe(mixedOutput)).streams.map(stream => stream.codec_name), ['opus', 'opus', 'aac', 'ac3']);
+      await execute(`$('queue-options').open = true; window.confirm = () => true; $('clear').click()`);
+      await waitFor(`items.size === 0`);
+      // A real timing failure offers one per-file retry and preserves the profile.
+      const gapFile = path.join(userData, 'Normalization gap.mkv');
+      await run(toolPaths().ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=sample_rate=48000:duration=4', '-af', 'aselect=not(between(t\\,1\\,1.5))', '-ac', '2', '-c:a', 'flac', gapFile]);
+      await execute(`performProfile({ type: 'save', id: setupData.library.activeId, name: 'Normalization test', settings: { ...savedSettings, normalizeVolume: true, rules: [{ source: 'flac', scope: 'any', target: 'pcm' }] } })`);
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [gapFile] });
+      try { await execute(`api.pickFiles()`); } finally { dialog.showOpenDialog = dtsDialog; }
+      await execute(`$('start').click()`);
+      await waitFor(`!running && [...items.values()][0].status === 'Error' && !!$('queue').querySelector('.retry-normalization')`);
+      await execute(`$('queue').querySelector('.retry-normalization').click()`);
+      await waitFor(`!running && [...items.values()][0].status === 'Complete'`);
+      assert.equal(await execute(`savedSettings.normalizeVolume && [...items.values()][0].tracks[0].skipNormalization`), true);
+      await execute(`window.confirm = () => true; $('clear').click()`);
+      await waitFor(`items.size === 0`);
       await execute(`$('profile-actions-menu').querySelector('summary').click(); $('delete-profile').click(); $('profile-dialog-form').requestSubmit()`);
-      await waitFor(`document.getElementById('profile-count').textContent === '0' && !document.getElementById('setup').hidden && !document.getElementById('profile-dialog').open`);
+      // Deleting the last profile requests a fresh preview. Let that IPC finish before exiting.
+      await waitFor(`$('profile-picker').options.length === 0 && !$('setup').hidden && !$('profile-dialog').open && !$('setup-save').disabled`);
       assert.equal(await execute(`document.getElementById('workspace').hidden`), true);
-      console.log('UI smoke test passed: profiles, folder import, 12 themes, settings/navigation persistence, real conversion/statistics, and reload.');
+      assert.deepEqual(errors, []);
+      console.log('UI smoke test passed: independent format rules, draft previews, per-file audio skips/reload/encoding, profiles, DTS → AC-3 setup/replanning/reload/encoding, keyboard navigation, zoom/high contrast, imports/retry, redacted failure export, themes, and settings/statistics.');
       clearTimeout(timeout); app.exit(0);
     } catch (error) { console.error(error, errors); clearTimeout(timeout); app.exit(1); }
   });

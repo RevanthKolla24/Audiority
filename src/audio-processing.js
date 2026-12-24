@@ -2,6 +2,14 @@
 function audioFilters(track, preferences = {}, profile) {
   if (track.action !== 'encode') return [];
   const filters = [];
+  if (track.monoToStereo) {
+    if (track.sourceLayout !== 'mono' || track.layout !== 'stereo' || track.channels !== 2) throw new Error('Invalid mono to stereo mapping.');
+    filters.push('pan=stereo|c0=c0|c1=c0');
+  }
+  if (track.rearToSide51) {
+    if (track.sourceLayout !== '5.1' || track.layout !== '5.1(side)' || track.channels !== 6 || track.downmix) throw new Error('Invalid approved rear-to-side surround mapping.');
+    filters.push('channelmap=map=FL-FL|FR-FR|FC-FC|LFE-LFE|BL-SL|BR-SR:channel_layout=5.1(side)');
+  }
   if (track.downmix) {
     if (track.sourceLayout === '6.1(front)' && track.layout !== 'stereo') {
       throw new Error('6.1(front) has no discrete center; conversion to a center-equipped layout is not supported.');
@@ -13,7 +21,7 @@ function audioFilters(track, preferences = {}, profile) {
     const surround = track.layout === '5.1(side)' ? ['SL', 'SR'] : ['BL', 'BR'];
     filters.push(`pan=${track.layout}|FL=FL|FR=FR|FC=1.5*FC|LFE=LFE|${surround[0]}=${surround[0]}|${surround[1]}=${surround[1]}`);
   }
-  if (preferences.normalizeVolume || profile?.settings?.normalizeVolume) filters.push('dynaudnorm=f=150:g=15');
+  if (!track.skipNormalization && (preferences.normalizeVolume || profile?.normalizeVolume || profile?.settings?.normalizeVolume)) filters.push('dynaudnorm=f=150:g=15');
   return filters;
 }
 

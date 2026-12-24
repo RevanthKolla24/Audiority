@@ -6,28 +6,45 @@
   "license": "MIT",
   "main": "src/main.js",
   "scripts": {
-    "start": "electron .",
+    "start": "node scripts/run-electron.js .",
     "test": "node --test test/*.test.js",
     "test:integration": "node --test test/integration.test.js",
-    "test:ui": "electron scripts/ui-smoke.js",
-    "test:ui:windows": "electron scripts/ui-smoke.js --windows-layout",
+    "test:ui": "node scripts/run-electron.js scripts/ui-smoke.js",
+    "test:ui:windows": "node scripts/run-electron.js scripts/ui-smoke.js --windows-layout",
     "test:restart": "node scripts/restart-acceptance.js",
-    "benchmark": "electron scripts/benchmark.js",
+    "test:packaged": "node scripts/packaged-acceptance.js",
+    "test:windows:install": "node scripts/windows-install-acceptance.js",
+    "benchmark:verification": "node scripts/benchmark-conversion.js 15 3 --compare",
+    "benchmark": "node scripts/run-electron.js scripts/benchmark.js",
     "benchmark:conversion": "node scripts/benchmark-conversion.js",
     "prepare:tools": "node scripts/prepare-tools.js",
-    "pack": "npm run prepare:tools && electron-builder --dir",
+    "prepare:tools:windows": "node scripts/download-windows-tools.js",
+    "pack": "npm run prepare:tools -- --host && electron-builder --dir",
     "dist:mac": "npm run prepare:tools -- mac && electron-builder --mac --arm64",
     "dist:win": "npm run prepare:tools -- win && npm run prepare:icons && electron-builder --win --x64",
-    "prepare:icons": "electron scripts/prepare-icon.js"
+    "prepare:icons": "node scripts/run-electron.js scripts/prepare-icon.js",
+    "prepare:native": "node scripts/prepare-native.js",
+    "prestart": "node scripts/prepare-native.js",
+    "pretest": "node scripts/prepare-native.js",
+    "pretest:integration": "node scripts/prepare-native.js",
+    "pretest:ui": "node scripts/prepare-native.js",
+    "pretest:ui:windows": "node scripts/prepare-native.js",
+    "pretest:restart": "node scripts/prepare-native.js",
+    "prepare:tools:mac": "node scripts/download-macos-tools.js",
+    "benchmark:resources": "node scripts/run-electron.js scripts/resource-soak.js"
   },
   "dependencies": {
-    "electron-updater": "6.8.9",
-    "ffmpeg-static": "5.3.0",
-    "ffprobe-static": "3.1.0"
+    "electron-updater": "6.8.9"
   },
   "devDependencies": {
-    "electron": "44.11.1",
-    "electron-builder": "26.15.3"
+    "electron": "44.12.2",
+    "electron-builder": "26.18.0",
+    "ffmpeg-static": "5.3.0",
+    "ffprobe-static": "3.1.0",
+    "playwright-core": "1.65.2"
+  },
+  "overrides": {
+    "tar": "8.0.2"
   },
   "build": {
     "appId": "app.audiority.desktop",
@@ -45,6 +62,7 @@
     },
     "files": [
       "src/**/*",
+      "!**/.DS_Store",
       "package.json",
       "LICENSE"
     ],
@@ -68,10 +86,19 @@
             "**/*",
             "!.DS_Store"
           ]
+        },
+        {
+          "from": "build/native/mac-arm64",
+          "to": "native",
+          "filter": [
+            "audiority-publish",
+            "manifest.json"
+          ]
         }
       ]
     },
     "win": {
+      "signExecutable": false,
       "icon": "build/icon.ico",
       "target": [
         "nsis"
@@ -83,6 +110,14 @@
           "filter": [
             "**/*",
             "!.DS_Store"
+          ]
+        },
+        {
+          "from": "build/native/win-x64",
+          "to": "native",
+          "filter": [
+            "audiority-publish.exe",
+            "manifest.json"
           ]
         }
       ]
@@ -97,7 +132,10 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "oneClick": false,
-      "perMachine": true,
+      "perMachine": false,
+      "selectPerMachineByDefault": false,
+      "allowElevation": true,
+      "deleteAppDataOnUninstall": false,
       "allowToChangeInstallationDirectory": true,
       "license": "build/license.txt"
     }

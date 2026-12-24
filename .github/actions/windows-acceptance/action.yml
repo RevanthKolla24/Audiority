@@ -1,0 +1,75 @@
+name: Installed Windows acceptance
+description: Test real per-user/all-users installation, historical-state upgrades and local updater delivery without publishing.
+inputs:
+  installer:
+    description: Absolute path to the candidate NSIS installer
+    required: true
+  version:
+    description: Candidate application version
+    required: true
+  evidence-name:
+    description: Unique evidence artifact name for the runner
+    default: installed-windows-acceptance
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        ref: v1.8.0
+        path: .windows-baseline
+        lfs: false
+        persist-credentials: false
+    - name: Prepare historical dependency tree without running its scripts
+      shell: pwsh
+      run: npm ci --prefix .windows-baseline --ignore-scripts
+    - name: Choose disposable acceptance directory
+      id: paths
+      shell: pwsh
+      run: |
+        $root = Join-Path $env:RUNNER_TEMP ('audiority-native-' + [guid]::NewGuid().ToString())
+        "root=$root" | Add-Content $env:GITHUB_OUTPUT
+    - name: Build historical installation fixtures with current builder
+      shell: pwsh
+      env:
+        ACCEPTANCE_ROOT: ${{ steps.paths.outputs.root }}
+      run: node scripts/build-windows-baseline.js .windows-baseline $env:ACCEPTANCE_ROOT
+    - name: Exercise native installation and upgrades
+      shell: pwsh
+      env:
+        ACCEPTANCE_ROOT: ${{ steps.paths.outputs.root }}
+        CANDIDATE_INSTALLER: ${{ inputs.installer }}
+        CANDIDATE_VERSION: ${{ inputs.version }}
+      run: |
+        node scripts/windows-install-acceptance.js `
+          --installer $env:CANDIDATE_INSTALLER `
+          --baseline-user (Join-Path $env:ACCEPTANCE_ROOT 'baseline-user/Audiority-Baseline-user-1.8.0.exe') `
+          --baseline-machine (Join-Path $env:ACCEPTANCE_ROOT 'baseline-machine/Audiority-Baseline-machine-1.8.0.exe') `
+          --root (Join-Path $env:ACCEPTANCE_ROOT 'tests') `
+          --version $env:CANDIDATE_VERSION
+    - name: Measure native Windows verification and large-queue response
+      shell: pwsh
+      env:
+        ACCEPTANCE_ROOT: ${{ steps.paths.outputs.root }}
+      run: |
+        node scripts/benchmark-conversion.js 60 3 --compare > (Join-Path $env:ACCEPTANCE_ROOT 'verification-benchmark.json')
+        if ($LASTEXITCODE -ne 0) { throw 'Conversion benchmark failed.' }
+        & ./node_modules/.bin/electron.cmd scripts/benchmark.js > (Join-Path $env:ACCEPTANCE_ROOT 'queue-benchmark.json')
+        if ($LASTEXITCODE -ne 0) { throw 'Queue benchmark failed.' }
+    - name: Retain Windows evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: ${{ inputs.evidence-name }}
+        retention-days: 7
+        path: |
+          ${{ steps.paths.outputs.root }}/tests/**/packaged-report-*.json
+          ${{ steps.paths.outputs.root }}/tests/**/update-report.json
+          ${{ steps.paths.outputs.root }}/tests/**/windows-installer-report.json
+          ${{ steps.paths.outputs.root }}/tests/**/layout-*.png
+          ${{ steps.paths.outputs.root }}/tests/**/high-contrast.png
+          ${{ steps.paths.outputs.root }}/tests/**/redacted-report.json
+          ${{ steps.paths.outputs.root }}/tests/**/electron.log
+          ${{ steps.paths.outputs.root }}/tests/**/failure-state.json
+          ${{ steps.paths.outputs.root }}/tests/**/failure.png
+          ${{ steps.paths.outputs.root }}/*benchmark.json
+        if-no-files-found: warn

@@ -1,12 +1,12 @@
 /*
  * ui/appearance.js
  * Renderer-side theme editor using the DOM and preload bridge, not direct filesystem access. Guide: palette application; preview/contrast; editor; asynchronous persistence; events.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 let appearanceData, themeEditingId = null, themePending = false;
 let iconFrame = null, paintedIconColors = '';
 // Canvas stays off-screen. Batch rapid color-picker previews into one paint per frame.
 function scheduleThemeIcon(theme) {
+  if (api.platform === 'win32') return;
   if (iconFrame !== null) cancelAnimationFrame(iconFrame);
   iconFrame = requestAnimationFrame(() => {
     iconFrame = null;
@@ -86,7 +86,7 @@ function discardTheme() { $('theme-form').hidden = true; if (appearanceData) app
 async function changeTheme(action) {
   if (themePending) return;
   themePending = true; $('theme-error').textContent = '';
-  const controls = [...$('appearance-panel').querySelectorAll('button,input,select')];
+  const controls = [...$('appearance-panel').querySelectorAll('button,input,select'), ...$('theme-presets').querySelectorAll('button')];
   controls.forEach(control => { control.disabled = true; });
   try { appearanceData = await api.themeOperation(action); discardTheme(); refreshThemes(); }
   catch (error) { $('theme-error').textContent = error.message; }

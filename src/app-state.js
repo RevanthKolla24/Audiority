@@ -1,7 +1,6 @@
 /*
  * app-state.js
  * Stores validated preferences, local statistics and restartable queue records. Main.js calls these background helpers. Guide: defaults; validators; job counting; safe writes; ordered inspection; recovery.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 const fs = require('node:fs/promises');
 // JSON is data, not trusted instructions: validate loaded objects before using paths or counters.
@@ -9,8 +8,11 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { sameSource, validateIdentity } = require('./source-safety');
+const { validateFailureReports, uniqueLegacyDiagnostic } = require('./failure-reports');
+const { retryWindows } = require('./fs-retry');
+const { creationIdentity, matchesCreation, removeOwned } = require('./staging');
 
-const preferencesDefaults = () => ({ version: 1, watchFolder: "", watchEnabled: false, trashOriginals: false, allowedLanguages: [], keepDefaultTrack: true, keepOriginal: false, normalizeVolume: false, dialogueBoost: false, clearCompletedOnRestart: false, rememberOutput: true, outputDirectory: '', preserveFolders: true, outputSuffix: '.audiority', performanceMode: 'balanced', threads: 0, inspectionConcurrency: 2, preventSleep: true, compact: false, reducedMotion: false, statsEnabled: true, storeFilenames: false });
+const preferencesDefaults = () => ({ version: 1, watchFolder: "", watchEnabled: false, trashOriginals: false, convertTextSubtitlesToSrt: false, allowedLanguages: [], keepDefaultTrack: true, keepOriginal: false, normalizeVolume: false, dialogueBoost: false, clearCompletedOnRestart: false, rememberOutput: true, outputDirectory: '', preserveFolders: true, outputSuffix: '.audiority', performanceMode: 'balanced', threads: 0, inspectionConcurrency: 2, preventSleep: true, compact: false, reducedMotion: false, statsEnabled: true, storeFilenames: false });
 // Validate preferences: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validatePreferences(value) {
   if (!value || value.version !== 1) throw new Error('Invalid application settings.');
@@ -30,7 +32,7 @@ function validatePreferences(value) {
   if (typeof result.keepOriginal !== 'boolean') throw new Error('Invalid keepOriginal.');
   if (typeof result.normalizeVolume !== 'boolean') throw new Error('Invalid normalizeVolume.');
   if (typeof result.clearCompletedOnRestart !== 'boolean') throw new Error('Invalid queue preference.');
-  for (const key of ['trashOriginals', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames']) if (typeof result[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
+  for (const key of ['convertTextSubtitlesToSrt', 'trashOriginals', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames']) if (typeof result[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
   if (typeof result.outputDirectory !== 'string' || result.outputDirectory.length > 4096 || (result.outputDirectory && !path.isAbsolute(result.outputDirectory))) throw new Error('Invalid output folder.');
   if (typeof result.outputSuffix !== 'string' || !/^\.[a-zA-Z0-9_-]{1,32}$/.test(result.outputSuffix)) throw new Error('Output suffix must start with a dot and contain 1–32 letters, digits, hyphens or underscores.');
   if (!Number.isInteger(result.threads) || result.threads < 0 || result.threads > 16) throw new Error('Invalid encoder thread limit.');
@@ -93,14 +95,55 @@ function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile 
 // Load state: receives directory, name, defaults, validate. Returns loaded state plus recovery/default information.
 async function loadState(directory, name, defaults, validate) {
   try { return { state: validate(JSON.parse(await fs.readFile(path.join(directory, name), 'utf8'))), warning: '' }; }
-  catch (error) { return { state: defaults(), warning: error.code === 'ENOENT' ? '' : `${name} could not be read. Defaults are shown; the damaged file will not be overwritten.` }; }
+  catch (error) { return { state: defaults(), warning: error.code === 'ENOENT' ? '' : `${name} could not be read. Defaults are shown; the original bytes will be preserved before any replacement.` }; }
+}
+async function sameArchive(file, bytes) {
+  const before = await fs.lstat(file, { bigint: true });
+  if (!before.isFile() || before.isSymbolicLink() || before.size !== BigInt(bytes.length)) return false;
+  const identity = creationIdentity(before), handle = await fs.open(file, 'r');
+  try {
+    if (!matchesCreation(await handle.stat({ bigint: true }), identity)) return false;
+    // Bound comparison memory even for a large damaged queue.
+    const chunk = Buffer.alloc(Math.min(65536, Math.max(1, bytes.length)));
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, bytes.length - offset), offset);
+      if (!bytesRead || !chunk.subarray(0, bytesRead).equals(bytes.subarray(offset, offset + bytesRead))) return false;
+      offset += bytesRead;
+    }
+    if ((await handle.read(chunk, 0, 1, offset)).bytesRead) return false;
+    const after = await fs.lstat(file, { bigint: true });
+    return matchesCreation(after, identity) && after.size === before.size && after.mtimeNs === before.mtimeNs && after.ctimeNs === before.ctimeNs;
+  } finally { await handle.close(); }
+}
+async function preserveDamagedState(target, bytes) {
+  const recovery = `${target}.damaged-${crypto.createHash('sha256').update(bytes).digest('hex')}`;
+  let handle;
+  try { handle = await fs.open(recovery, 'wx', 0o600); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    if (!await sameArchive(recovery, bytes)) throw new Error('Existing damaged-data archive does not match the original bytes.');
+    return;
+  }
+  let creation;
+  try {
+    creation = creationIdentity(await handle.stat({ bigint: true }));
+    await handle.writeFile(bytes); await handle.sync();
+    await handle.close(); handle = null;
+    if (!await sameArchive(recovery, bytes)) throw new Error('Damaged-data archive changed during preservation.');
+  } catch (error) {
+    await handle?.close().catch(() => {}); handle = null;
+    // Never remove a conflicting archive or a replacement at our reserved path.
+    if (creation) await removeOwned(recovery, creation).catch(() => {});
+    throw error;
+  } finally { await handle?.close(); }
 }
 // Save state: receives directory, name, state, validate, { reset = false } = {}. Completes after validated data has been written; failures reject the Promise.
 async function saveState(directory, name, state, validate, { reset = false } = {}) {
   const next = validate(state); await fs.mkdir(directory, { recursive: true });
   const target = path.join(directory, name);
   let previous;
-  try { previous = await fs.readFile(target, 'utf8'); }
+  try { previous = await fs.readFile(target); }
   catch (error) {
     if (error.code !== 'ENOENT') throw new Error(`Cannot save ${name}: previous file unreadable.`, { cause: error });
   }
@@ -108,15 +151,18 @@ async function saveState(directory, name, state, validate, { reset = false } = {
     // Only data parsing/validation may fail softly. Never replace a good backup
     // with corrupt text, even during reset. New state was validated above.
     let validPrevious = false;
-    try { validate(JSON.parse(previous)); validPrevious = true; }
+    try { validate(JSON.parse(previous.toString('utf8'))); validPrevious = true; }
     catch { /* Invalid old state must not prevent saving a valid replacement. */ }
     if (validPrevious) {
       try { await fs.writeFile(`${target}.bak`, previous, { mode: 0o600 }); }
       catch (error) { throw new Error(`Cannot save ${name}: backup failed with OS error.`, { cause: error }); }
+    } else {
+      try { await preserveDamagedState(target, previous); }
+      catch (error) { throw new Error(`Cannot save ${name}: damaged data could not be preserved.`, { cause: error }); }
     }
   }
   const temp = `${target}.${crypto.randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }); await fs.rename(temp, target); }
+  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }); await retryWindows(() => fs.rename(temp, target)); }
   finally { await fs.unlink(temp).catch(() => {}); }
   return next;
 }
@@ -147,20 +193,44 @@ function validateQueue(value) {
     if (item.relativeDirectory && (path.isAbsolute(item.relativeDirectory) || item.relativeDirectory.split(/[\\/]/).includes('..'))) throw new Error('Invalid queue folder.');
     if (item.sidecars && (!Array.isArray(item.sidecars) || item.sidecars.some(s => !path.isAbsolute(s.file || '') || typeof s.suffix !== 'string' || /[\\/]/.test(s.suffix)))) throw new Error('Invalid queue subtitles.');
     const outputSnapshot = item.outputSnapshot === undefined ? undefined : validateIdentity(item.outputSnapshot);
+    let trackSelection;
+    if (item.trackSelection !== undefined) {
+      const selection = item.trackSelection;
+      if (!selection || !Array.isArray(selection.copyOnly) || selection.copyOnly.length > 256 || selection.copyOnly.some(index => !Number.isSafeInteger(index) || index < 0) || new Set(selection.copyOnly).size !== selection.copyOnly.length) throw new Error('Invalid queued audio selection.');
+      if (selection.skipNormalization !== undefined && typeof selection.skipNormalization !== 'boolean') throw new Error('Invalid normalization override.');
+      if (selection.replaceOriginal !== undefined && (!Array.isArray(selection.replaceOriginal) || selection.replaceOriginal.length > 256 || selection.replaceOriginal.some(index => !Number.isSafeInteger(index) || index < 0) || new Set(selection.replaceOriginal).size !== selection.replaceOriginal.length)) throw new Error('Invalid original retention selection.');
+      trackSelection = { ...(selection.replaceOriginal ? { replaceOriginal: selection.replaceOriginal.filter(index => !selection.copyOnly.includes(index)) } : {}), identity: validateIdentity(selection.identity), copyOnly: [...selection.copyOnly], ...(selection.skipNormalization ? { skipNormalization: true } : {}) };
+    }
     const temporaryOutputSnapshot = item.temporaryOutputSnapshot === undefined ? undefined : validateIdentity(item.temporaryOutputSnapshot);
+    const temporaryOutputCreation = item.temporaryOutputCreation === undefined ? undefined : require('./staging').validateCreation(item.temporaryOutputCreation);
+    const failureReports = item.failureReports === undefined ? undefined : validateFailureReports(item.failureReports);
+    if (item.inspectionFailed !== undefined && typeof item.inspectionFailed !== 'boolean') throw new Error('Invalid inspection state.');
+    if (item.diagnostic !== undefined && (typeof item.diagnostic !== 'string' || Buffer.byteLength(item.diagnostic) > 256 * 1024)) throw new Error('Invalid diagnostic.');
+    const diagnostic = uniqueLegacyDiagnostic(item.diagnostic, failureReports);
+    if (item.verificationStage !== undefined && (typeof item.verificationStage !== 'string' || item.verificationStage.length > 1024)) throw new Error('Invalid verification stage.');
+    let publicationIntent;
+    if (item.publicationIntent !== undefined) {
+      const intent = item.publicationIntent;
+      if (!intent || typeof intent.destination !== 'string' || typeof intent.temporaryOutput !== 'string' || !path.isAbsolute(intent.destination) || intent.temporaryOutput !== item.temporaryOutput || path.dirname(intent.destination) !== path.dirname(intent.temporaryOutput) || intent.destination === item.file || intent.destination === intent.temporaryOutput) throw new Error('Invalid publication intent.');
+      if (!intent.fileId || !['dev', 'ino'].every(key => typeof intent.fileId[key] === 'string' && intent.fileId[key].length <= 32 && /^\d+$/.test(intent.fileId[key])) || typeof intent.fileId.mtimeNs !== 'string' || intent.fileId.mtimeNs.length > 32 || !/^-?\d+$/.test(intent.fileId.mtimeNs)) throw new Error('Invalid exact publication identity.');
+      publicationIntent = { destination: intent.destination, temporaryOutput: intent.temporaryOutput, identity: validateIdentity(intent.identity), fileId: { dev: intent.fileId.dev, ino: intent.fileId.ino, mtimeNs: intent.fileId.mtimeNs } };
+    }
     let timings;
     if (item.conversionReport !== undefined && (typeof item.conversionReport !== 'string' || item.conversionReport.length > 1024 * 1024)) throw new Error('Invalid conversion report.');
     if (item.timings !== undefined) {
       const stages = ['conversion', 'structure', 'video', 'audio', 'subtitlesAndAttachments', 'publication', 'total'];
+      const integrity = Object.hasOwn(item.timings || {}, 'integrity');
       if (!item.timings || typeof item.timings !== 'object' || Array.isArray(item.timings) ||
-          Object.keys(item.timings).length !== stages.length || stages.some(stage => !Object.hasOwn(item.timings, stage) || !Number.isFinite(item.timings[stage]) || item.timings[stage] < 0)) throw new Error('Invalid queue timings.');
+          Object.keys(item.timings).length !== stages.length + Number(integrity) || stages.some(stage => !Object.hasOwn(item.timings, stage) || !Number.isFinite(item.timings[stage]) || item.timings[stage] < 0) ||
+          integrity && (!Number.isFinite(item.timings.integrity) || item.timings.integrity < 0)) throw new Error('Invalid queue timings.');
       timings = Object.fromEntries(stages.map(stage => [stage, item.timings[stage]]));
+      if (item.timings.integrity !== undefined) timings.integrity = item.timings.integrity;
     }
     if (item.persistencePending !== undefined && typeof item.persistencePending !== 'boolean') throw new Error('Invalid queue persistence state.');
-    for (const key of ['publicationPending', 'outputUnavailable']) if (item[key] !== undefined && typeof item[key] !== 'boolean') throw new Error('Invalid queue recovery state.');
+    for (const key of ['publicationPending', 'outputUnavailable', 'outputChanged']) if (item[key] !== undefined && typeof item[key] !== 'boolean') throw new Error('Invalid queue recovery state.');
     if (item.persistenceWarning !== undefined && typeof item.persistenceWarning !== 'string') throw new Error('Invalid persistence warning.');
     if (item.warnings !== undefined && (!Array.isArray(item.warnings) || item.warnings.some(w => typeof w !== 'string'))) throw new Error('Invalid queue warnings.');
-    return { id: item.id, file: item.file, status: item.status, ...(item.conversionReport !== undefined ? { conversionReport: item.conversionReport } : {}), ...(timings ? { timings } : {}), publicationPending: !!item.publicationPending, outputUnavailable: !!item.outputUnavailable, persistenceWarning: item.persistenceWarning || '', ...(item.warnings !== undefined ? { warnings: item.warnings } : {}), ...(item.persistencePending !== undefined ? { persistencePending: item.persistencePending } : {}), ...(outputSnapshot ? { outputSnapshot } : {}), ...(temporaryOutputSnapshot ? { temporaryOutputSnapshot } : {}), ...(item.priority !== undefined ? { priority: item.priority } : {}), output: item.output || '', temporaryOutput: item.temporaryOutput || '', relativeDirectory: item.relativeDirectory || '', sidecars: item.sidecars || [], importWarnings: (item.importWarnings || []).filter(w => typeof w === 'string'), error: typeof item.error === 'string' ? item.error : '' };
+    return { ...(trackSelection ? { trackSelection } : {}), ...(temporaryOutputCreation ? { temporaryOutputCreation } : {}), ...(failureReports ? { failureReports } : {}), ...(publicationIntent ? { publicationIntent } : {}), ...(item.inspectionFailed !== undefined ? { inspectionFailed: item.inspectionFailed } : {}), ...(diagnostic !== undefined ? { diagnostic } : {}), ...(item.verificationStage !== undefined ? { verificationStage: item.verificationStage } : {}), id: item.id, file: item.file, status: item.status, ...(item.conversionReport !== undefined ? { conversionReport: item.conversionReport } : {}), ...(timings ? { timings } : {}), outputChanged: !!item.outputChanged, publicationPending: !!item.publicationPending, outputUnavailable: !!item.outputUnavailable, persistenceWarning: item.persistenceWarning || '', ...(item.warnings !== undefined ? { warnings: item.warnings } : {}), ...(item.persistencePending !== undefined ? { persistencePending: item.persistencePending } : {}), ...(outputSnapshot ? { outputSnapshot } : {}), ...(temporaryOutputSnapshot ? { temporaryOutputSnapshot } : {}), ...(item.priority !== undefined ? { priority: item.priority } : {}), output: item.output || '', temporaryOutput: item.temporaryOutput || '', relativeDirectory: item.relativeDirectory || '', sidecars: item.sidecars || [], importWarnings: (item.importWarnings || []).filter(w => typeof w === 'string'), error: typeof item.error === 'string' ? item.error : '' };
   });
   return { version: 1, items: result };
 }
@@ -182,15 +252,19 @@ async function removeRecoveryTemp(file, items, io = fs) {
   // A recognizable name or an output directory is not ownership evidence.
   // Only this profile's persisted temporary paths are eligible for recovery.
   if (!items.some(item => item.temporaryOutput && path.resolve(item.temporaryOutput) === candidate)) return false;
+  if (items.some(item => item.publicationIntent && [item.publicationIntent.temporaryOutput, item.publicationIntent.destination].some(file => path.resolve(file) === candidate))) return false;
   for (const item of items) {
     const protectedPaths = [item.file, item.output, ...(item.sidecars || []).map(sidecar => sidecar.file)];
     if (protectedPaths.some(protectedPath => protectedPath && path.resolve(protectedPath) === candidate)) return false;
   }
   const owner = items.find(item => item.temporaryOutput && path.resolve(item.temporaryOutput) === candidate);
-  if (!owner?.temporaryOutputSnapshot) return false;
+  if (!owner?.temporaryOutputSnapshot && !owner?.temporaryOutputCreation) return false;
   const current = await io.lstat(file);
   if (!current.isFile() || current.isSymbolicLink()) return false;
-  if (!sameSource(owner.temporaryOutputSnapshot, current)) return false;
+  if (owner.temporaryOutputSnapshot) {
+    if (!sameSource(owner.temporaryOutputSnapshot, current)) return false;
+  }
+  if (owner.temporaryOutputCreation && !require('./staging').matchesCreation(await io.lstat(file, { bigint: true }), owner.temporaryOutputCreation, { recovery: !owner.temporaryOutputSnapshot })) return false;
   const linked = [];
   for (const item of items) {
     if (!item.output) continue;
@@ -232,6 +306,24 @@ async function cleanupInterrupted(items) {
   }
   return warnings;
 }
+async function reconcileTemporary(item, items) {
+  if (!item.temporaryOutput) return;
+  const file = item.temporaryOutput;
+  try {
+    const removed = await removeRecoveryTemp(file, items);
+    if (!removed) {
+      await fs.lstat(file);
+      // An uncertain legacy record or replacement is never deletion authority.
+      // Keep its reference until the user reviews/removes this queue entry.
+      throw new Error(`Previous temporary output could not be safely removed: ${file}. Original retained. Review the files or remove this queue entry before importing again.`);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error(`Cannot retry while the previous temporary output remains recorded: ${error.message}`, { cause: error });
+  }
+  delete item.temporaryOutput;
+  delete item.temporaryOutputSnapshot;
+  delete item.temporaryOutputCreation;
+}
 // Scan explicitly supplied output roots once at startup. Only queue-recorded
 // UUID partials qualify; unrecorded leftovers must be retained, not guessed at.
 // Returns a deletion count; missing, disconnected or locked paths are harmless.
@@ -263,4 +355,4 @@ async function cleanupOrphanedTempFiles(outputDirectories, { io = fs, items = []
   for (const root of roots) await walk(root);
   return removed;
 }
-module.exports = { preferencesDefaults, validatePreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, validateQueue, cleanupInterrupted, cleanupOrphanedTempFiles };
+module.exports = { preferencesDefaults, validatePreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, validateQueue, cleanupInterrupted, cleanupOrphanedTempFiles, removeRecoveryTemp, reconcileTemporary };

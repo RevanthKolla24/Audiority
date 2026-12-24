@@ -8,6 +8,7 @@ const { run } = require('../src/engine');
 const { toolPaths } = require('../src/tools');
 
 async function main() {
+  delete process.env.ELECTRON_RUN_AS_NODE;
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-restart-acceptance-'));
   try {
     await fs.mkdir(path.join(root, 'output'));
@@ -25,7 +26,9 @@ async function main() {
     const queue = JSON.parse(await fs.readFile(path.join(root, 'profile', 'queue.json'), 'utf8'));
     assert.equal(queue.items[0].status, 'Complete');
     assert.ok(queue.items[0].timings.total > 0);
-    console.log('Restart acceptance passed: save/quit, restore/hidden conversion, restart/verified output.');
+    assert.equal(queue.items[1].inspectionFailed, true);
+    assert.equal(queue.items[1].failureReports.length, 2);
+    console.log('Restart acceptance passed: save/quit, restore/hidden conversion, restart/verified output, durable failure history.');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -16,5 +16,5 @@ function validateUpdateAssets(directory, version) {
   if (!fs.statSync(path.join(directory, `${name}.blockmap`)).size) throw new Error('Windows update blockmap is empty.');
   return name;
 }
-if (require.main === module) console.log(`Validated Windows update: ${validateUpdateAssets(path.resolve(process.argv[2] || path.join(__dirname, '../dist')), require('../package.json').version)}`);
+if (require.main === module) console.log(`Validated Windows update: ${validateUpdateAssets(path.resolve(process.argv[2] || path.join(__dirname, '../dist')), process.argv[3] || require('../package.json').version)}`);
 module.exports = { validateUpdateAssets };

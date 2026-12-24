@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { captureFailure } = require('../src/failure-reports');
 
 test('recovery retry durably clears flags, rolls back failures, and survives repeated reloads', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
@@ -16,7 +17,7 @@ test('recovery retry durably clears flags, rolls back failures, and survives rep
     await saveQueue(dir, items);
     let handler, fail = true, notifications = 0;
     const before = structuredClone(item);
-    const context = vm.createContext({
+    const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
       handle: (_name, fn) => { handler = fn; }, running: false, profileBusy: false, appStateBusy: false, importing: false,
       items, persistQueue: async required => {
         assert.equal(required, true);
@@ -55,7 +56,7 @@ test('completed conversions survive failed recovery saves and retry without conv
   let handler, conversions = 0, trashes = 0, failSave = true;
   const statuses = [];
   const item = { id: 'job', status: 'Ready', plan: { needsConversion: true, tracks: [] } }, items = new Map([['job', item]]);
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     handle: (_name, fn) => { handler = fn; }, running: false, profileBusy: false, appStateBusy: false,
     importing: false, settings: {}, outputDirectory: '/output', resumeQueue() {}, AbortController,
     preferences: { preventSleep: false, statsEnabled: true, trashOriginals: true },
@@ -91,12 +92,13 @@ test('completed conversions survive failed recovery saves and retry without conv
 test('shutdown waits for profile, settings and appearance saves before quitting', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   let handler, saves = 0, quits = 0;
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     app: { on: (name, fn) => { if (name === 'before-quit') handler = fn; }, quit: () => quits++ },
     running: false, importing: false, watchBusy: false, profileBusy: true, appStateBusy: true, appearanceBusy: true,
     watchStopping: false, watchTimer: 1, clearInterval() {}, cancelQueue() {}, importController: null,
     setTimeout, stopUpdates() {}, persistQueue: async () => { saves++; }
   });
+  Object.assign(context, { sampleController: null, previewController: null, profileController: null, previewJobs: new Set() });
   vm.runInContext(source.slice(source.indexOf('let queueQuitReady = false')), context);
   handler({ preventDefault() {} });
   assert.equal(saves, 0);
@@ -111,8 +113,9 @@ test('shutdown waits for profile, settings and appearance saves before quitting'
 test('publication persistence failure preserves verified media and stops finalization', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   let handler, savedPublication = false;
+  const updates = [];
   const item = { id: 'job', status: 'Ready', plan: { needsConversion: true, tracks: [] } };
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     handle: (_channel, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     settings: {}, outputDirectory: '/output', resumeQueue() {}, AbortController, performance,
     preferences: { statsEnabled: false }, items: new Map([['job', item]]), isQueuePaused: false,
@@ -123,7 +126,7 @@ test('publication persistence failure preserves verified media and stops finaliz
     } },
     persistQueue: async required => {
       if (required) { savedPublication = item.publicationPending && item.output === '/verified.mkv'; throw new Error('disk full'); }
-    }, send: (type, data) => { if (type === 'status') Object.assign(item, data); }
+    }, send: (type, data) => { if (type === 'status') { updates.push(structuredClone(data)); Object.assign(item, data); } }
   });
   vm.runInContext(source.slice(source.indexOf("handle('start',"), source.indexOf('  window.loadFile(page)')), context);
   await handler();
@@ -131,13 +134,17 @@ test('publication persistence failure preserves verified media and stops finaliz
   assert.equal(item.status, 'Complete');
   assert.equal(item.persistencePending, true);
   assert.match(item.persistenceWarning, /subtitles may be incomplete/);
+  const completed = updates.find(update => update.status === 'Complete');
+  assert.equal(completed.failureReports.length, 1);
+  assert.equal(completed.failureReports[0].message, 'disk full');
+  assert.ok(!completed.diagnostic, 'Structured failure bodies are stored only once.');
 });
 
 test('recheck outputs retains inaccessible references and unlocks valid restored outputs', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   let handler, state = 'unavailable';
   const item = { id: 'job', output: '/offline/output.mkv', outputUnavailable: true, plan: { tracks: [], warnings: [] } };
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     handle: (_channel, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     items: new Map([['job', item]]), nextQueueItem: () => null, send() {}, outputState: async () => state, persistQueue: async () => {}, publishItem() {}
   });
@@ -157,12 +164,12 @@ test('offline completed outputs do not prevent ready jobs from converting', asyn
   const ready = { id: 'ready', status: 'Ready', plan: { needsConversion: true } };
   const offline = { id: 'offline', output: '/offline/verified.mkv', outputUnavailable: true };
   const items = new Map([['ready', ready], ['offline', offline]]);
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     handle: (_name, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     items, nextQueueItem: require('../src/queue-priority').nextQueueItem,
     settings: {}, outputDirectory: '/output', resumeQueue() {}, AbortController, performance, isQueuePaused: false,
     preferences: { statsEnabled: false }, persistQueue: async () => {},
-    outputState: () => assert.fail('Unrelated conversions must not wait for offline output checks'),
+    outputState: async file => file === '/new.mkv' ? 'valid' : assert.fail('Unrelated conversions must not wait for offline output checks'),
     engine: { convert: async () => { converted++; return { output: '/new.mkv', outputSnapshot: { size: 10 }, warnings: [], outputBytes: 10 }; } },
     trashOriginal: async () => [], send: (type, data) => { if (type === 'status') Object.assign(items.get(data.id), data); }
   });
@@ -179,7 +186,7 @@ test('clear is rejected throughout delayed recovery saves and profile operations
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   const item = { id: 'job', output: '/verified.mkv', persistencePending: true };
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     handle: (name, fn) => { handlers[name] = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     items: new Map([['job', item]]), send() {}, persistQueue: () => pending
   });
@@ -202,7 +209,7 @@ test('IPC rejects new work once shutdown begins', async () => {
   let handler, invoked = 0;
   const window = { webContents: {} }, page = '/trusted.html';
   const { pathToFileURL } = require('node:url');
-  const context = vm.createContext({ ipcMain: { handle: (_name, fn) => { handler = fn; } }, window, page, pathToFileURL, queueQuitPending: true });
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure, ipcMain: { handle: (_name, fn) => { handler = fn; } }, window, page, pathToFileURL, queueQuitPending: true });
   vm.runInContext(source.slice(source.indexOf('function handle('), source.indexOf('// Add files:')), context);
   context.fn = () => invoked++;
   vm.runInContext("handle('save', fn)", context);
@@ -215,7 +222,7 @@ test('queue lifecycle unlocks after sleep-blocker start, stop or persistence err
   for (const failure of ['start', 'stop', 'save', 'none']) {
     let handler, saves = 0;
     const events = [];
-    const context = vm.createContext({
+    const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
       handle: (_name, fn) => { handler = fn; }, running: false, profileBusy: false,
       appStateBusy: false, importing: false, settings: {}, outputDirectory: '/output',
       resumeQueue() {}, AbortController, preferences: { preventSleep: true },
@@ -241,7 +248,7 @@ test('cancel aborts and wakes the runner without prematurely unlocking the queue
   const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const controller = new AbortController();
   let resumed = 0;
-  const context = vm.createContext({ controller, running: true, resumeQueue: () => resumed++, send: () => assert.fail('Cancellation must not announce idle') });
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure, controller, running: true, resumeQueue: () => resumed++, send: () => assert.fail('Cancellation must not announce idle') });
   vm.runInContext(source.slice(source.indexOf('function cancelQueue()'), source.indexOf('let importController')), context);
   vm.runInContext('cancelQueue()', context);
   assert.equal(controller.signal.aborted, true);
@@ -254,14 +261,15 @@ test('failed final queue save blocks quit and allows a successful retry', async 
   const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   let handler, fail = true;
   const calls = { saves: 0, quits: 0, warnings: [], stopped: 0, restarted: 0 };
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     app: { on: (name, fn) => { if (name === 'before-quit') handler = fn; }, quit: () => calls.quits++ },
     running: false, importing: false, watchBusy: false, profileBusy: false, appStateBusy: false, appearanceBusy: false, watchStopping: false, watchTimer: 1,
     stopUpdates: () => calls.stopped++, cancelQueue() {}, importController: null,
-    clearInterval() {}, setInterval: () => { calls.restarted++; return 2; }, pollWatchFolder() {},
+    clearInterval() {}, setInterval: () => { calls.restarted++; return 2; }, pollWatchFolder() {}, scheduleWatchFolder: () => { calls.restarted++; },
     dialog: { showMessageBoxSync: value => calls.warnings.push(value) },
     persistQueue: async required => { assert.equal(required, true); calls.saves++; if (fail) throw new Error('disk full'); }
   });
+  Object.assign(context, { sampleController: null, previewController: null, profileController: null, previewJobs: new Set() });
   vm.runInContext(source.slice(source.indexOf('let queueQuitReady = false')), context);
   let prevented = 0;
   handler({ preventDefault: () => prevented++ });
@@ -283,7 +291,7 @@ test('terminal status events schedule controls refresh; active progress avoids f
   const source = fs.readFileSync(path.join(__dirname, '../src/ui/renderer.js'), 'utf8');
   let handler, renders = 0, patches = 0;
   const items = new Map([['job', {}]]);
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     api: { onUpdate: fn => { handler = fn; } }, items,
     patchProgress: () => patches++, scheduleRender: () => renders++, render() {}
   });
@@ -297,7 +305,7 @@ test('terminal status events schedule controls refresh; active progress avoids f
 test('queue lifecycle controls render immediately without an animation frame', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/ui/renderer.js'), 'utf8');
   let handler, renders = 0;
-  const context = vm.createContext({
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     api: { onUpdate: fn => { handler = fn; } }, items: new Map(), running: false,
     queuePaused: false, importing: false, render: () => renders++,
     scheduleRender: () => assert.fail('Lifecycle controls must not wait for requestAnimationFrame')
@@ -318,13 +326,16 @@ test('recovery busy events lock renderer controls immediately and unlock on comp
   const source = fs.readFileSync(path.join(__dirname, '../src/ui/renderer.js'), 'utf8');
   let handler;
   const observed = [];
-  const context = vm.createContext({
-    api: { onUpdate: fn => { handler = fn; } }, recoveryBusy: false,
+  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
+    $: () => banner, api: { onUpdate: fn => { handler = fn; } }, recoveryBusy: false,
     render: () => observed.push(context.recoveryBusy)
   });
   vm.runInContext(source.slice(source.indexOf('api.onUpdate(update => {')), context);
   observed.length = 0;
-  handler({ type: 'recovery-busy', value: true });
+  const banner = { hidden: true, querySelector: () => ({}) };
+  handler({ type: 'recovery-busy', value: true, sampling: true });
+  assert.equal(banner.hidden, false);
   handler({ type: 'recovery-busy', value: false });
+  assert.equal(banner.hidden, true);
   assert.deepEqual(observed, [true, false]);
 });

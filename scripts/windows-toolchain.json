@@ -1,0 +1,13 @@
+{
+  "version": "9.1",
+  "provider": "https://www.gyan.dev/ffmpeg/builds/",
+  "archive": "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip",
+  "archiveSha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+  "source": "https://github.com/FFmpeg/FFmpeg/tree/n9.1",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.txt",
+  "binaries": {
+    "ffmpeg.exe": "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07",
+    "ffprobe.exe": "df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08"
+  },
+  "minimumWindows": "10"
+}

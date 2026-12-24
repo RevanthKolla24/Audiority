@@ -1,10 +1,11 @@
 /*
  * policy.js
  * Chooses copy, core extraction or encoding without writing media. Engine.js supplies probe/capability data; profiles.js supplies playback constraints. Guide: classification; defaults; profile rules; whole-file plans.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
-const LOSSLESS = new Set(['flac', 'alac', 'truehd', 'mlp', 'wavpack', 'ape', 'tta', 'als', 'shorten']);
-const LOSSY = new Set(['aac', 'mp3', 'mp2', 'mp1', 'opus', 'vorbis', 'wmav1', 'wmav2', 'wmapro', 'amr_nb', 'amr_wb', 'ac4', 'atrac3', 'atrac3p', 'ac3', 'eac3']);
+const LOSSLESS = new Set(['flac', 'alac', 'truehd', 'mlp', 'ape', 'tta', 'mp4als', 'shorten', 'tak', 'wmalossless']);
+const LOSSY = new Set(['aac', 'mp3', 'mp2', 'mp1', 'opus', 'vorbis', 'musepack7', 'musepack8', 'speex', 'wmav1', 'wmav2', 'wmapro', 'amr_nb', 'amr_wb', 'ac4', 'atrac3', 'atrac3p', 'ac3', 'eac3']);
+const { audioLayout } = require('./audio-formats');
+const { audioPrecision } = require('./audio-properties');
 const { sourceFormat } = require('./profiles');
 
 // Classify: receives stream. Returns the calculated value for the caller.
@@ -19,11 +20,12 @@ function classify(stream) {
 
 // Resolve scope precedence once for both action selection and request blocking.
 function effectiveRule(stream, profile) {
+  if (profile?.conversionMode === 'dts-ac3') return stream.codec_name === 'dts' ? { source: sourceFormat(stream), scope: 'any', target: 'ac3' } : null;
   if (profile?.conversionMode === 'dts-core' || profile?.excludedFormats?.includes(sourceFormat(stream))) return null;
-  const layout = stream.channel_layout || (stream.codec_name?.startsWith('pcm_') && Number(stream.channels) === 2 ? 'stereo' : undefined);
+  const layout = audioLayout(stream);
   const scope = Number(stream.channels) === 2 && layout === 'stereo' ? 'stereo' : 'surround';
-  const matches = (profile?.rules || []).filter(rule => rule.source === sourceFormat(stream) && (rule.scope === scope || rule.scope === 'any'));
-  return matches.find(rule => rule.scope === scope) || matches[0];
+  const matches = (profile?.rules || []).filter(rule => (rule.source === sourceFormat(stream) || rule.source === '*') && (rule.scope === scope || rule.scope === 'any'));
+  return matches.find(rule => rule.source === sourceFormat(stream) && rule.scope === scope) || matches.find(rule => rule.source === sourceFormat(stream)) || matches.find(rule => rule.scope === scope) || matches[0];
 }
 
 // Plan track: receives stream, capabilities, profile. See the return statements below for the result; async results are Promises.
@@ -40,7 +42,7 @@ function planTrack(stream, capabilities, profile) {
   }
   const explicit = profile?.conversionMode === 'dts-core' && sourceFormat(stream) === 'dtshd' || rule && !['auto', 'copy'].includes(rule.target);
   if (explicit && track.compatibility === 'unresolved') track.blocked = true;
-  if (profile?.conversionMode === 'manual' && track.action !== 'copy') {
+  if (['manual', 'dts-ac3'].includes(profile?.conversionMode) && track.action !== 'copy') {
     track.compatibility = 'playback-unconfirmed';
     track.reason += ' Explicit output request; playback compatibility is not confirmed.';
   }
@@ -61,7 +63,7 @@ function planTrackAction(stream, capabilities, profile) {
   const type = classify(stream);
   if (type === 'unknown') return { ...base, warning: true, reason: 'Unknown or ambiguous compression type; retained rather than guessed.' };
   if (channels === 2 && layout === 'stereo') {
-    const bits = Number(stream.bits_per_raw_sample || stream.bits_per_sample) || (stream.sample_fmt?.includes('64') ? 64 : 32);
+    const bits = audioPrecision(stream);
     const floating = stream.sample_fmt?.startsWith('flt') || stream.sample_fmt?.startsWith('dbl');
     const target = floating && type === 'lossless' ? (bits > 32 ? 'pcm_f64le' : 'pcm_f32le') : bits <= 16 ? 'pcm_s16le' : bits <= 24 ? 'pcm_s24le' : 'pcm_s32le';
     return { ...base, action: 'encode', codec: target, reason: 'PCM stereo avoids an additional lossy encode. Decoding cannot restore prior losses.' };
@@ -83,9 +85,10 @@ function planProfileTrack(stream, capabilities, profile) {
   const codec = stream.codec_name || 'unknown';
   const format = sourceFormat(stream);
   let channels = Number(stream.channels);
-  let layout = stream.channel_layout || (codec.startsWith('pcm_') && channels === 2 ? 'stereo' : undefined);
+  let layout = audioLayout(stream);
   const base = { index: stream.index, sourceCodec: codec, channels, layout, language: stream.tags?.language || 'und', title: stream.tags?.title || '', action: 'copy', codec, reason: '', compatibility: 'unresolved' };
   const unresolved = reason => ({ ...base, warning: true, reason: `Unresolved compatibility: ${reason} Original retained; playback is not guaranteed.` });
+  if (profile.conversionMode === 'dts-ac3' && codec !== 'dts') return { ...base, compatibility: 'unchanged', reason: 'DTS → Dolby Digital mode: non-DTS audio is copied unchanged; playback support is not inferred.' };
   if (profile.conversionMode === 'dts-core') {
     if (format !== 'dtshd') return { ...base, compatibility: 'unchanged', reason: 'DTS-core-only mode: this non-DTS-HD track is copied unchanged; playback support is not inferred.' };
     const core = stream.audiorityCore;
@@ -93,14 +96,15 @@ function planProfileTrack(stream, capabilities, profile) {
     return { ...base, action: 'extract', codec: 'dts', channels: core.channels, layout: core.layout, sourceChannels: channels, sourceLayout: layout, sampleRate: core.sampleRate, compatibility: 'playback-unconfirmed', reason: `Extract existing DTS core (${core.layout}); no additional lossy encoding. Playback compatibility is not confirmed.` };
   }
   let isStereo = channels === 2 && layout === 'stereo';
-  const bits = Number(stream.bits_per_raw_sample || stream.bits_per_sample) || (stream.sample_fmt?.includes('64') ? 64 : 32);
-  const floating = /pcm_f|pcm_alaw|pcm_mulaw/.test(codec);
+  const bits = audioPrecision(stream);
+  const floating = !/^pcm_s(?:16|24|32)le$/.test(codec);
   const withinPcm = isStereo && !floating && bits <= profile.pcmBits && Number(stream.sample_rate) <= profile.pcmRate;
   const maxChannels = { dts: 6, ac3: 6, eac3: 8, dtshd: 8, truehd: 8, pcm: 2 };
   const sourceRate = Number(stream.sample_rate);
   const rateCeilings = { dts: 48000, ac3: 48000, eac3: 48000, dtshd: 192000, truehd: 192000 };
   const supported = profile.supported.includes(format) && channels > 0 && channels <= (maxChannels[format] || 8) && (format !== 'pcm' || withinPcm) && sourceRate > 0 && sourceRate <= (rateCeilings[format] || profile.pcmRate);
   const rule = effectiveRule(stream, profile);
+  if (profile.conversionMode === 'manual' && (profile.excludedFormats?.includes(format) || rule?.target === 'copy' || !rule && profile.manualFallback === 'copy')) return { ...base, compatibility: 'unchanged', reason: 'Copied unchanged by the format rules. Playback compatibility is not confirmed.' };
   if (profile.excludedFormats?.includes(format)) return { ...base, compatibility: supported ? 'supported' : 'unresolved', warning: !supported, reason: 'Excluded from conversion by this profile; copied unchanged.' + (!supported ? ' Playback compatibility is not confirmed.' : '') };
   if (rule?.target === 'copy') return supported ? { ...base, compatibility: 'supported', reason: 'Custom keep-original rule; supported by configured playback profile.' } : unresolved('custom keep-original rule conflicts with configured capabilities.');
   const forced = rule && rule.target !== 'auto' ? rule.target : null;
@@ -114,33 +118,38 @@ function planProfileTrack(stream, capabilities, profile) {
   if (downmix && layout === '6.1(front)' && downmix.target !== 'stereo') return unresolved('6.1(front) has no discrete center; choose stereo or retain the original instead of a center-equipped output.');
   if (!forced && !downmix && profile.preserve && supported) return { ...base, compatibility: 'supported', reason: 'Supported by configured receiver/playback path; copied unchanged.' };
   if (!Number.isInteger(channels) || channels < 1 || !layout) return unresolved('unknown channel layout; no downmix or layout guessing allowed.');
+  if (profile.conversionMode === 'dts-ac3' && channels > 6 && !downmix) return unresolved(`Dolby Digital supports up to 5.1. Enable an explicit downmix rule for ${layout} before converting; the original DTS track will also be retained.`);
   const core = stream.audiorityCore;
-  if (format === 'dtshd' && profile.extractDtsCore && profile.allowed.includes('dts') && (!forced || forced === 'dts') && core && core.channels > 0 && core.channels <= 6 && core.sampleRate > 0 && core.sampleRate <= 48000 && core.layout && (!downmix || downmix.target === core.layout)) {
+  if (format === 'dtshd' && profile.extractDtsCore && (profile.allowed.includes('dts') || forced === 'dts' && profile.conversionMode === 'manual') && (!forced || forced === 'dts') && core && core.channels > 0 && core.channels <= 6 && core.sampleRate > 0 && core.sampleRate <= 48000 && core.layout && (!downmix || downmix.target === core.layout)) {
     return { ...base, action: 'extract', codec: 'dts', channels: core.channels, layout: core.layout, sourceChannels: channels, sourceLayout: layout, sampleRate: core.sampleRate, compatibility: 'target-supported', reason: `Extract existing DTS core (${core.layout}); no additional lossy encoding. HD/immersive extensions are removed.` };
   }
-  if (format === 'dtshd' && profile.extractDtsCore && profile.allowed.includes('dts') && (!forced || forced === 'dts') && !downmix) {
+  if (format === 'dtshd' && profile.extractDtsCore && (profile.allowed.includes('dts') || forced === 'dts' && profile.conversionMode === 'manual') && (!forced || forced === 'dts') && !downmix) {
     return unresolved('DTS core extraction was requested, but no suitable core was verified; refusing to substitute a new lossy encode.');
   }
   if (downmix) {
     layout = downmix.target; channels = { '5.1(side)': 6, '3.1': 4, stereo: 2 }[layout]; isStereo = layout === 'stereo';
   }
-  const outputBase = downmix ? { ...base, sourceChannels: base.channels, sourceLayout: base.layout, channels, layout, downmix: true } : base;
-  const mixReason = downmix ? `Approved downmix ${base.layout} → ${layout}; channels combined, discrete positions reduced. ` : '';
+  const rearToSide51 = profile.allowRearToSide51 && channels === 6 && layout === '5.1' && !downmix && forced !== 'pcm';
+  if (rearToSide51) layout = '5.1(side)';
+  const outputBase = downmix || rearToSide51 ? { ...base, sourceChannels: base.channels, sourceLayout: base.layout, channels, layout, downmix: !!downmix, rearToSide51: !!rearToSide51 } : base;
+  const mixReason = downmix ? `Approved downmix ${base.layout} → ${layout}; channels combined, discrete positions reduced. ` : rearToSide51 ? 'Approved six-channel mapping moves rear-left/right to side-left/right, preserving fronts, center and LFE. ' : '';
   const type = classify(stream);
   if (type === 'unknown' && !forced) return unresolved('unknown or ambiguous compression type; add an explicit custom rule if you know this source.');
   const preference = forced || (isStereo ? profile.stereo : type === 'lossless' ? profile.lossless : profile.lossy);
   // Explicit rules never silently fall back to a different target.
   const candidates = forced ? [forced] : [...new Set([preference, ...(isStereo ? ['pcm', 'ac3', 'dts'] : type === 'lossless' ? ['dts', 'ac3'] : ['ac3', 'dts'])])];
   for (const target of candidates) {
-    if (!profile.allowed.includes(target)) continue;
+    if (!profile.allowed.includes(target) && !(forced && profile.conversionMode === 'manual')) continue;
     const fallback = target !== preference ? `Preferred ${preference.toUpperCase()} unavailable; using ${target.toUpperCase()}. ` : '';
     if (target === 'pcm') {
-      if (!isStereo) continue;
+      const monoToStereo = channels === 1 && layout === 'mono' && forced === 'pcm';
+      if (!isStereo && !monoToStereo) continue;
+      const pcmBase = monoToStereo ? { ...outputBase, channels: 2, layout: 'stereo', sourceChannels: 1, sourceLayout: 'mono', monoToStereo: true } : outputBase;
       const precision = Math.min(bits, profile.pcmBits);
       const targetCodec = precision <= 16 ? 'pcm_s16le' : 'pcm_s24le';
       const sourceRate = Number(stream.sample_rate);
-      const rate = sourceRate > 0 && sourceRate <= profile.pcmRate ? sourceRate : profile.pcmRate;
-      return { ...outputBase, action: 'encode', codec: targetCodec, sampleRate: rate, compatibility: 'target-supported', warning: type === 'lossless' && (bits > precision || rate !== sourceRate), reason: `${mixReason}${fallback}PCM stereo within profile limits (${precision}-bit / ${rate} Hz).${bits > precision ? ' Precision reduced to receiver limit.' : ''}${rate !== sourceRate ? ' Sample rate changed to profile limit.' : ''} Prior compression losses cannot be restored.` };
+      const rate = sourceRate > 0 && sourceRate <= profile.pcmRate ? sourceRate : sourceRate > 0 ? profile.pcmRate : Math.min(48000, profile.pcmRate);
+      return { ...pcmBase, action: 'encode', codec: targetCodec, sampleRate: rate, compatibility: 'target-supported', warning: type === 'lossless' && (bits > precision || rate !== sourceRate), reason: `${monoToStereo ? 'Mono duplicated equally to left and right for the requested stereo PCM output. ' : ''}${mixReason}${fallback}PCM stereo within profile limits (${precision}-bit / ${rate} Hz).${bits > precision ? ' Precision reduced to receiver limit.' : ''}${rate !== sourceRate ? ' Sample rate changed to profile limit.' : ''} Prior compression losses cannot be restored.` };
     }
     const encoder = target === 'dts' ? 'dca' : 'ac3';
     const cap = capabilities[encoder];
@@ -152,7 +161,8 @@ function planProfileTrack(stream, capabilities, profile) {
     if (!rate) continue;
     const bitrate = encoder === 'dca' ? String(profile.dtsBitrate) : `${Math.min(profile.ac3Bitrate, channels === 1 ? 192 : channels <= 2 ? 384 : 640)}k`;
     const objectLoss = ['truehd', 'eac3'].includes(codec) ? ' Any object-based metadata will not be preserved.' : '';
-    return { ...outputBase, action: 'encode', codec: encoder, sampleRate: rate, bitrate, compatibility: 'target-supported', reason: `${mixReason}${fallback}${forced ? 'Custom rule: ' : ''}${target === 'dts' ? 'DTS' : 'Dolby Digital'} selected for this playback profile; ${downmix ? 'approved output layout' : 'same channel layout'}, lossy re-encoding.${rate !== sourceRate ? ` Resampled to ${rate} Hz.` : ''}${objectLoss}` };
+    const selection = profile.conversionMode === 'dts-ac3' ? 'DTS → Dolby Digital mode: Dolby Digital requested' : `${forced ? 'Custom rule: ' : ''}${target === 'dts' ? 'DTS' : 'Dolby Digital'} selected for this playback profile`;
+    return { ...outputBase, action: 'encode', codec: encoder, sampleRate: rate, bitrate, compatibility: 'target-supported', reason: `${mixReason}${fallback}${selection}; ${downmix ? 'approved output layout' : 'same channel layout'}, lossy re-encoding.${rate !== sourceRate ? ` Resampled to ${rate} Hz.` : ''}${objectLoss}` };
   }
   return unresolved(`no allowed encoder can ${downmix ? 'produce the requested' : 'retain the'} ${layout} layout${forced ? ` in requested ${forced.toUpperCase()}` : ''}.`);
 }
@@ -166,9 +176,14 @@ function languageDrops(probe, profile) {
     return language && language !== 'und' && !allowed.includes(language) && !(profile.keepDefaultTrack !== false && (s.disposition?.default || s.disposition?.forced));
   }).map(s => s.index);
 }
-function planFile(probe, capabilities, profile) {
-  const droppedStreams = languageDrops(probe, profile);
-  const tracks = (probe.streams || []).filter(s => s.codec_type === 'audio' && !droppedStreams.includes(s.index)).map(s => planTrack(s, capabilities, profile));
+function planFile(probe, capabilities, profile, { copyOnly = [] } = {}) {
+  const keep = new Set(copyOnly);
+  const droppedStreams = languageDrops(probe, profile).filter(index => !keep.has(index));
+  const tracks = (probe.streams || []).filter(s => s.codec_type === 'audio' && !droppedStreams.includes(s.index)).map(s => keep.has(s.index) ? {
+    index: s.index, action: 'copy', codec: s.codec_name || 'unknown', sourceCodec: s.codec_name || 'unknown', sourceFormat: sourceFormat(s), sourceProfile: s.profile || '', channels: s.channels,
+    layout: audioLayout(s), language: s.tags?.language || 'und', title: s.tags?.title || '',
+    compatibility: 'playback-unconfirmed', copyOnly: true, reason: 'Copy only for this queued file. The original audio stays in the MKV.'
+  } : planTrack(s, capabilities, profile));
   return { tracks, blocked: tracks.some(t => t.blocked), droppedStreams, streamsToDrop: droppedStreams.map(index => `0:${index}`), needsConversion: droppedStreams.length > 0 || tracks.some(t => t.action !== 'copy'), warnings: [...(profile?.warnings || []), ...(droppedStreams.length ? [`Language filter removes ${droppedStreams.length} embedded audio/subtitle stream(s).`] : []), ...tracks.filter(t => t.warning).map(t => t.reason)], unresolved: tracks.some(t => t.compatibility === 'unresolved') };
 }
 

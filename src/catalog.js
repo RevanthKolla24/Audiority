@@ -1,7 +1,6 @@
 /*
  * catalog.js
  * Offline receiver/device directory read by profile resolution and onboarding. Guide: format names; reviewed/user-reported presets; unverified directory models. Listing a model does not certify compatibility.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 // Offline directory. Only model-specific reviewed documentation enables presets.
 // Directory-only entries require explicit user capabilities; never inherit by brand.

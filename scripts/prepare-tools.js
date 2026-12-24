@@ -1,6 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { prepareNative } = require('./prepare-native');
+const { validatePinnedMacOS } = require('./download-macos-tools');
+const { validatePinnedWindows } = require('./download-windows-tools');
 // Validate in place; builder selects each target's resources without host staging.
 function validateTools(target, directory = path.join(__dirname, '..', target === 'mac' ? 'legal-tools' : 'legal-tools-win')) {
   if (!['mac', 'win'].includes(target)) throw new Error(`Unsupported target: ${target}`);
@@ -25,7 +28,11 @@ function validateTools(target, directory = path.join(__dirname, '..', target ===
   console.warn(`${target}: license presence is not legal certification. Review matching source and third-party notices before distribution.`);
 }
 if (require.main === module) {
-  try { for (const target of process.argv[2] ? [process.argv[2]] : ['mac', 'win']) validateTools(target); }
+  try {
+    const host = process.platform === 'darwin' && process.arch === 'arm64' ? 'mac' : process.platform === 'win32' && process.arch === 'x64' ? 'win' : '';
+    const targets = process.argv[2] === '--host' ? [host] : process.argv[2] ? [process.argv[2]] : ['mac', 'win'];
+    for (const target of targets) { validateTools(target); if (target === 'win') validatePinnedWindows(); else validatePinnedMacOS(); prepareNative(target); }
+  }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 module.exports = { validateTools };

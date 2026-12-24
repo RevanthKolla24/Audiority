@@ -7,7 +7,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 test('optional processing controls expose saved choices without changing processing defaults', () => {
   const html = read('src/ui/index.html'), onboarding = read('src/ui/onboarding.js');
-  assert.match(html, /Optional audio processing — changes the sound/);
+  assert.match(html, /Languages and optional audio processing/);
   assert.doesNotMatch(html, /Normalize Volume &amp; Boost Dialog/);
   assert.match(onboarding, /draft\.dialogueBoost = \$\('profile-dialogue-boost'\)\.checked/);
   assert.match(onboarding, /\$\('profile-dialogue-boost'\)\.checked = draft\.dialogueBoost \?\? false/);
@@ -23,7 +23,8 @@ test('inactive retention/layout controls preserve values and explain which polic
   };
   const controls = [{ disabled: false }, { disabled: false }];
   const source = read('src/ui/onboarding.js');
-  const context = vm.createContext({ $ });
+  const context = vm.createContext({ $, defaultDownmixHelp: 'Saved layout explanation.' });
+  vm.runInContext(source.slice(source.indexOf('const downmixLayouts'), source.indexOf('function downmixRow(')), context);
   vm.runInContext(source.slice(source.indexOf('function updatePolicyControls('), source.indexOf("for (const id of ['retention-mode'")), context);
   $('retention-mode').value = 'replace'; $('conversion-mode').value = 'playback'; $('layout-policy').value = 'fixed';
   vm.runInContext('updatePolicyControls()', context);
@@ -39,6 +40,21 @@ test('inactive retention/layout controls preserve values and explain which polic
   $('conversion-mode').value = 'dts-core';
   vm.runInContext('updatePolicyControls()', context);
   assert.equal($('allow-downmix').disabled, true);
+  $('retention-mode').value = 'replace'; $('allow-downmix').checked = false;
+  $('conversion-mode').value = 'dts-ac3';
+  vm.runInContext('updatePolicyControls()', context);
+  assert.equal($('retention-mode').disabled, true);
+  assert.equal($('retention-mode').value, 'replace');
+  assert.equal($('extract-dts-core').disabled, true);
+  assert.equal($('allow-downmix').disabled, false);
+  assert.equal($('allow-downmix').checked, false);
+  assert.match($('retention-help').textContent, /always retains/);
+  assert.match($('downmix-help').textContent, /block conversion/);
+  $('conversion-mode').value = 'manual';
+  vm.runInContext('updatePolicyControls()', context);
+  assert.equal($('retention-mode').disabled, false);
+  assert.equal($('extract-dts-core').disabled, false);
+  assert.equal($('downmix-help').textContent, 'Saved layout explanation.');
 });
 
 test('Auto-Trash enabling requires explicit confirmation before settings are saved', async () => {

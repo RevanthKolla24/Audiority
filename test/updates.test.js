@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { startUpdates } = require('../src/updates');
-const flush = () => new Promise(resolve => setImmediate(resolve));
+const flush = () => new Promise(resolve => setTimeout(resolve, 5));
 
 test('update state surfaces download progress and errors, retries, and retains Later installs', async () => {
   let prompts = 0;
@@ -31,12 +31,36 @@ test('manual update checks do not overlap', async () => {
   try {
     await flush();
     let release;
-    f.updater.checkForUpdatesAndNotify = () => new Promise(resolve => { release = resolve; f.calls.checks++; });
+    f.updater.checkForUpdates = () => new Promise(resolve => { release = resolve; f.calls.checks++; });
     const pending = f.stop.check(); await flush();
     await f.stop.check();
     assert.equal(f.calls.checks, 2);
     release(); await pending;
   } finally { f.stop(); }
+});
+
+test('a rejected background download reports once and leaves the Windows updater able to retry', async () => {
+  for (const emitted of [false, true]) {
+    const f = fixture({ startupDelayMs: 60000 });
+    try {
+      let fail;
+      f.updater.checkForUpdates = async () => {
+        f.calls.checks++;
+        if (f.calls.checks > 1) { f.updater.emit('update-not-available'); return null; }
+        f.updater.emit('update-available', { version: '2.0.0' });
+        return { downloadPromise: new Promise((_, reject) => { fail = reject; }) };
+      };
+      assert.equal((await f.stop.check()).status, 'downloading');
+      const error = new Error('checksum mismatch');
+      if (emitted) f.updater.emit('error', error);
+      fail(error);
+      await flush();
+      assert.equal(f.stop.getState().status, 'error');
+      assert.deepEqual(f.calls.warnings, ['Update check failed: checksum mismatch']);
+      assert.equal(f.calls.installs, 0);
+      assert.equal((await f.stop.check()).status, 'current');
+    } finally { f.stop(); }
+  }
 });
 
 test('installer exceptions and emitted errors roll back shutdown locks and allow retry', async () => {
@@ -73,14 +97,16 @@ for (const newline of ['\n', '\r\n']) test(`main-process install rollback restor
   const vm = require('node:vm');
   const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8').replace(/\r\n/g, '\n').replace(/\n/g, newline).replace(/\r\n/g, '\n');
   let options, polls = 0, stopped = 0, saved = 0;
-  const context = vm.createContext({
+  const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} },
     startUpdates: value => { options = value; return () => stopped++; },
     app: {}, autoUpdater: {}, dialog: {}, shell: {}, send() {},
-    running: false, importing: false, watchBusy: false, profileBusy: false, appStateBusy: false, appearanceBusy: false,
+    initializing: false, running: false, importing: false, watchBusy: false, profileBusy: false, appStateBusy: false, appearanceBusy: false,
     queueQuitPending: false, queueQuitReady: false, watchStopping: false, watchTimer: 1,
     clearInterval() {}, setInterval: () => { polls++; return polls; }, pollWatchFolder() {},
-    persistQueue: async () => saved++, queueWrites: Promise.resolve()
+    persistQueue: async () => saved++, queuePersistence: { idle: async () => {} }, scheduleWatchFolder: () => { polls++; }
   });
+  context.previewJobs = new Set();
+  vm.runInContext(source.slice(source.indexOf('function isBusy()'), source.indexOf('const startupController')), context);
   vm.runInContext(source.slice(source.indexOf('stopUpdates = startUpdates('), source.indexOf('\n});\nlet queueQuitReady')), context);
   assert.equal(await options.prepareInstall(), true);
   assert.equal(saved, 1);
@@ -99,10 +125,10 @@ for (const newline of ['\n', '\r\n']) test(`main-process install rollback restor
 function fixture(overrides = {}) {
   const updater = new EventEmitter();
   const calls = { checks: 0, installs: 0, prepared: 0, dialogs: [], pages: [], warnings: [] };
-  updater.checkForUpdatesAndNotify = async () => { calls.checks++; };
+  updater.checkForUpdates = async () => { calls.checks++; };
   updater.quitAndInstall = (silent, restart) => { assert.equal(silent, false); assert.equal(restart, true); calls.installs++; };
   const options = {
-    app: { isPackaged: true }, updater, platform: 'win32',
+    startupDelayMs: 0, app: { isPackaged: true }, updater, platform: 'win32',
     dialog: { showMessageBox: async value => { calls.dialogs.push(value); return { response: 0 }; } },
     shell: { openExternal: async url => { calls.pages.push(url); } },
     isBusy: () => false,

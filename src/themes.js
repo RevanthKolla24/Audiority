@@ -1,10 +1,10 @@
 /*
  * themes.js
  * Background palettes and safe custom-theme validation used by main.js. Guide: tokens/presets; validation; mutations; persistence; readability contrast. Imports are colors, not executable CSS.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { retryWindows } = require('./fs-retry');
 const crypto = require('node:crypto');
 
 const tokenNames = ['background', 'surface', 'sidebar', 'text', 'muted', 'accent', 'accentText', 'border', 'hover', 'warning', 'warningBackground', 'danger', 'dangerBackground'];
@@ -84,7 +84,7 @@ async function saveThemes(directory, state) {
   try { validateState(JSON.parse(await fs.readFile(target, 'utf8'))); }
   catch (error) { if (error.code !== 'ENOENT') throw new Error('Appearance settings are unreadable. Move appearance.json aside before saving.'); }
   const temp = `${target}.${crypto.randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }); await fs.rename(temp, target); }
+  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }); await retryWindows(() => fs.rename(temp, target)); }
   finally { await fs.unlink(temp).catch(() => {}); }
   return next;
 }

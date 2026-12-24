@@ -28,7 +28,7 @@ test('batch selection discloses hidden selections and prunes removed jobs', () =
   const context = vm.createContext({ $, items: new Map([['a', { status: 'Complete' }], ['b', { status: 'Error' }]]),
     running: false, importing: false, recoveryBusy: false, output: '/out',
     isRunnable: () => true, document: { querySelectorAll: () => [] } });
-  vm.runInContext(source.slice(0, source.indexOf('async function removeJobs(')), context);
+  vm.runInContext(source.slice(0, source.indexOf('function syncSelectionMode(')), context);
   vm.runInContext("selectedJobs.add('a'); selectedJobs.add('b'); selectedJobs.add('gone'); queueFilter = 'failed'; updateBatchControls()", context);
   assert.equal($('remove-selected').textContent, 'Remove selected (2; 1 hidden)');
   assert.equal($('remove-selected').disabled, false);
@@ -41,7 +41,7 @@ test('blocked, copy-only and completed plans are not runnable; retries remain el
   const source = read('src/ui/renderer.js');
   const nodes = new Map();
   const $ = id => {
-    if (!nodes.has(id)) nodes.set(id, { setAttribute() {} });
+    if (!nodes.has(id)) nodes.set(id, { setAttribute() {}, classList: { toggle() {} } });
     return nodes.get(id);
   };
   const blocked = { status: 'Ready', needsConversion: true, outputPreview: { blocked: true } };
@@ -52,8 +52,10 @@ test('blocked, copy-only and completed plans are not runnable; retries remain el
   vm.runInContext(source.slice(source.indexOf('function updateControls()'), source.indexOf('// Safe:')), context);
   vm.runInContext('updateControls()', context);
   assert.equal($('start').disabled, true);
-  assert.equal($('start').textContent, 'Resolve blocked plans');
+  assert.equal($('start').textContent, 'Convert');
+  assert.match($('summary').textContent, /blocked/);
   assert.equal(context.isRunnable(blocked), false);
+  assert.equal(context.isRunnable({ status: 'Ready', needsConversion: true, blocked: true, outputPreview: null }), false);
   assert.equal(context.isRunnable({ status: 'Ready', needsConversion: false, tracks: [{ action: 'encode' }] }), false);
   assert.equal(context.isRunnable({ status: 'Complete', needsConversion: true, output: '/done' }), false);
   for (const status of ['Ready', 'Error', 'Cancelled']) {
@@ -67,6 +69,17 @@ test('blocked, copy-only and completed plans are not runnable; retries remain el
   vm.runInContext('updateControls()', context);
   assert.equal($('start').disabled, false);
   assert.equal($('start').textContent, 'Retry queue save');
+});
+
+test('job summary counts extracted, encoded and retained audio without counting blocked tracks', () => {
+  const source = read('src/ui/renderer.js');
+  const context = vm.createContext({});
+  vm.runInContext(source.slice(source.indexOf('function audioPlanSummary('), source.indexOf('// Create item card:')), context);
+  assert.equal(context.audioPlanSummary([]), '');
+  assert.equal(context.audioPlanSummary([
+    { action: 'extract' }, { action: 'extract', keepOriginal: true },
+    { action: 'encode' }, { action: 'copy' }, { action: 'encode', blocked: true },
+  ]), 'Extract 2 DTS cores · Convert 1 audio track · Keep 2 original tracks');
 });
 
 test('Settings navigation preserves a dirty draft instead of reloading saved preferences', async () => {

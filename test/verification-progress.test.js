@@ -65,7 +65,7 @@ test('scan offsets including unavailable positions never affect content fingerpr
   const fs = require('node:fs/promises');
   const os = require('node:os');
   const path = require('node:path');
-  const { hashProbe } = require('../src/engine');
+  const { hashProbe } = require('../scripts/legacy-verification');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-offsets-'));
   try {
     const script = path.join(dir, 'probe.js');
@@ -77,4 +77,16 @@ test('scan offsets including unavailable positions never affect content fingerpr
     assert.equal(await fingerprint('10'), await fingerprint('N/A'));
     assert.ok(activity.some(state => state.done));
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+
+test('conditional source references have a visible verification phase', () => {
+  const counts = { integrity: 2, changedAudio: 1 }, progress = verificationPhases(counts);
+  progress('Checking copied streams: source', { done: true });
+  progress('Checking copied streams: output', { done: true });
+  const state = progress('Checking normalized source reference');
+  assert.equal(state.phase, 'Container reference checks'); assert.equal(state.total, 1);
+  assert.ok(state.pending.includes('Changed audio integrity'));
+  assert.equal(progress('Checking normalized source reference', { done: true }).fraction, 1);
+  assert.equal(counts.reference, undefined);
 });

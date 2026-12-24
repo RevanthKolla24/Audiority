@@ -10,14 +10,20 @@ const { validatePackagedApp } = require('../scripts/validate-packaged-app');
 test('packaged resource lookups use host-native paths including nested UI and assets on Windows', async () => {
   const source = await fs.readFile(path.join(__dirname, '../scripts/validate-packaged-app.js'), 'utf8');
   for (const hostPath of [path.posix, path.win32]) {
-    const lookups = [], tools = [], archive = hostPath.join('dist', 'win-unpacked', 'resources', 'app.asar');
+    const lookups = [], tools = [], helpers = [], archive = hostPath.join('dist', 'win-unpacked', 'resources', 'app.asar');
     const context = vm.createContext({ module: { exports: {} }, __dirname,
       require: name => {
         if (name === 'node:path') return hostPath;
-        if (name === 'node:fs') return { readFileSync: () => 'Application license' };
+        if (name === 'node:fs') return { readFileSync: () => 'Application license',
+          readdirSync: root => ['ui/index.html', 'assets/logo.png', 'sample.js', 'audio-codecs.json'].map(file => ({
+            parentPath: hostPath.join(root, hostPath.dirname(file)), name: hostPath.basename(file), isFile: () => true
+          })) };
         if (name === '../package.json') return { version: '1.5.0' };
         if (name === './prepare-tools') return { validateTools: (...args) => tools.push(args) };
-        if (name === '@electron/asar') return { extractFile: (actualArchive, file) => {
+        if (name === './prepare-native') return { validateNative: (...args) => helpers.push(args) };
+        if (name === './download-windows-tools') return { validatePinnedWindows() {} };
+        if (name === './download-macos-tools') return { validatePinnedMacOS() {} };
+        if (name === '@electron/asar') return { listPackage: () => [], extractFile: (actualArchive, file) => {
           assert.equal(actualArchive, archive);
           // Model the installed ASAR reader's native-separator traversal.
           assert.equal(file, hostPath.normalize(file), `Non-native archive path: ${file}`);
@@ -31,7 +37,11 @@ test('packaged resource lookups use host-native paths including nested UI and as
     assert.equal(context.module.exports.validatePackagedApp('win', 'dist'), hostPath.join('dist', 'win-unpacked', 'resources'));
     assert.ok(lookups.includes(hostPath.join('src', 'ui', 'index.html')));
     assert.ok(lookups.includes(hostPath.join('src', 'assets', 'logo.png')));
+    assert.ok(lookups.includes(hostPath.join('src', 'sample.js')));
+    assert.ok(lookups.includes(hostPath.join('src', 'audio-codecs.json')));
     assert.equal(tools.length, 1);
+    assert.equal(helpers.length, 1);
+    assert.equal(helpers[0][1], hostPath.join('dist', 'win-unpacked', 'resources', 'native'));
   }
 });
 
@@ -45,10 +55,7 @@ test('packaged resource gate rejects unsupported targets, missing assets and sta
     await fs.writeFile(path.join(source, 'package.json'), JSON.stringify({ version: '0.0.0' }));
     await asar.createPackage(source, path.join(resources, 'app.asar'));
     assert.throws(() => validatePackagedApp('win', dir));
-    for (const file of ['src/main.js', 'src/preload.js', 'src/windows-menu.js', 'src/batch-preflight.js', 'src/queue-actions.js', 'src/ui/batch.js', 'src/ui/index.html', 'src/ui/platform.js', 'src/ui/windows-desktop.js', 'src/ui/windows-desktop.css', 'src/assets/logo.png']) {
-      await fs.mkdir(path.dirname(path.join(source, file)), { recursive: true });
-      await fs.writeFile(path.join(source, file), 'fixture');
-    }
+    await fs.cp(path.join(__dirname, '../src'), path.join(source, 'src'), { recursive: true });
     await asar.createPackage(source, path.join(resources, 'app.asar'));
     asar.uncacheAll();
     assert.throws(() => validatePackagedApp('win', dir), /version does not match/);

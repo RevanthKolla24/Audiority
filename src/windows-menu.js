@@ -10,7 +10,7 @@ function windowsMenu(sendCommand) {
     ] },
     { label: '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: '&View', submenu: [
-      command('&Queue', 'Ctrl+1', 'queue'), command('S&tatistics', 'Ctrl+2', 'statistics'),
+      command('&Convert', 'Ctrl+1', 'queue'), command('&Activity', 'Ctrl+2', 'statistics'),
       { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
       { type: 'separator' }, { role: 'togglefullscreen' }
     ] }

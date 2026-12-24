@@ -44,39 +44,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Download macOS arm64 FFmpeg and FFprobe
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Fail clearly if GitHub changes the architecture behind macos-latest.
-          test "$(uname -m)" = arm64 || { echo 'This job requires an Apple Silicon runner.' >&2; exit 1; }
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          # Replace LFS pointers; never package the checked-in pointer text.
-          rm -rf legal-tools
-          mkdir -p legal-tools
-          for tool in ffmpeg ffprobe; do
-            url="https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/${tool}.zip"
-            curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 \
-              "$url" --output "$work/${tool}.zip"
-            mkdir -p "$work/$tool"
-            unzip -q "$work/${tool}.zip" -d "$work/$tool"
-            binary="$(find "$work/$tool" -type f -name "$tool" -print -quit)"
-            test -n "$binary"
-            cp "$binary" "legal-tools/$tool"
-            chmod +x "legal-tools/$tool"
-          done
-          curl --fail --location --retry 3 --connect-timeout 30 --max-time 120 \
-            https://www.gnu.org/licenses/gpl-3.0.txt --output legal-tools/ffmpeg-license.txt
-          grep -q 'GNU GENERAL PUBLIC LICENSE' legal-tools/ffmpeg-license.txt
-          # Record the downloaded versions/configuration for later source/notice review.
-          # GPL text alone does not fulfill all redistribution obligations.
-          {
-            printf 'Provider: https://ffmpeg.martin-riedl.de/\n'
-            shasum -a 256 legal-tools/ffmpeg legal-tools/ffprobe
-            legal-tools/ffmpeg -version
-            legal-tools/ffprobe -version
-          } > legal-tools/build-info.txt
+      - name: Download pinned macOS arm64 tools and provenance
+        run: node scripts/download-macos-tools.js
 
       - name: Validate downloaded tools
         run: npm run prepare:tools -- mac
@@ -86,6 +55,9 @@ jobs:
 
       - name: Run desktop GUI smoke tests
         run: npm run test:ui
+
+      - name: Run full-process restart acceptance
+        run: npm run test:restart
 
       - name: Build unsigned macOS installer
         # Only the upload step publishes; avoid electron-builder's tag auto-publish.
@@ -135,57 +107,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Download Windows x64 FFmpeg and FFprobe
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          function Get-ReleaseDownload([string]$Uri, [string]$Destination) {
-            for ($attempt = 1; $attempt -le 4; $attempt++) {
-              try {
-                Invoke-WebRequest -Uri $Uri -OutFile $Destination -TimeoutSec 600
-                return
-              } catch {
-                Remove-Item $Destination -Force -ErrorAction SilentlyContinue
-                if ($attempt -eq 4) { throw }
-                Write-Warning "Download attempt $attempt failed for $Uri; retrying."
-                Start-Sleep -Seconds (5 * $attempt)
-              }
-            }
-          }
-          $work = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
-          New-Item -ItemType Directory -Path $work | Out-Null
-          try {
-            $zip = Join-Path $work 'ffmpeg.zip'
-            Get-ReleaseDownload 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' $zip
-            Expand-Archive -Path $zip -DestinationPath (Join-Path $work 'expanded')
-            # Remove LFS pointers before populating target-specific resources.
-            if (Test-Path legal-tools-win) { Remove-Item legal-tools-win -Recurse -Force }
-            New-Item -ItemType Directory -Path legal-tools-win | Out-Null
-            foreach ($tool in @('ffmpeg.exe', 'ffprobe.exe')) {
-              $matches = @(Get-ChildItem (Join-Path $work 'expanded') -Recurse -File -Filter $tool)
-              if ($matches.Count -ne 1) { throw "Expected one $tool in the downloaded archive." }
-              Copy-Item $matches[0].FullName (Join-Path 'legal-tools-win' $tool)
-            }
-            Get-ReleaseDownload 'https://www.gnu.org/licenses/gpl-3.0.txt' 'legal-tools-win/ffmpeg-license.txt'
-            if (-not (Select-String -Path legal-tools-win/ffmpeg-license.txt -Pattern 'GNU GENERAL PUBLIC LICENSE' -Quiet)) {
-              throw 'Downloaded license is not GPL text.'
-            }
-            # Preserve provider README/license material as well as the standard GPL text.
-            $notices = Join-Path 'legal-tools-win' 'provider-notices'
-            New-Item -ItemType Directory -Path $notices | Out-Null
-            Get-ChildItem (Join-Path $work 'expanded') -Recurse -File |
-              Where-Object { $_.Name -match '^(LICENSE|COPYING|README)' } |
-              ForEach-Object { Copy-Item $_.FullName (Join-Path $notices $_.Name) }
-            'Provider: https://www.gyan.dev/ffmpeg/builds/' | Set-Content legal-tools-win/build-info.txt
-            Get-FileHash legal-tools-win/ffmpeg.exe, legal-tools-win/ffprobe.exe -Algorithm SHA256 |
-              Format-List | Out-String | Add-Content legal-tools-win/build-info.txt
-            & ./legal-tools-win/ffmpeg.exe -version | Add-Content legal-tools-win/build-info.txt
-            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg did not execute successfully.' }
-            & ./legal-tools-win/ffprobe.exe -version | Add-Content legal-tools-win/build-info.txt
-            if ($LASTEXITCODE -ne 0) { throw 'FFprobe did not execute successfully.' }
-          } finally {
-            Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
-          }
+      - name: Download pinned Windows x64 FFmpeg and FFprobe
+        run: npm run prepare:tools:windows
 
       - name: Validate downloaded tools
         run: npm run prepare:tools -- win
@@ -196,6 +119,9 @@ jobs:
       - name: Run desktop GUI smoke tests
         run: npm run test:ui
 
+      - name: Run full-process restart acceptance
+        run: npm run test:restart
+
       - name: Build unsigned Windows installer
         run: npm run dist:win -- --publish never
 
@@ -205,6 +131,24 @@ jobs:
       - name: Validate packaged Windows resources and tools
         run: node scripts/validate-packaged-app.js win
 
+      - name: Generate installer checksums
+        run: node scripts/windows-checksums.js dist
+
+      - name: Locate validated installer
+        id: candidate
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$version" | Add-Content $env:GITHUB_OUTPUT
+          $installer = Join-Path $env:GITHUB_WORKSPACE "dist/Audiority-Setup-$version.exe"
+          "installer=$installer" | Add-Content $env:GITHUB_OUTPUT
+
+      - name: Validate installed Windows application and historical upgrades
+        uses: ./.github/actions/windows-acceptance
+        with:
+          installer: ${{ steps.candidate.outputs.installer }}
+          version: ${{ steps.candidate.outputs.version }}
+
       - name: Stage Windows installer and update metadata
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -213,6 +157,7 @@ jobs:
             dist/*.exe
             dist/latest.yml
             dist/*.exe.blockmap
+            dist/SHA256SUMS-windows.txt
           if-no-files-found: error
 
   publish:
@@ -260,6 +205,7 @@ jobs:
             release-assets/*.exe
             release-assets/latest.yml
             release-assets/*.exe.blockmap
+            release-assets/SHA256SUMS-windows.txt
           generate_release_notes: true
           fail_on_unmatched_files: true
       - name: Publish only after every asset upload succeeds
