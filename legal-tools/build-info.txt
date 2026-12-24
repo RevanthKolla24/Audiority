@@ -1,0 +1,28 @@
+{
+  "manifest": {
+    "version": "9.1",
+    "provider": "https://ffmpeg.martin-riedl.de/",
+    "source": "https://github.com/FFmpeg/FFmpeg/tree/n9.1",
+    "minimumMacOS": "12.0",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.txt",
+    "licenseSha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "versions": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/versions.txt",
+    "versionsSha256": "664350204259c7df6a832d64aa731afd58da527f3d7f985c9678509e756e940b",
+    "binaries": {
+      "ffmpeg": {
+        "archive": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip",
+        "archiveSha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1",
+        "sha256": "bc18dd239c4e699e080f0d92d3707004a160da54e12f8d4946e4145080143d40"
+      },
+      "ffprobe": {
+        "archive": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip",
+        "archiveSha256": "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd",
+        "sha256": "9f0f5582b5d59c26279309b71fa8d7e2cec23910a2dfb0212e6724f2e18a521d"
+      }
+    }
+  },
+  "versions": {
+    "ffmpeg": "ffmpeg version 9.1-https://www.martin-riedl.de Copyright (c) 2000-2026 the FFmpeg developers",
+    "ffprobe": "ffprobe version 9.1-https://www.martin-riedl.de Copyright (c) 2007-2026 the FFmpeg developers"
+  }
+}
