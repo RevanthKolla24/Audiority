@@ -8,6 +8,8 @@ const { spawn, execFileSync } = require('node:child_process');
 const { _electron } = require('playwright-core');
 const { run, hashFile } = require('../src/engine');
 const { defaultSettings } = require('../src/profiles');
+const { validateLibrary } = require('../src/profile-library');
+const { validatePreferences } = require('../src/app-state');
 
 const powershell = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 async function closePackaged(electron) {
@@ -105,6 +107,12 @@ async function snapshot(app) {
     preferences: (await app.page.evaluate(() => window.audiority.getAppSettings())).preferences,
     queue: JSON.parse(await fs.readFile(path.join(app.profile, 'queue.json'), 'utf8')) };
 }
+function assertUpgradeState(before, after) {
+  // Compare against migrated defaults while still checking all saved values.
+  assert.deepEqual(after.setup.library, validateLibrary(before.setup.library));
+  assert.deepEqual(after.preferences, validatePreferences(before.preferences));
+  assert.deepEqual(after.queue.items.map(item => [item.id, item.status, item.output]), before.queue.items.map(item => [item.id, item.status, item.output]));
+}
 
 async function checkLayout(app, root, report) {
   const original = await app.electron.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; return { size: window.getSize(), minimum: window.getMinimumSize(), zoom: window.webContents.getZoomFactor() }; });
@@ -136,9 +144,7 @@ async function packagedAcceptance(executable, directory, { seedOnly = false, ver
     if (expectedVersion) assert.equal(app.identity.version, expectedVersion);
     if (verifyExisting) {
       const before = JSON.parse(await fs.readFile(path.join(root, 'seed-snapshot.json'), 'utf8')), after = await snapshot(app);
-      assert.deepEqual(after.setup.library, before.setup.library);
-      assert.deepEqual(after.preferences, before.preferences);
-      assert.deepEqual(after.queue.items.map(item => [item.id, item.status, item.output]), before.queue.items.map(item => [item.id, item.status, item.output]));
+      assertUpgradeState(before, after);
       for (const item of after.queue.items.filter(item => item.output)) assert.ok((await fs.stat(item.output)).size > 0);
       report.checks.push('installed upgrade preserved profiles, settings, queue IDs/statuses and completed outputs');
     } else {
@@ -290,4 +296,4 @@ if (require.main === module) {
   if (!executable || !root) { console.error('Usage: node scripts/packaged-acceptance.js --executable PATH --root EMPTY_TEST_DIRECTORY [--seed-only|--verify-existing] [--expected-version VERSION]'); process.exitCode = 1; }
   else packagedAcceptance(executable, root, { seedOnly: args.includes('--seed-only'), verifyExisting: args.includes('--verify-existing'), expectedVersion: option('--expected-version'), interrupt: !args.includes('--no-interruption') }).catch(error => { console.error(error); process.exitCode = 1; });
 }
-module.exports = { packagedAcceptance, ownedRoot, launchPackaged, closePackaged, snapshot, powershell, waitForAppState };
+module.exports = { packagedAcceptance, ownedRoot, launchPackaged, closePackaged, snapshot, assertUpgradeState, powershell, waitForAppState };

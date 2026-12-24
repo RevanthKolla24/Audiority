@@ -7,6 +7,30 @@ const crypto = require('node:crypto');
 const { windowsChecksums } = require('../scripts/windows-checksums');
 const { ownedRoot, waitForAppState } = require('../scripts/packaged-acceptance');
 
+test('upgrade acceptance permits migrated defaults and rejects changed saved settings or queue identities', () => {
+  const { assertUpgradeState } = require('../scripts/packaged-acceptance');
+  const { emptyLibrary, mutateLibrary } = require('../src/profile-library');
+  const { defaultSettings } = require('../src/profiles');
+  const { preferencesDefaults } = require('../src/app-state');
+  const library = mutateLibrary(emptyLibrary(), { type: 'save', name: 'Saved profile', settings: { ...defaultSettings(), advanced: true, ac3Bitrate: 448 } });
+  const after = { setup: { library }, preferences: preferencesDefaults(), queue: { items: [{ id: 'saved-job', status: 'Complete', output: 'saved-output.mkv' }] } };
+  const before = structuredClone(after);
+  delete before.setup.library.profiles[0].settings.manualFallback;
+  delete before.setup.library.profiles[0].settings.allowRearToSide51;
+  delete before.preferences.convertTextSubtitlesToSrt;
+  assertUpgradeState(before, after);
+  for (const change of [
+    value => { value.setup.library.profiles[0].settings.ac3Bitrate = 640; },
+    value => { value.setup.library.profiles[0].id = value.setup.library.activeId = 'different-profile'; },
+    value => { value.preferences.statsEnabled = false; },
+    value => { value.queue.items[0].id = 'different-job'; },
+    value => { value.queue.items[0].output = 'different-output.mkv'; },
+  ]) {
+    const changed = structuredClone(after); change(changed);
+    assert.throws(() => assertUpgradeState(before, changed), assert.AssertionError);
+  }
+});
+
 test('NSIS cleanup waits for child unregistration and fails if registration remains', async () => {
   const { waitForUnregistration } = require('../scripts/windows-install-acceptance');
   const registered = [{ scope: 'HKCU', DisplayVersion: '1.8.1', InstallLocation: 'test installation' }];
