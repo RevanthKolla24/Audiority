@@ -7,6 +7,25 @@ const crypto = require('node:crypto');
 const { windowsChecksums } = require('../scripts/windows-checksums');
 const { ownedRoot, waitForAppState } = require('../scripts/packaged-acceptance');
 
+test('historical installer overrides preserve the builder publish configuration and installation modes', async t => {
+  const { baselineBuildConfig } = require('../scripts/build-windows-baseline');
+  const { getConfig, validateConfiguration } = require('app-builder-lib/out/util/config/config');
+  const project = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-baseline-config-'));
+  t.after(() => fs.rm(project, { recursive: true, force: true }));
+  const build = { appId: 'app.audiority.desktop', publish: [{ provider: 'github', owner: 'RevanthKolla24', repo: 'Audiority' }], nsis: { oneClick: false, perMachine: true, allowToChangeInstallationDirectory: true } };
+  await fs.writeFile(path.join(project, 'package.json'), JSON.stringify({ name: 'audiority', version: '1.8.0', build }));
+  for (const [name, machine] of [['user', false], ['machine', true]]) {
+    const config = await getConfig(project, null, baselineBuildConfig(project, name, machine));
+    await validateConfiguration(config, { add() {} });
+    assert.deepEqual(config.publish, build.publish);
+    assert.equal(config.nsis.perMachine, machine);
+    assert.equal(config.nsis.oneClick, false);
+    assert.equal(config.nsis.allowToChangeInstallationDirectory, true);
+    assert.equal(config.nsis.artifactName, `Audiority-Baseline-${name}-1.8.0.exe`);
+    assert.equal(config.directories.output, path.join(project, `baseline-${name}`));
+  }
+});
+
 test('packaged acceptance waits for the resolved IPC value while queue recovery is busy', async () => {
   let polls = 0;
   const page = { evaluate: predicate => predicate() };
