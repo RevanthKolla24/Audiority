@@ -44,7 +44,8 @@
 .job-details-toggle { flex-shrink: 0; }
 .item .job-details:not([open]), .item-messages:empty { display: none; }
 .item .job-details[open] { border-top: 1px solid var(--theme-border); padding-top: 10px; }
-.job-plan { margin-top: 4px; color: var(--theme-muted); font-size: 13px; }
+.job-plan { margin: 4px 0; color: var(--theme-text); font-size: 13px; overflow-wrap: anywhere; }
+.item-head .meta, .item-head .warning-text { margin: 4px 0; }
 .job-details > summary, .queue-options-body summary { width: fit-content; padding: 4px 0; cursor: pointer; }
 :root body .item summary { font-size: 12px; }
 .item .job-details[open] { padding-bottom: 6px; }

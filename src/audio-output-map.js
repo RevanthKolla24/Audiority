@@ -24,8 +24,9 @@ function audioOutputMap(item) {
 // Serializable preview derived from the same contract as commands/verification.
 // Retained originals use source properties, not the compatibility target layout.
 function audioOutputPreview(item) {
-  if (item.plan.blocked) return { blocked: true, outputs: [] };
-  return { blocked: false, outputs: audioOutputMap(item).map(entry => {
+  const summary = require('./conversion-plan').conversionPlan(item);
+  if (item.plan.blocked) return { blocked: true, summary, outputs: [] };
+  return { blocked: false, summary, outputs: audioOutputMap(item).map(entry => {
     const original = entry.track.action === 'copy' || (entry.track.keepOriginal && !entry.compatibility);
     return { ordinal: entry.ordinal, sourceIndex: entry.source.index,
       role: original ? (entry.track.action === 'copy' ? 'Original (copied)' : 'Retained original') : entry.compatibility ? 'Compatibility track' : 'Converted track',

@@ -68,7 +68,9 @@ test('output preview preserves copy defaults, replacement semantics and unknown 
   for (const source of item.probe.streams) source.disposition.default = 0;
   assert.deepEqual(audioOutputPreview(item).outputs.map(entry => entry.default), [0, 0]);
   item.plan.blocked = true;
-  assert.deepEqual(audioOutputPreview(item), { blocked: true, outputs: [] });
+  const blocked = audioOutputPreview(item);
+  assert.equal(blocked.blocked, true);
+  assert.deepEqual(blocked.outputs, []);
 });
 
 test('default flags remain with the selected source unless that source has a compatibility counterpart', () => {
