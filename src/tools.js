@@ -1,15 +1,29 @@
 /*
  * tools.js
  * Finds executables for main.js and engine.js. Guide: packaged resource paths; Windows suffix; development and environment overrides.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 const path = require('node:path');
+const fs = require('node:fs');
+function executableHeader(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const header = Buffer.alloc(4); if (fs.readSync(fd, header, 0, 4, 0) !== 4) return false;
+    return ['cffaedfe', 'cefaedfe', 'feedfacf', 'feedface', 'cafebabe', 'bebafeca', '7f454c46'].includes(header.toString('hex')) || header.subarray(0, 2).toString() === 'MZ';
+  } catch { return false; }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
+}
 // Tool paths: receives resourcesPath. Returns the calculated value for the caller.
 function toolPaths(resourcesPath) {
   if (resourcesPath) {
     const suffix = process.platform === 'win32' ? '.exe' : '';
     return { ffmpeg: path.join(resourcesPath, 'tools', `ffmpeg${suffix}`), ffprobe: path.join(resourcesPath, 'tools', `ffprobe${suffix}`) };
   }
-  return { ffmpeg: process.env.AUDIORITY_FFMPEG || require('ffmpeg-static'), ffprobe: process.env.AUDIORITY_FFPROBE || require('ffprobe-static').path };
+  const directory = path.join(__dirname, '..', process.platform === 'win32' ? 'legal-tools-win' : 'legal-tools');
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  const prepared = { ffmpeg: path.join(directory, `ffmpeg${suffix}`), ffprobe: path.join(directory, `ffprobe${suffix}`) };
+  const native = process.platform === 'darwin' && process.arch === 'arm64' || process.platform === 'win32' && process.arch === 'x64';
+  const base = native && Object.values(prepared).every(executableHeader) ? prepared : { ffmpeg: require('ffmpeg-static'), ffprobe: require('ffprobe-static').path };
+  return { ffmpeg: process.env.AUDIORITY_FFMPEG || base.ffmpeg, ffprobe: process.env.AUDIORITY_FFPROBE || base.ffprobe };
 }
-module.exports = { toolPaths };
+module.exports = { toolPaths, executableHeader };

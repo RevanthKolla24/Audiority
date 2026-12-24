@@ -29,5 +29,9 @@ test('imports follow media links, deduplicate targets, skip broken links and ter
     const explicit = await collect(discoverMedia([path.join(library, 'alias.mkv')]));
     assert.equal(explicit[0].file, movie);
     assert.equal(explicit[0].relativeDirectory, '');
+    await fs.writeFile(path.join(library, 'alias.eng.srt'), 'captions beside the selected alias');
+    const companions = await collect(discoverMedia([path.join(library, 'alias.mkv')]));
+    assert.deepEqual(companions[0].sidecars, [{ file: path.join(library, 'alias.eng.srt'), suffix: '.eng.srt' }]);
+    assert.equal(companions[0].file, movie, 'Canonical media deduplication is preserved.');
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });

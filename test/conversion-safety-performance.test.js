@@ -61,19 +61,21 @@ test('real conversion rejects source changes and consolidated audio checks detec
     const stages = [];
     const result = await engine.convert(item, dir, { preferences: { ...preferencesDefaults(), performanceMode: 'adaptive' },
       onVerification: label => stages.push(label) });
-    assert.deepEqual(Object.keys(result.timings).sort(), ['audio', 'conversion', 'publication', 'structure', 'subtitlesAndAttachments', 'total', 'video']);
+    assert.deepEqual(Object.keys(result.timings).sort(), ['audio', 'conversion', 'integrity', 'publication', 'structure', 'subtitlesAndAttachments', 'total', 'video']);
+    assert.equal(result.verificationMetrics.packetScans, 2);
     for (const seconds of Object.values(result.timings)) assert.ok(Number.isFinite(seconds) && seconds >= 0);
     const measured = Object.entries(result.timings).filter(([key]) => key !== 'total').reduce((sum, [, seconds]) => sum + seconds, 0);
     assert.ok(result.timings.total >= measured);
     assert.match(result.conversionReport, /"codec":"pcm_s24le","channels":2/);
-    assert.ok(stages.some(label => label.startsWith('Checking copied audio: source')));
+    assert.ok(stages.some(label => label.startsWith('Checking copied streams: source')));
+    assert.ok(stages.some(label => label.startsWith('Checking copied streams: output')));
     assert.ok(!stages.some(label => label.startsWith('Checking retained audio')));
     const changed = path.join(dir, 'changed.mkv');
     await run(tools.ffmpeg, ['-v', 'error', '-i', result.output, '-map', '0', '-c', 'copy', '-c:a:1', 'ac3', '-b:a:1', '192k', changed]);
-    await assert.rejects(engine.verifyCopiedAudio(item, changed), /copied or retained original audio changed/);
+    await assert.rejects(engine.verifyCopiedStreams(item, changed), /copied audio content changed/);
     const swapped = path.join(dir, 'swapped.mkv');
     await run(tools.ffmpeg, ['-v', 'error', '-i', result.output, '-map', '0:a:0', '-map', '0:a:2', '-map', '0:a:1', '-c', 'copy', swapped]);
-    await assert.rejects(engine.verifyCopiedAudio(item, swapped), /copied or retained original audio changed/);
+    await assert.rejects(engine.verifyCopiedStreams(item, swapped), /copied audio content changed/);
     const fresh = await engine.inspect(input);
     let published = false;
     await assert.rejects(engine.convert(fresh, dir, {

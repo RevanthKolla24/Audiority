@@ -1,61 +1,12 @@
 /*
  * ui/onboarding.js
- * Renderer-side receiver wizard and profile management. Matrix rows are shortcuts to schema-backed controls. Guide: matrix mapping; search; manual rules; draft read/write; preview; navigation; dialogs.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
+ * Renderer-side format rules, equipment setup and profile management. The same draft drives editing, preview and saving.
  */
 // Shares the narrow bridge and UI helpers from renderer.js; no Node access.
-let setupData, savedSettings, draft, selectedReceiver = '', previewVersion = 0, activeOption = -1, editingId = null, managingProfiles = false, dialogAction = null;
-const formatNames = { dts: 'DTS', ac3: 'Dolby Digital (AC-3)', pcm: 'PCM stereo', eac3: 'Dolby Digital Plus', dtshd: 'DTS-HD', truehd: 'Dolby TrueHD' };
-const sourceNames = ['ac3', 'eac3', 'dts', 'dtshd', 'truehd', 'pcm', 'flac', 'alac', 'aac', 'mp3', 'opus', 'vorbis'];
-const matrixRows = [
-  { id: 'dtshd', sources: ['dtshd'], scope: 'any', actions: ['copy', 'core', 'ac3', 'dts', 'pcm'] },
-  { id: 'truehd', sources: ['truehd'], scope: 'any', actions: ['copy', 'ac3', 'dts', 'pcm'] },
-  { id: 'eac3', sources: ['eac3'], scope: 'any', actions: ['copy', 'ac3', 'pcm'] },
-  { id: 'lossless', sources: ['flac', 'alac'], scope: 'surround', actions: ['ac3', 'dts', 'pcm'] },
-  { id: 'other', sources: ['aac', 'mp3', 'opus', 'vorbis'], scope: 'any', actions: ['copy', 'ac3', 'dts', 'pcm'] }
-];
-// Matrix state: receives value, row. See the return statements below for the result; async results are Promises.
-function matrixState(value, row) {
-  const rules = value.rules.filter(rule => row.sources.includes(rule.source));
-  const excluded = row.sources.filter(source => value.excludedFormats.includes(source));
-  if (excluded.length === row.sources.length && !rules.length && row.actions.includes('copy')) return 'copy';
-  if (excluded.length) return 'auto';
-  if (!rules.length) return row.id === 'dtshd' && value.extractDtsCore ? 'core' : 'auto';
-  const target = rules[0].target;
-  if (row.id === 'dtshd' && value.extractDtsCore && rules.length === 1 && rules[0].scope === 'any' && target === 'dts') return 'core';
-  if (!row.actions.includes(target) || target === 'copy' || rules.length !== row.sources.length ||
-      !row.sources.every(source => rules.some(rule => rule.source === source && rule.scope === row.scope && rule.target === target)) ||
-      row.id === 'dtshd' && value.extractDtsCore) return 'auto';
-  return target;
-}
-// Refresh matrix: receives value. Updates state or visible controls; callers use the side effect.
-function refreshMatrix(value) {
-  for (const row of matrixRows) $('matrix-' + row.id).value = matrixState(value, row);
-}
-// Apply matrix: receives row, action. Updates state or visible controls; callers use the side effect.
-function applyMatrix(row, action) {
-  for (const input of $('excluded-formats').querySelectorAll('input')) {
-    if (row.sources.includes(input.value)) input.checked = action === 'copy';
-  }
-  if (row.id === 'dtshd') $('extract-dts-core').checked = action === 'core';
-  // A matrix selection owns every override for its source formats.
-  for (const node of [...$('rule-list').children]) {
-    if (row.sources.includes(node.querySelector('[data-field="source"]').value)) node.remove();
-  }
-  if (['ac3', 'dts', 'pcm', 'core'].includes(action)) {
-    const target = action === 'core' ? 'dts' : action;
-    for (const source of row.sources) ruleRow({ source, scope: row.scope, target });
-    $('allowed-formats').querySelector(`input[value="${target}"]`).checked = true;
-    if (row.id === 'lossless') $('lossless-target').value = action;
-    if (row.id === 'other') { $('lossy-target').value = action; $('stereo-target').value = action; }
-  }
-  refreshMatrix(readDraft());
-}
-for (const row of matrixRows) {
-  const names = { auto: 'Automatic (reset overrides)', copy: 'Keep original', core: 'Extract compatible DTS core', ac3: 'Convert to AC-3', dts: 'Convert to DTS', pcm: 'Convert to PCM stereo' };
-  selectOptions($('matrix-' + row.id), ['auto', ...row.actions].map(action => [action, names[action]]), 'auto');
-  $('matrix-' + row.id).addEventListener('change', event => applyMatrix(row, event.target.value));
-}
+let setupData, savedSettings, draft, selectedReceiver = '', previewVersion = 0, activeOption = -1, editingId = null, managingProfiles = false, dialogAction = null, setupStep = 1;
+const defaultDownmixHelp = $('downmix-help').textContent;
+const formatNames = { dca: 'DTS', dts: 'DTS', ac3: 'Dolby Digital (AC-3)', pcm: 'PCM stereo', eac3: 'Dolby Digital Plus', dtshd: 'DTS-HD', truehd: 'Dolby TrueHD' };
+let sourceNames = ['ac3', 'eac3', 'dts', 'dtshd', 'truehd', 'pcm', 'flac', 'alac', 'aac', 'mp3', 'opus', 'vorbis'];
 // Select options: receives node, options, value. See the return statements below for the result; async results are Promises.
 function selectOptions(node, options, value) {
   node.replaceChildren();
@@ -74,19 +25,28 @@ function checkboxes(id, formats, selected) {
 function checked(id) { return [...$(id).querySelectorAll('input:checked')].map(input => input.value); }
 // Show sources: receives parent, sources. Updates state or visible controls; callers use the side effect.
 function showSources(parent, sources) {
-  for (const source of sources || []) parent.append(element('div', 'meta', `Reference: ${source}`));
+  for (const [index, source] of (sources || []).entries()) {
+    if (!/^https?:\/\//i.test(source)) continue;
+    const button = element('button', 'quiet catalog-reference', sources.length === 1 ? 'View manual / reference' : `View reference ${index + 1}`);
+    button.type = 'button';
+    button.addEventListener('click', () => safe(() => api.openCatalogReference(source)));
+    parent.append(button);
+  }
 }
 // Receiver detail: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 function receiverDetail() {
   const receiver = setupData.receivers.find(r => r.id === selectedReceiver);
   const detail = $('avr-detail'); detail.replaceChildren();
   if (receiver) {
-    detail.append(element('strong', '', receiver.name), element('p', '', `${receiver.status === 'documented' ? 'Documented preset' : receiver.status === 'user-reported' ? 'User-reported preset' : 'Directory only · custom confirmation required'}${receiver.codecs.length ? ` · ${receiver.codecs.map(c => formatNames[c] || c).join(', ')}` : ''}`), element('p', '', receiver.note));
-    showSources(detail, receiver.sources);
+    detail.append(element('p', 'receiver-summary', `${receiver.status === 'documented' ? 'Documented preset' : receiver.status === 'user-reported' ? 'User-reported preset · confirm on your system' : 'Directory entry · confirm capabilities in Audio rules'}${receiver.codecs.length ? ` · ${receiver.codecs.map(c => formatNames[c] || c).join(', ')}` : ''}`));
+    const reference = element('details', 'receiver-reference');
+    reference.append(element('summary', '', 'Preset notes'), element('p', '', receiver.note));
+    showSources(reference, receiver.sources);
+    detail.append(reference);
   } else detail.textContent = 'Custom receiver: enable Advanced and confirm your receiver’s supported formats.';
   const playback = $('conversion-mode').value === 'playback';
   $('receiver-next').disabled = playback && ((!selectedReceiver || receiver?.status === 'directory-only') && !$('advanced-enabled').checked);
-  $('receiver-help').textContent = !playback ? 'Receiver capabilities are not required for explicit conversion.' : receiver?.status === 'directory-only' ? 'This model requires Advanced capability confirmation.' : 'Settings stay on this computer.';
+  $('receiver-help').textContent = $('receiver-next').disabled ? 'Choose a supported preset or confirm capabilities in Audio rules.' : '';
 }
 // Search receivers: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 function searchReceivers() {
@@ -109,35 +69,77 @@ function chooseReceiver(receiver) {
   selectedReceiver = receiver.id; $('avr-search').value = receiver.name;
   $('avr-results').hidden = true; $('avr-search').setAttribute('aria-expanded', 'false'); $('avr-search').removeAttribute('aria-activedescendant'); receiverDetail();
 }
-// Rule row: receives rule = { source: 'flac', scope: 'surround', target: 'dts' }. See the return statements below for the result; async results are Promises.
-function ruleRow(rule = { source: 'flac', scope: 'surround', target: 'dts' }) {
-  const row = element('div', 'rule-row');
-  for (const [key, options] of [['source', sourceNames.map(s => [s, formatNames[s] || s.toUpperCase()])], ['scope', [['any', 'All channels'], ['stereo', 'Stereo'], ['surround', 'Mono / surround']]], ['target', [['auto', 'Automatic'], ['copy', 'Keep original'], ...['dts', 'ac3', 'pcm'].map(f => [f, formatNames[f]])]]]) {
-    const select = element('select'); select.dataset.field = key; select.setAttribute('aria-label', `Rule ${key}`); selectOptions(select, options, rule[key]); row.append(select);
+// Add one independently editable source-format rule.
+function ruleRow(rule) {
+  if (!rule) {
+    const used = new Set([...$('rule-list').querySelectorAll('[data-field=source]')].map(control => control.value));
+    rule = { source: ['opus', ...sourceNames].find(source => !used.has(source)) || 'opus', scope: 'any', target: 'ac3' };
   }
-  const remove = element('button', 'quiet', 'Remove'); remove.addEventListener('click', () => { row.remove(); refreshMatrix(readDraft()); }); row.append(remove); $('rule-list').append(row);
+  const row = element('div', 'rule-row');
+  for (const [key, options] of [['source', []], ['scope', [['any', 'All channels'], ['stereo', 'Stereo'], ['surround', 'Mono / surround']]], ['target', [['auto', 'Automatic'], ['copy', 'Copy unchanged'], ...['dts', 'ac3', 'pcm'].map(f => [f, formatNames[f]])]]]) {
+    const select = element('select'); select.dataset.field = key; select.setAttribute('aria-label', `Rule ${key}`);
+    if (key === 'source') populateSourceSelect(select, matchingSources(), rule.source);
+    else selectOptions(select, options, rule[key]);
+    row.append(select);
+  }
+  const remove = element('button', 'quiet', 'Remove'); remove.addEventListener('click', () => { row.remove(); updatePolicyControls(); scheduleProfilePreview(); }); row.append(remove); $('rule-list').append(row); updateFormatCount(matchingSources());
 }
+function matchingSources() {
+  const normalize = value => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const query = normalize($('audio-format-search').value);
+  return sourceNames.filter(id => [id, formatNames[id], id.startsWith('wma') && 'Windows Media Audio', id === 'ac3' && 'DD'].some(name => name && normalize(name).includes(query)));
+}
+function populateSourceSelect(select, available, selected) {
+  const common = new Set(setupData.commonFormats || sourceNames.slice(0, 12));
+  const extra = element('optgroup'); extra.label = 'Additional formats';
+  select.replaceChildren(new Option('Any supported audio', '*'));
+  for (const id of new Set([...available, selected])) {
+    if (!id || id === '*') continue;
+    const text = id === 'pcm' ? 'PCM' : formatNames[id] || id.toUpperCase();
+    (common.has(id) ? select : extra).append(new Option(text, id));
+  }
+  if (extra.children.length) select.append(extra);
+  select.value = selected;
+}
+function updateFormatCount(available) {
+  $('audio-format-count').textContent = $('audio-format-search').value.trim() ? available.length + ' matching formats. Current rules remain selected.' : 'Decoder availability is checked on import. Some originals cannot be embedded in MKV.';
+}
+function filterAudioFormats() {
+  const available = matchingSources();
+  for (const select of $('rule-list').querySelectorAll('[data-field=source]')) populateSourceSelect(select, available, select.value);
+  updateFormatCount(available);
+}
+$('audio-format-search').addEventListener('input', filterAudioFormats);
 // Downmix row: receives rule = { source: '7.1', target: '5.1(side. See the return statements below for the result; async results are Promises.
-function downmixRow(rule = { source: '7.1', target: '5.1(side)' }) {
-  const row = element('div', 'rule-row');
-  for (const [key, values] of [['source', ['7.1', '7.1(wide)', '7.1(wide-side)', '6.1', '6.1(back)', '6.1(front)', '5.1', '5.1(side)']], ['target', ['5.1(side)', '3.1', 'stereo']]]) {
-    const select = element('select'); select.dataset.field = key; select.setAttribute('aria-label', `Downmix ${key}`);
-    selectOptions(select, values.map(v => [v, v]), rule[key]); row.append(select);
+const downmixLayouts = ['7.1', '7.1(wide)', '7.1(wide-side)', '6.1', '6.1(back)', '6.1(front)', '5.1', '5.1(side)'];
+function downmixRow(rule) {
+  if (!rule) {
+    const used = new Set([...$('downmix-list').querySelectorAll('[data-field=source]')].map(s => s.value));
+    const source = downmixLayouts.find(layout => !used.has(layout));
+    if (!source) return;
+    rule = { source, target: source.startsWith('5.1') || source === '6.1(front)' ? 'stereo' : '5.1(side)' };
   }
-  const remove = element('button', 'quiet', 'Remove'); remove.addEventListener('click', () => row.remove()); row.append(remove); $('downmix-list').append(row);
+  const row = element('div', 'rule-row');
+  for (const [key, values] of [['source', downmixLayouts], ['target', ['5.1(side)', '3.1', 'stereo']]]) {
+    const select = element('select'); select.dataset.field = key; select.setAttribute('aria-label', `Downmix ${key}`);
+    selectOptions(select, values.map(v => [v, v]), rule[key]);
+    row.append(select);
+  }
+  const remove = element('button', 'quiet', 'Remove'); remove.addEventListener('click', () => { row.remove(); updatePolicyControls(); previewProfile(); }); row.append(remove); $('downmix-list').append(row);
 }
-$('add-downmix').addEventListener('click', () => downmixRow());
-$('matrix-panel').addEventListener('change', event => {
-  if (!event.target.id.startsWith('matrix-')) refreshMatrix(readDraft());
-});
-// Accepts settings; fills controls and derives matrix summaries without discarding specific overrides.
+$('add-downmix').addEventListener('click', () => { downmixRow(); updatePolicyControls(); previewProfile(); });
+
+// Accepts settings; fills the single rules editor without discarding saved overrides.
 function fillDraft(value) {
+  $('audio-format-search').value = '';
   draft = structuredClone(value); selectedReceiver = draft.receiverId;
   $('conversion-mode').value = value.conversionMode || 'playback';
   $('retention-mode').value = value.retentionMode || 'inherit';
   $('language-mode').value = value.languageMode || 'inherit';
   $('avr-search').value = setupData.receivers.find(r => r.id === selectedReceiver)?.name || '';
-  $('advanced-enabled').checked = draft.advanced; $('matrix-panel').open = true;
+  $('advanced-enabled').checked = draft.advanced;
+  $('manual-fallback').value = draft.manualFallback || 'auto';
+  $('allow-rear-to-side').checked = draft.allowRearToSide51 || false;
   checkboxes('allowed-formats', ['dts', 'ac3', 'pcm'], draft.allowed);
   $('preserve-supported').checked = draft.preserve;
   $('extract-dts-core').checked = draft.extractDtsCore ?? true;
@@ -154,24 +156,42 @@ function fillDraft(value) {
   for (const key of ['lossless', 'lossy', 'stereo']) selectOptions($(`${key}-target`), ['dts', 'ac3', 'pcm'].map(f => [f, formatNames[f]]), draft[key]);
   for (const [id, key] of [['ac3-bitrate', 'ac3Bitrate'], ['dts-bitrate', 'dtsBitrate'], ['pcm-bits', 'pcmBits'], ['pcm-rate', 'pcmRate'], ['media-platform', 'platform'], ['audio-connection', 'connection'], ['passthrough', 'passthrough']]) $(id).value = draft[key];
   $('rule-list').replaceChildren(); draft.rules.forEach(ruleRow);
-  refreshMatrix(draft);
+  $('legacy-exclusions').hidden = !draft.excludedFormats?.length;
   $('device-search').value = '';
   selectOptions($('playback-device'), setupData.devices.map(d => [d.id, d.name]), draft.deviceId);
   $('player-app').value = draft.player; $('tv-model').value = draft.tv; $('path-confirmed').checked = draft.pathConfirmed;
   checkboxes('path-formats', ['ac3', 'dts', 'pcm', 'eac3', 'dtshd', 'truehd'], draft.pathCodecs);
   receiverDetail(); deviceDetail();
-  updatePolicyControls();
+  updateWorkflowControls();
 }
 // Disable only inactive controls; their stored values survive policy switching.
 function updatePolicyControls() {
+  const dtsAc3 = $('conversion-mode').value === 'dts-ac3';
   const retention = $('retention-mode').value;
-  $('profile-keep-original').disabled = retention !== 'inherit';
-  $('retention-help').textContent = retention === 'inherit' ? 'Inherited: either the profile checkbox or global retention preference keeps originals alongside converted tracks.' : retention === 'keep' ? 'Always retain: output includes originals plus converted tracks. Overrides the global preference and inactive profile checkbox.' : 'Replace: output uses converted tracks instead of their originals. Overrides global retention; does not delete the source file.';
-  const active = $('conversion-mode').value === 'manual' || ($('conversion-mode').value === 'playback' && $('layout-policy').value === 'legacy');
+  const mode = $('conversion-mode').value;
+  $('rules-editor').hidden = !['manual', 'playback'].includes(mode);
+  $('manual-fallback-control').hidden = mode !== 'manual';
+  $('rules-help').textContent = mode === 'playback' ? 'Equipment rules require custom capabilities above. Receiver and connection limits apply. More specific channel rules take priority.' : 'Each format has its own rule. Specific channel rules take priority. DTS and Dolby Digital are lossy. PCM is stereo.';
+  for (const control of $('rules-editor').querySelectorAll('select, button, input')) control.disabled = mode === 'playback' && !$('advanced-enabled').checked;
+  $('legacy-retention-control').hidden = retention !== 'inherit';
+  $('quality-options').hidden = mode === 'dts-core';
+  const targets = new Set([...$('rule-list').querySelectorAll('[data-field=target]')].map(control => control.value));
+  const automatic = mode === 'playback' || mode === 'manual' && ($('manual-fallback').value === 'auto' || targets.has('auto'));
+  $('automatic-preferences').hidden = !automatic;
+  for (const [id, target] of [['ac3-bitrate-control', 'ac3'], ['dts-bitrate-control', 'dts'], ['pcm-bits-control', 'pcm'], ['pcm-rate-control', 'pcm']]) $(id).hidden = mode === 'dts-ac3' ? target !== 'ac3' : !automatic && !targets.has(target);
+  const mappingActive = ['manual', 'dts-ac3'].includes(mode);
+  $('allow-rear-to-side').disabled = !mappingActive;
+  $('rear-to-side-control').hidden = $('rear-to-side-help').hidden = !mappingActive;
+  $('retention-mode').disabled = dtsAc3;
+  $('profile-keep-original').disabled = dtsAc3 || retention !== 'inherit';
+  $('extract-dts-core').disabled = dtsAc3;
+  $('retention-help').textContent = dtsAc3 ? 'This preset always retains original DTS alongside Dolby Digital audio.' : retention === 'inherit' ? 'Uses the saved profile retention preference and app default.' : retention === 'keep' ? 'Adds converted tracks alongside originals. Output files will be larger.' : 'Uses converted tracks in the new MKV. This does not delete the source file.';
+  const active = dtsAc3 || $('conversion-mode').value === 'manual' || ($('conversion-mode').value === 'playback' && $('layout-policy').value === 'legacy');
   $('allow-downmix').disabled = !active;
-  $('add-downmix').disabled = !active;
+  $('add-downmix').disabled = !active || $('downmix-list').childElementCount >= downmixLayouts.length;
   for (const control of $('downmix-list').querySelectorAll('select, button')) control.disabled = !active;
-  $('layout-rules-help').textContent = active ? 'Explicit layout rules are active when enabled below.' : 'These explicit rules are stored but inactive. The selected system-aware policy or DTS-core-only workflow controls layout handling.';
+  $('layout-rules-help').textContent = dtsAc3 ? 'Dolby Digital supports up to 5.1. Enable only the mappings you approve; 7.1 cannot convert without an approved downmix. Original DTS is also retained.' : active ? 'Explicit layout rules are active when enabled below.' : 'These explicit rules are stored but inactive. The selected system-aware policy or DTS-core-only workflow controls layout handling.';
+  $('downmix-help').textContent = dtsAc3 ? 'Rules apply only to DTS in this mode. Unsupported or unknown layouts block conversion; speaker positions are never guessed. Downmixing combines channels and changes the sound. Stereo omits the dedicated LFE channel. For 6.1(front), only stereo downmix is supported because there is no discrete center.' : defaultDownmixHelp;
 }
 for (const id of ['retention-mode', 'layout-policy', 'conversion-mode']) $(id).addEventListener('change', updatePolicyControls);
 // Reads schema-backed form controls; returns settings preserving manual rules and layout mappings.
@@ -179,6 +199,8 @@ function readDraft() {
   draft.conversionMode = $('conversion-mode').value;
   draft.retentionMode = $('retention-mode').value;
   draft.languageMode = $('language-mode').value;
+  draft.manualFallback = $('manual-fallback').value;
+  draft.allowRearToSide51 = $('allow-rear-to-side').checked;
   draft.extractDtsCore = $('extract-dts-core').checked;
   draft.allowDownmix = $('allow-downmix').checked;
   draft.speakerLayout = $('speaker-layout').value;
@@ -195,13 +217,15 @@ function readDraft() {
 // Device detail: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 function deviceDetail() {
   const device = setupData.devices.find(d => d.id === $('playback-device').value);
+  if (!device) { $('device-detail').textContent = 'Choose a playback device.'; return; }
   $('device-detail').replaceChildren(element('strong', '', device.name), element('p', '', device.note)); showSources($('device-detail'), device.sources);
   for (const input of $('path-formats').querySelectorAll('input')) input.disabled = !$('path-confirmed').checked;
 }
 // Profile text: receives profile. Returns the calculated value for the caller.
 function profileText(profile) {
+  if (profile.conversionMode === 'dts-ac3') return 'DTS → Dolby Digital (AC-3) · original DTS retained · playback unconfirmed';
   if (profile.conversionMode === 'dts-core') return 'DTS-core only · other audio copied unchanged · playback unconfirmed';
-  if (profile.conversionMode === 'manual') return `Explicit formats · ${profile.allowed.map(c => formatNames[c]).join(' / ')} · playback unconfirmed`;
+  if (profile.conversionMode === 'manual') return `Audio rules · ${[...new Set(profile.rules.filter(rule => !['auto', 'copy'].includes(rule.target)).map(rule => formatNames[rule.target]))].join(' / ') || 'Copy audio'} · ${profile.manualFallback === 'copy' ? 'other audio copied' : 'automatic preferences'}`;
   return `${profile.name} · ${profile.allowed.map(c => formatNames[c]).join(' / ') || 'No safe target enabled'} · PCM ≤ ${profile.pcmBits}-bit / ${profile.pcmRate / 1000} kHz`;
 }
 function effectivePolicyText(profile) {
@@ -209,39 +233,99 @@ function effectivePolicyText(profile) {
   const retain = profile.retentionMode === 'replace' ? 'replace converted tracks (profile overrides global)' : profile.retentionMode === 'keep' ? 'retain originals (profile)' : profile.keepOriginal ? 'retain originals (legacy profile)' : global?.keepOriginal ? 'retain originals (global)' : 'replace converted tracks (inherited defaults)';
   const languages = profile.languageMode === 'all' ? 'all languages (profile overrides global)' : profile.languageMode === 'custom' ? `${profile.allowedLanguages.join(', ') || 'all languages'} (profile)` : profile.allowedLanguages.length ? `${profile.allowedLanguages.join(', ')} (legacy profile)` : `${global?.allowedLanguages?.join(', ') || 'all languages'} (global/default)`;
   const system = profile.layoutPolicy && profile.layoutPolicy !== 'legacy' ? ` Installed speakers: ${profile.speakerLayout}. ${profile.systemExplanation || 'System layout policy inactive in explicit conversion mode.'}` : '';
-  return `Effective policy: ${retain}; ${languages}. Normalization: ${profile.settings?.normalizeVolume || global?.normalizeVolume ? 'enabled for encoded audio only' : 'off'}.${system}`;
+  return `Effective policy: ${retain}; ${languages}. Normalization: ${profile.settings?.normalizeVolume || global?.normalizeVolume ? 'enabled for encoded audio only' : 'off'}. Dialogue boost: ${profile.settings?.dialogueBoost || global?.dialogueBoost ? 'enabled for 7.1 to 5.1 downmixes' : 'off'}.${system}`;
 }
 // Preview profile: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 async function previewProfile() {
   const version = ++previewVersion;
+  const region = $('profile-track-preview');
+  region.replaceChildren();
+  void api.cancelPreview?.().catch(() => {});
+  $('setup-save').disabled = true;
   try {
-    const profile = await api.previewProfile(readDraft()); if (version !== previewVersion) return;
+    const settings = readDraft();
+    const profile = await api.previewProfile(settings); if (version !== previewVersion) return;
     $('profile-preview').replaceChildren(element('strong', '', profileText(profile)), element('p', 'notice', effectivePolicyText(profile)), ...profile.warnings.map(w => element('p', 'warning-text', w)));
+    const file = $('profile-preview-file').value;
     $('setup-save').disabled = false;
+    try {
+      if (file) {
+        const result = await api.previewProfileTracks(settings, file); if (version !== previewVersion) return;
+        region.append(element('h3', '', 'Planned audio output'));
+        if (result.addedAudioBytes > 0) region.append(element('p', 'meta', `Estimated new audio allocation ${gb(result.addedAudioBytes)}. Video and retained originals add to this size.`));
+        if (result.outputPreview.blocked) region.append(element('p', 'warning-text', 'Conversion is blocked. Review the track warnings.'));
+        else if (!result.needsConversion) region.append(element('p', 'meta', 'No matching conversion is needed. Original media stays unchanged.'));
+        for (const output of result.outputPreview.outputs) region.append(element('p', 'meta', `${output.ordinal + 1}. ${output.role} · ${formatNames[output.codec] || (output.codec.startsWith('pcm_') ? `PCM ${output.codec.includes('24') ? '24-bit' : output.codec.includes('16') ? '16-bit' : output.codec.slice(4)}` : output.codec.toUpperCase())} · ${output.layout} · ${output.language}${output.title ? ` · ${output.title}` : ''}${output.bitrate ? ` · ${Math.round(output.bitrate / 1000)} kbit/s` : ''}${output.default ? ' · Default' : ''}`));
+        for (const warning of result.warnings || []) if (!profile.warnings.includes(warning) && !result.tracks.some(track => track.reason === warning)) region.append(element('p', 'warning-text', warning));
+        for (const track of result.tracks) region.append(element('p', track.blocked ? 'warning-text' : 'meta', `${formatNames[track.sourceFormat] || label(track.sourceFormat)} · ${track.language} · ${track.reason}`));
+      } else region.append(element('p', 'meta', 'Add a media file to the queue to preview its exact audio tracks.'));
+    } catch (error) {
+      if (version === previewVersion) region.textContent = 'File preview unavailable. You can still save this profile. ' + error.message;
+    }
   } catch (error) { if (version === previewVersion) { $('profile-preview').textContent = error.message; $('setup-save').disabled = true; } }
 }
 // Show step: receives step. Updates state or visible controls; callers use the side effect.
-function showStep(step) {
-  $('receiver-page').hidden = step !== 1; $('playback-page').hidden = step !== 2;
+function showStep(step, focus = true) {
+  setupStep = step;
+  const mode = $('conversion-mode').value, explicit = mode !== 'playback';
+  $('manual-page').hidden = mode !== 'manual';
+  $('dts-ac3-page').hidden = mode !== 'dts-ac3';
+  $('dts-core-page').hidden = mode !== 'dts-core';
+  $('explicit-options').hidden = !explicit;
+  document.querySelector('.steps').hidden = explicit;
+  $('receiver-page').hidden = explicit || step !== 1;
+  $('playback-page').hidden = explicit || step !== 2;
+  for (const id of ['receiver-next', 'receiver-help']) $(id).hidden = explicit || step !== 1;
+  $('playback-back').hidden = explicit || step !== 2;
+  $('setup-save').hidden = $('profile-preview').hidden = !explicit && step !== 2;
+  $('preview-file-control').hidden = !explicit && step !== 2 || $('profile-preview-file').options.length < 2;
+  $('profile-track-preview').hidden = !explicit && step !== 2;
+  document.querySelector('.setup-scroll').scrollTop = 0;
   $('step-one').classList.toggle('active', step === 1); $('step-two').classList.toggle('active', step === 2);
-  if (step === 2) { deviceDetail(); previewProfile(); $('media-platform').focus(); } else $('avr-search').focus();
+  if (!explicit && step === 2) deviceDetail();
+  if (explicit || step === 2) scheduleProfilePreview();
+  if (focus && !$('setup').hidden) $(explicit ? 'profile-name' : step === 2 ? 'media-platform' : 'avr-search').focus();
 }
+function updateWorkflowControls() {
+  const mode = $('conversion-mode').value;
+  $(mode === 'playback' ? 'advanced-rules-body' : 'explicit-options').append($('profile-options'));
+  $('workflow-help').textContent = mode === 'manual' ? 'Convert matching formats and copy other audio. Review a queued file before starting.' : mode === 'dts-ac3' ? 'Add Dolby Digital audio for devices that cannot play DTS. Originals are retained.' : mode === 'dts-core' ? 'Extract a verified DTS core without re-encoding. Other audio is copied.' : 'Use your receiver, device and connection to choose compatible audio.';
+  updatePolicyControls();
+  showStep(setupStep, false);
+}
+function refreshPreviewFiles() {
+  const selected = $('profile-preview-file').value;
+  const candidates = [...items.values()].filter(item => item.tracks?.length && !item.inspectionFailed && !item.output);
+  selectOptions($('profile-preview-file'), [['', 'Choose a queued file'], ...candidates.map(item => [item.id, item.name])], candidates.some(item => item.id === selected) ? selected : candidates[0]?.id || '');
+}
+let profilePreviewTimer;
+function scheduleProfilePreview() {
+  clearTimeout(profilePreviewTimer);
+  ++previewVersion;
+  $('setup-save').disabled = true;
+  profilePreviewTimer = setTimeout(() => { if (!$('setup').hidden) void previewProfile(); }, 120);
+}
+$('profile-preview-file').addEventListener('change', scheduleProfilePreview);
+$('profile-options').addEventListener('change', () => { updatePolicyControls(); scheduleProfilePreview(); });
+$('profile-options').addEventListener('input', scheduleProfilePreview);
 // Enter workspace: receives profile. See the return statements below for the result; async results are Promises.
 let profileEditing = false;
 function enterWorkspace(profile) {
   profileEditing = false;
+  clearTimeout(profilePreviewTimer); ++previewVersion;
+  void api.cancelPreview?.().catch(() => {});
   if ($('advanced-rules-dialog').open) $('advanced-rules-dialog').close();
   if (typeof showPage === 'function') showPage('queue');
   $('setup').hidden = true; $('workspace').hidden = false;
-  $('view-title').textContent = 'Conversion queue';
+  $('view-title').textContent = 'Convert';
   $('active-profile').textContent = profileText(profile);
   $('profile-policy-detail').textContent = effectivePolicyText(profile);
-  if (api.platform === 'win32') $('active-profile').textContent = profileText(profile);
+  profileWarningSet = new Set(profile.warnings);
+  $('profile-warning-label').textContent = profile.warnings.length === 1 ? 'Playback compatibility · 1 note' : `Playback compatibility · ${profile.warnings.length} notes`;
   $('active-warnings').replaceChildren(...profile.warnings.map(w => element('p', 'warning-text', w)));
   $('active-warnings').hidden = !profile.warnings.length;
   $('warning-panel').hidden = !profile.warnings.length;
   renderProfiles();
-  for (const key of ['lossless', 'lossy', 'stereo']) $(`${key}-summary`).textContent = `${key === 'stereo' ? 'Stereo' : `${key === 'lossless' ? 'Lossless' : 'Lossy'} surround`} → ${formatNames[profile[key]]}`;
   $('change-setup').disabled = running || importing || managingProfiles;
   render();
 }
@@ -254,8 +338,9 @@ function openSetup(newProfile = false) {
   profileEditing = true;
   const record = setupData.library.profiles.find(p => p.id === editingId);
   $('profile-name').value = record?.name || '';
-  $('view-title').textContent = record ? 'Edit playback profile' : 'Create a playback profile';
-  fillDraft(record?.settings || setupData.defaults); $('workspace').hidden = true; $('setup').hidden = false;
+  $('view-title').textContent = record ? 'Edit audio profile' : 'Create an audio profile';
+  refreshPreviewFiles();
+  fillDraft(record?.settings || setupData.newProfileDefaults || setupData.defaults); $('workspace').hidden = true; $('setup').hidden = false;
   $('setup-cancel').hidden = !savedSettings; showStep(1); renderProfiles();
 }
 $('avr-search').addEventListener('input', () => { selectedReceiver = ''; receiverDetail(); searchReceivers(); });
@@ -264,7 +349,7 @@ $('avr-search').addEventListener('keydown', event => {
   const options = [...$('avr-results').querySelectorAll('button')];
   if (event.key === 'Escape') { $('avr-results').hidden = true; $('avr-search').setAttribute('aria-expanded', 'false'); }
   if (['ArrowDown', 'ArrowUp'].includes(event.key) && options.length) {
-    event.preventDefault(); activeOption = (activeOption + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+    event.preventDefault(); activeOption = activeOption < 0 ? (event.key === 'ArrowDown' ? 0 : options.length - 1) : (activeOption + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
     options.forEach((option, i) => option.setAttribute('aria-selected', String(i === activeOption)));
     $('avr-search').setAttribute('aria-activedescendant', options[activeOption].id); options[activeOption].scrollIntoView({ block: 'nearest' });
   }
@@ -277,21 +362,19 @@ $('advanced-rules-dialog').addEventListener('close', () => {
   receiverDetail();
   if (!$('setup').hidden) $('advanced-rules-open').focus();
 });
-$('custom-receiver').addEventListener('click', () => { selectedReceiver = ''; $('avr-search').value = ''; $('advanced-enabled').checked = true; $('matrix-panel').open = true; receiverDetail(); $('advanced-rules-dialog').showModal(); });
-$('advanced-enabled').addEventListener('change', receiverDetail);
-$('add-rule').addEventListener('click', () => { if ($('rule-list').children.length < 40) ruleRow(); });
+$('custom-receiver').addEventListener('click', () => { selectedReceiver = ''; $('avr-search').value = ''; $('advanced-enabled').checked = true; receiverDetail(); $('advanced-rules-dialog').showModal(); });
+$('advanced-enabled').addEventListener('change', () => { receiverDetail(); updatePolicyControls(); scheduleProfilePreview(); });
+$('add-rule').addEventListener('click', () => { if ($('rule-list').children.length < 40) { ruleRow(); updatePolicyControls(); scheduleProfilePreview(); } });
 $('reset-advanced').addEventListener('click', () => {
   const current = readDraft();
-  const preserve = ['conversionMode', 'retentionMode', 'languageMode', 'allowedLanguages', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'receiverId', 'advanced', 'platform', 'deviceId', 'player', 'connection', 'tv', 'passthrough', 'pathConfirmed', 'pathCodecs'];
+  const preserve = ['speakerLayout', 'layoutPolicy', 'manualFallback', 'allowRearToSide51', 'conversionMode', 'retentionMode', 'languageMode', 'allowedLanguages', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'receiverId', 'advanced', 'platform', 'deviceId', 'player', 'connection', 'tv', 'passthrough', 'pathConfirmed', 'pathCodecs'];
   fillDraft({ ...setupData.defaults, ...Object.fromEntries(preserve.map(key => [key, current[key]])) });
   previewProfile();
 });
 $('receiver-next').addEventListener('click', () => showStep(2));
 $('conversion-mode').addEventListener('change', () => {
   receiverDetail();
-  if ($('conversion-mode').value === 'dts-core') $('workflow-help').textContent = 'Only DTS-HD tracks will have a verified DTS core extracted. Other audio is copied, never converted. Subtitle/font handling follows the effective language policy. Playback compatibility remains unconfirmed.';
-  else $('workflow-help').textContent = $('conversion-mode').value === 'manual' ? 'Explicit formats use the enabled output formats and conversion rules, independently of playback capability claims. Review every track before starting.' : 'Playback mode restricts output to the configured receiver, device and connection. Unknown paths may leave surround tracks unresolved.';
-  previewProfile();
+  updateWorkflowControls();
 });
 $('playback-back').addEventListener('click', () => showStep(1));
 $('playback-page').addEventListener('change', () => { deviceDetail(); previewProfile(); });
@@ -311,11 +394,12 @@ $('setup-save').addEventListener('click', () => safe(async () => {
 $('change-setup').addEventListener('click', () => openSetup());
 $('setup-cancel').addEventListener('click', () => enterWorkspace(setupData.profile));
 safe(async () => {
-  setupData = await api.getSetup(); savedSettings = setupData.settings;
+  setupData = await api.getSetup(); sourceNames = setupData.inputFormats || sourceNames; savedSettings = setupData.settings;
   renderProfiles();
   $('profile-name').value = '';
   $('catalog-count').textContent = `${setupData.receivers.length} models · alphabetical directory · documented and unverified entries clearly labeled`;
-  fillDraft(savedSettings || setupData.defaults);
+  refreshPreviewFiles();
+  fillDraft(savedSettings || setupData.newProfileDefaults || setupData.defaults);
   if (setupData.warning) $('message').textContent = setupData.warning;
   if (savedSettings) enterWorkspace(setupData.profile); else showStep(1);
 });
@@ -323,22 +407,15 @@ let profileRenderSignature = '';
 // Render profiles: receives no explicit arguments (uses current state). Updates state or visible controls; callers use the side effect.
 function renderProfiles() {
   if (!setupData) return;
-  const signature = JSON.stringify([setupData.library, $('profile-search').value, running, importing, recoveryBusy, managingProfiles, $('setup').hidden]);
+  const picker = $('profile-picker');
+  const disabled = running || importing || recoveryBusy || managingProfiles || !$('setup').hidden;
+  picker.disabled = $('new-profile').disabled = disabled;
+  const signature = JSON.stringify(setupData.library.profiles.map(({ id, name }) => [id, name]));
+  picker.value = setupData.library.activeId || '';
   if (signature === profileRenderSignature) return;
   profileRenderSignature = signature;
-  const list = $('profile-list'); list.replaceChildren();
-  const query = $('profile-search').value.toLowerCase();
-  for (const record of setupData.library.profiles.filter(p => p.name.toLowerCase().includes(query))) {
-    const button = element('button', `profile-entry${record.id === setupData.library.activeId ? ' active' : ''}`);
-    button.setAttribute('aria-pressed', String(record.id === setupData.library.activeId));
-    button.dataset.id = record.id;
-    button.append(element('strong', '', record.name), element('small', '', `${record.settings.platform === 'local' ? 'Local playback' : record.settings.platform} · ${record.settings.connection.toUpperCase()}`));
-    button.disabled = running || importing || recoveryBusy || managingProfiles || !$('setup').hidden;
-    button.addEventListener('click', () => safe(() => performProfile({ type: 'switch', id: record.id })));
-    list.append(button);
-  }
-  $('profile-count').textContent = setupData.library.profiles.length;
-  $('new-profile').disabled = running || importing || recoveryBusy || managingProfiles || !$('setup').hidden;
+  picker.replaceChildren(...setupData.library.profiles.map(({ id, name }) => new Option(name, id)));
+  picker.value = setupData.library.activeId || '';
 }
 // Perform profile: receives action. See the return statements below for the result; async results are Promises.
 async function performProfile(action) {
@@ -350,10 +427,10 @@ async function performProfile(action) {
     else {
       profileEditing = false;
       editingId = null; $('profile-name').value = '';
-      fillDraft(setupData.defaults); $('workspace').hidden = true; $('setup').hidden = false;
-      $('setup-cancel').hidden = true; $('view-title').textContent = 'Create a playback profile'; showStep(1);
+      refreshPreviewFiles(); fillDraft(setupData.newProfileDefaults || setupData.defaults); $('workspace').hidden = true; $('setup').hidden = false;
+      $('setup-cancel').hidden = true; $('view-title').textContent = 'Create an audio profile'; showStep(1);
     }
-  } finally { managingProfiles = false; render(); renderProfiles(); }
+  } finally { managingProfiles = false; render(); renderProfiles(); invalidateBatchPreview(); }
 }
 // Open profile dialog: receives type. Updates state or visible controls; callers use the side effect.
 function openProfileDialog(type) {
@@ -370,8 +447,11 @@ function openProfileDialog(type) {
   $('dialog-error').textContent = ''; $('dialog-confirm').textContent = type === 'delete' ? 'Delete profile' : 'Save';
   $('profile-dialog').showModal();
 }
-$('new-profile').addEventListener('click', () => { openSetup(true); renderProfiles(); });
-$('profile-search').addEventListener('input', renderProfiles);
+$('new-profile').addEventListener('click', () => { $('profile-actions-menu').open = false; openSetup(true); });
+$('profile-picker').addEventListener('change', () => {
+  const picker = $('profile-picker');
+  if (!picker.disabled && picker.value !== setupData.library.activeId) safe(() => performProfile({ type: 'switch', id: picker.value }));
+});
 for (const type of ['rename', 'duplicate', 'delete']) $(`${type}-profile`).addEventListener('click', () => openProfileDialog(type));
 $('profile-actions-menu').addEventListener('keydown', event => {
   if (event.key === 'Escape') {

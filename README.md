@@ -2,20 +2,19 @@
   <img src="src/assets/logo.png" alt="Audiority logo" width="128">
 </p>
 <h1 align="center">Audiority</h1>
-<p align="center"><strong>Taking back the authority that your media has on your setup.</p>
-<p align="center">macOS Apple Silicon · Windows x64 · Version 1.0.4 · MIT application license</p>
+<p align="center"><strong>Taking back the authority that your media has on your setup.</strong></p>
+<p align="center">macOS Apple Silicon · Windows x64 · Version 1.8.0 · MIT application license</p>
 
 ---
 
-Audiority changes the audio codec of every audio track in your media file, allowing for maximum compatibilty to your AVR and making sure surround sound works properly depending on your setup. As a bonus, we make sure that the codec we choose for your AVR is the most "loseless" for you AVR. This allows for the least amount of data lost while the codec being compatible with your AVR without any errors! 
+Audiority inspects each audio track and applies the selected receiver, player, connection, and speaker-layout rules. Compatible tracks are copied unchanged; other tracks can have a verified DTS core extracted or be encoded to DTS, Dolby Digital, or stereo PCM. Downmixing requires an approved layout policy. Playback compatibility still depends on the complete playback setup.
 
-Ex. FLAC 5.1 --> Bose AVR (X) (2.0 stereo only) | FLAC 5.1 --> Audiority --> DTS 5.1 --> Bose AVR (✓) (5.1 Surround, most bits preserved)
-
-Audiority copies the video file which means the program never actually takes the current file and re-encodes it. This is because if it encodes the original file, the original file has a small chance of corrupting and to reduce error, we take a copy of the file and then encode it. The source file stays in the same place unless you enable "Auto-Trash" and the new output file is in a .mkv container. 
+Video is copied without re-encoding into a new MKV. Audiority writes and verifies a private temporary output before publishing it under a unique final name. The source stays in place unless eligible Auto-Trash is enabled and all publication, persistence, and cleanup checks succeed. DTS and AC-3 encoding is lossy; the app does not measure or guarantee the least possible quality loss.
 
 ## ✨ Key features
 
 - **Efficient DTS / Dolby Digital conversion** — profile-aware decisions, compatible DTS-core extraction and PCM stereo output.
+- **DTS → Dolby Digital mode** — add AC-3 versions of DTS/DTS-HD audio without receiver setup, retain original DTS, and move a default DTS track’s default flag to its AC-3 version. Approve downmix rules explicitly for 7.1 sources; unsupported layouts block conversion. Other audio is copied and language filtering still applies.
 - **Custom playback profiles** — save named receiver, player and connection setups with custom rules.
 - **Custom themes** — 12 presets, custom palettes and theme-matched runtime window/Dock icons.
 - **Whole-show imports and watch folders** — recursive season discovery, deduplication and optional background MKV imports.
@@ -32,7 +31,7 @@ Audiority copies the video file which means the program never actually takes the
 
 Packaged applications check GitHub Releases at startup. Windows downloads newer
 installers in the background and offers **Install and restart** once work is idle.
-Installation saves the queue first and may request administrator permission.
+Installation saves the queue first. Current-user installs normally update without administrator permission; existing all-users installs retain their scope and may request elevation.
 Choose **Later** to continue without installing; ordinary quits do not install updates.
 
 Unsigned macOS builds check for new versions but do not download or install them
@@ -49,8 +48,8 @@ Use the installer supplied by the project maintainer. A public download URL is n
 
 | Platform | Installer | Architecture |
 | --- | --- | --- |
-| macOS | `Audiority-1.0.0-arm64.dmg` | Apple Silicon |
-| Windows | `Audiority Setup 1.0.0.exe` | x64 |
+| macOS | `Audiority-1.8.0-arm64.dmg` | Apple Silicon |
+| Windows | `Audiority-Setup-1.8.0.exe` | x64 |
 
 Packaged applications include FFmpeg and FFprobe. End users do not need Node.js or a separate FFmpeg installation.
 
@@ -64,31 +63,35 @@ Packaged applications include FFmpeg and FFprobe. End users do not need Node.js 
 
 ### Windows — x64
 
-1. Run `Audiority Setup 1.0.0.exe`.
-2. Review the license, choose a destination and complete the wizard.
-3. Approve the Administrator/UAC prompt for the per-machine installation. Normal use does not require running as Administrator.
+1. Run `Audiority-Setup-1.8.0.exe`.
+2. Review the license, keep **Only for me** for a fresh current-user install, choose a destination and complete the wizard.
+3. **All users** remains available with administrator authorization. Existing installations retain their scope and chosen location during upgrades; normal app use does not require running as Administrator.
 
 **Unsigned release:** SmartScreen may report an unrecognized app. If you trust the download and the option is available, select **More info → Run anyway**. Organizational policies or Smart App Control may prevent this override; do not disable system protections to install the app.
 
-**Release status:** both installers have been generated. Native Windows installation/conversion testing, signing/notarization and final third-party license/source review remain outstanding. Packaging success is not a security or compatibility certification.
+**Release status:** builds remain unsigned; purchasing a certificate is not required for this test pass. Native Windows CI now exercises installed applications and upgrades, but a passing run must be recorded before claiming acceptance. Physical Windows PC/storage/playback checks and final third-party license/source review remain separate gates. Packaging success is not a compatibility certification.
 
 ## 🚀 Quick start
 
-### 1. Choose your playback setup
+### 1. Choose your audio rules
 
-Name your profile, search for your receiver, and specify the player and connection—for example, Jellyfin on Fire TV over HDMI. Catalog entries distinguish verified documentation, user reports and directory-only models; a listed name is not proof of compatibility.
+New profiles open directly to **From → To rules**. Add **Opus → Dolby Digital (AC-3)** or **Opus → DTS** to convert matching Opus tracks. Other formats are copied unchanged. New profiles keep original audio alongside converted tracks and keep all languages.
 
-Use **⚙ Edit Advanced Audio Rules** when you need custom conversion settings. Saving the profile persists them; Done/Escape only closes the editor.
+Expand **Audio quality and speaker mapping** for bitrate controls. Six-channel Opus commonly uses rear surrounds. Approve **5.1 rear → 5.1 side mapping** to move those channels to the side positions for DTS or Dolby Digital. This retains six separate channels. Downmixing needs its own approval.
+
+The mode selector also offers DTS-to-Dolby and DTS-core presets, plus playback equipment setup. Existing profiles keep their saved behavior. When configuring equipment, include the receiver, player and connection. Catalog documentation and user-confirmed settings do not establish actual playback support.
+
+Save the profile to apply it. Editing a draft or previewing another target does not change queued conversions until you save.
 
 ### 2. Import files or a show folder
 
-Use the import buttons or drag media onto the import area. Folder imports discover season subfolders. Expand a file's plan to review its audio actions and warnings.
+Use the import buttons or drag media onto the import area. Folder imports discover season subfolders. Expand a file’s Details to review its output audio and warnings. Select **Copy only for this file** to skip conversion of an individual audio track while keeping it in the MKV. Choices are saved with that queued source and reset if the source changes.
 
-Choose **Default Output Folder** in Settings, or click **Exporting to: …** in the queue footer. Same-folder imports and exports are supported.
+Choose an output folder in **Settings → Files & queue**, or use **Output folder** at the bottom of Convert. Same-folder imports and exports are supported.
 
 ### 3. Convert and review
 
-Select **Convert queue**. Audiority processes one file at a time, shows percentage and estimated conversion time, then verifies before reporting Complete.
+Select **Convert**. Audiority processes one file at a time, shows percentage and estimated conversion time, then verifies before reporting Complete.
 
 - **Pause** finishes the active job before starting another.
 - **↑ Move to Top** prioritizes a Ready item without interrupting current work.
@@ -99,9 +102,9 @@ Already-compatible files are skipped rather than copied. Folder output is theref
 
 ## ⚙️ Advanced configuration
 
-- **Watch folders:** Settings → Automation imports stable-looking MKVs every 30 seconds while the app is open and idle. It does not automatically start conversion. A stalled download can still look stable.
+- **Watch folders:** Settings → Files & queue imports stable-looking MKVs every 30 seconds while the app is open and idle. It does not automatically start conversion. A stalled download can still look stable.
 - **Auto-Trash:** off by default; moves source media to the OS Trash only after verified publication. Test playback and keep backups first—without compatibility tracks, this could move your only lossless copy to Trash.
-- **Conversion Matrix:** customize source actions, allowed codecs, bitrates, exclusions and explicit layout downmix rules. PCM output is stereo only; exclusions override transformations.
+- **Audio rules** give each supported source format an independent target. More specific channel rules take priority. PCM is stereo. Unsupported explicit requests block conversion and explain the problem. Older copy exclusions remain visible when present and keep their precedence.
 - **Compatibility tracks:** retain originals and append converted/core-extracted audio, with a compatible default selected where applicable. Outputs are larger.
 - **Languages:** use tags such as `eng, jpn`; unknown-language tracks remain, and default/forced protection is enabled initially. A blank profile list inherits global settings.
 - **Themes and stats:** Appearance lives in Settings. Statistics counts full source-file bytes for verified outputs—not bytes of audio re-encoded. Filenames are opt-in; queue recovery still requires local media paths.
@@ -116,7 +119,7 @@ The reference below documents detailed operation, safety guarantees, policy and 
 
 #### Watch folders
 
-Settings → Automation lets you choose a folder and enable MKV imports. Save
+Settings → Files & queue lets you choose a folder and enable MKV imports. Save
 settings to apply. The app polls recursively every 30 seconds while idle and
 requires two matching size/modification-time observations. A stalled download
 can still appear stable: this is not a guarantee that copying has finished.
@@ -131,13 +134,13 @@ the app is open, and a configured playback profile is required.
 
 #### Auto-trash originals (optional)
 
-Settings → Processing offers **Move originals to Trash after successful conversion**.
+Settings → Files & queue offers **Move eligible originals to Trash after verification**.
 It defaults off and uses the operating system Trash/Recycle Bin, never permanent
 deletion. Only source media is moved, after conversion, verification and output
-publication succeed. After the source media is trashed, successfully copied subtitle
-sources are also moved to Trash. Subtitle Trash failures produce warnings without
-failing the conversion, and cancellation stops remaining cleanup. Canceled jobs and
-failed sidecar copies retain the original. OS failures become card warnings and do
+publication and recovery saving succeed. External subtitle sources always stay in place,
+even when their copies were verified. Canceled jobs, unresolved playback compatibility,
+removed streams, text-subtitle conversion, incomplete saves and failed sidecar copies
+retain the original. OS failures become card warnings and do
 not invalidate the completed output. A verified output path is saved before the
 Trash operation for restart recovery. This may remove your only lossless copy if
 compatibility tracks are disabled; test playback and maintain backups first.
@@ -145,11 +148,11 @@ compatibility tracks are disabled; test playback and maintain backups first.
 #### Batch review and queue actions
 
 The queue offers All, Needs conversion, Complete, Failed and Blocked filters.
-Filters only change the view: **Convert queue** still runs all eligible jobs.
+Filters only change the view: **Convert** still runs all eligible jobs.
 **Retry failed** runs only eligible Error jobs; it does not start Ready or Cancelled
 jobs. **Clear completed** and **Remove selected** remove queue entries only,
 never source or output media. Jobs with pending recovery saves or inaccessible
-outputs must be resolved before targeted removal. Selection lasts for the current
+outputs must be resolved before targeted removal. Retry queue save and Recheck outputs verify the recorded output again after saving. Missing or changed outputs remain Needs attention; inaccessible outputs retain their saved references for reconnection. These recovery actions never retry Auto-Trash. Selection lasts for the current
 window session and can include jobs hidden by a filter.
 
 Expand **Destinations & disk space** and refresh to see planned paths, existing-name
@@ -161,7 +164,7 @@ changes can also make a preview stale.
 
 Budgets use full source bytes plus estimated newly encoded audio, not an exact
 output-size prediction. Peak space includes retained outputs from earlier jobs,
-one temporary output plus a possible publication copy, and a 64 MiB reserve.
+one estimated output with an additional conservative safety allowance and a 64 MiB reserve. Publication no longer allocates a second full media copy.
 This can overestimate space when replacing original tracks or using hard links.
 The engine rechecks free space before every job and stops starting further jobs
 after an insufficient-space failure. Free space may change during conversion;
@@ -181,9 +184,10 @@ no eligible work remains. Resume rescans priorities before selecting the next jo
 
 #### Language filtering
 
-Settings → Processing and Advanced Audio Rules accept comma-separated three-letter
-language tags, such as `eng, jpn`. A nonempty profile list overrides the global list;
-an empty profile list inherits Settings. An empty global list disables filtering.
+Settings → Audio & subtitles and profile language options accept three-letter
+language tags such as `eng, jpn`. New profiles keep all languages. Choose inherited
+language handling to use app defaults, or specify a profile list. An empty global
+list disables filtering. Individual Copy only choices protect those audio tracks.
 Untagged, blank-language and `und` streams always stay. By default, streams marked
 default **or forced** also stay regardless of language; this protection can be disabled.
 Matching is case-insensitive, but alternate three-letter aliases are not automatically
@@ -196,15 +200,19 @@ excluded and default protection is disabled, an output can intentionally contain
 audio. Original media is never modified. Re-importing or replanning uses current
 language settings; already completed outputs are not retroactively edited.
 
+### Optional text subtitle conversion
+
+**Settings → Privacy & updates → Processing → Convert text subtitles to SRT** defaults off. Embedded MP4 `mov_text` cannot be copied directly to MKV. With this option enabled, retained text tracks become SubRip; dialogue payloads and every cue’s timing are verified against a bounded streaming reference, and language/default/forced flags are preserved. Styling may be lost, so the source media is always retained. Without opt-in, the plan blocks with an explanation. ASS, SSA, bitmap subtitles and fonts keep their existing preservation checks.
+
 ### Queue priority
 
 Click **↑ Move to Top** on a Ready item to prioritize it. Most recently prioritized items appear first on page 1 and are chosen first when the runner selects its next job. The current conversion is never interrupted. Unprioritized jobs keep their insertion order.
 
-Priority is stored in the local queue file and survives recovery. Completed items retain their ordering but are not run again. Error/Cancelled jobs remain eligible for a later queue run, with at most one attempt per job in each run. Only Ready items can receive a new priority; import/settings operations must finish first.
+Priority is stored in the local queue file and survives recovery. Completed items retain their ordering but are not run again. Error/Cancelled jobs remain eligible for a later queue run, with at most one attempt per job in each run. Runnable Ready, Error and Cancelled items can receive a new priority; import/settings operations must finish first. One priority change can be saved at a time; its controls remain disabled until saving finishes. A failed save restores the previous priority.
 
 ### Optional compatibility tracks
 
-Enable **Create compatibility track** in Advanced Audio Rules for a profile, or in Settings → Processing globally. Both default to off; either enabled setting retains originals. Old saved settings default to off.
+Enable **Create compatibility track** in Advanced Audio Rules for a profile, or in Settings → Audio & subtitles globally. Both default to off; either enabled setting retains originals. Old saved settings default to off.
 
 For each encoded or DTS-core-extracted track, the original is copied unchanged and a compatibility track is appended. This includes lossy sources, not only lossless audio. Excluded and copy-only tracks are not duplicated. Downmixing and normalization affect only the appended track. Plans display “Keep original + compatibility track”.
 
@@ -214,7 +222,7 @@ Outputs are larger and retained originals require extra packet verification. Com
 
 ### Optional volume normalization
 
-Enable volume normalization in **Settings → Processing**, or for one playback profile in **Advanced Audio Rules**. Both default to off; either enabled setting activates it. Older saved settings without this field default to off.
+Enable volume normalization in **Settings → Audio & subtitles**, or for one playback profile in **Advanced Audio Rules**. Both default to off; either enabled setting activates it. Older saved settings without this field default to off.
 
 Only tracks already planned for re-encoding receive `dynaudnorm=f=150:g=15`. Approved downmixing runs first in the same filter chain. Copied tracks, exclusions and DTS-core extraction remain unchanged; normalization alone does not create an output for an otherwise compatible file.
 
@@ -243,11 +251,11 @@ Create as many named profiles as you need: there is no artificial profile-count 
 
 Settings are saved locally in Electron's user-data directory as `playback-profiles.json`, using validated main-process IPC and atomic file replacement. The previous valid library is retained as `playback-profiles.json.backup`. An existing single `playback-profile.json` is automatically migrated to a profile named **My playback setup**, with the legacy file left intact. Corrupt libraries are not overwritten; restore the backup or move the damaged file aside before saving.
 
-Subsequent launches restore the active profile. Switching profiles or editing active conversion settings recalculates queued plans and resets previous output results without deleting generated files. Renaming alone does not reset results. Profile operations are rejected during imports/conversions. Deleting the active profile selects the first remaining profile; deleting the last returns to setup. Canceling an edit/new profile discards the draft. Conversion uses one active profile for the entire queue; there is no automatic multi-profile batch export or per-file profile selection.
+Subsequent launches restore the active profile. Switching profiles or editing active conversion settings recalculates unfinished plans while preserving completed outputs, their execution reports and recovery state. Renaming alone does not reset results. Profile operations are rejected during imports/conversions. Deleting the active profile selects the first remaining profile; deleting the last returns to setup. Canceling an edit/new profile discards the draft. Conversion uses one active profile for the entire queue; there is no automatic multi-profile batch export or per-file profile selection.
 
 #### Desktop workflow
 
-The interface uses a persistent searchable profile sidebar, compact active-profile actions, an expandable compatibility-notes section, and collapsed per-file track plans. **Settings → About Audiority** contains an in-app description and limitations. Receiver setup keeps advanced controls in the **Edit Advanced Audio Rules** modal; Done or Escape closes it without saving the profile. Output selection lives in Settings, with a clickable **Exporting to** shortcut in the queue footer. The UI requires a minimum 960×680 desktop window.
+**Convert** centers the queue, with a compact profile picker and an **Output folder** shortcut next to the conversion controls. The queue toolbar exposes selection, retry, clearing completed jobs and clearing the queue. **Queue options** holds filters and the destination and disk-space preview. Open a file’s **Details** to see its track plan; blocked plans and safety warnings are shown without opening Details. **Settings → Privacy & updates** contains diagnostics and app limitations. Receiver setup keeps advanced audio rules in a dialog; Done or Escape closes it without saving the profile. The UI requires a minimum 960×680 desktop window.
 
 #### Themes
 
@@ -255,19 +263,25 @@ Open **Settings → Appearance** for grouped palette previews of 12 presets: War
 
 #### Application settings and statistics
 
-Use **Queue / Statistics / Settings** navigation. App-wide preferences are saved in `app-settings.json`, with validation, atomic replacement and a previous-valid-file backup. Receiver, exclusion and downmix rules remain per profile.
+Use **Convert / Activity / Settings** navigation. Settings groups preferences under **Files & queue**, **Audio & subtitles**, **Performance**, **Appearance**, and **Privacy & updates**. Unsaved changes stay in place when switching categories. App-wide preferences are saved in `app-settings.json`, with validation, atomic replacement and a previous-valid-file backup. Receiver, exclusion and downmix rules remain per profile.
 
-Settings include compact queue, reduced motion, remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; DTS encoding in this build has no threading support. Display sleep is permitted. Diagnostics exports include application/tool versions and encoder capabilities, not media filenames, paths or credentials.
+Settings include compact queue, reduced motion, remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; the bundled AC-3, DTS and PCM encoders report no threading support, so the saved 0–16 limit is retained while the control explains that limitation. Display sleep is permitted. The Settings diagnostics export includes application/tool versions and encoder capabilities. Failed jobs also offer a report preview and export. Shared job reports redact paths and filenames by default; including full local details requires an explicit checkbox. Preview the exact JSON before saving. Changing the selected attempt or path checkbox immediately clears the previous preview and disables Save until the new report loads. Nothing is uploaded.
+
+Settings, profiles, themes, statistics and queue state live in Electron’s per-user application-data directory: `~/Library/Application Support/audiority` on macOS and `%APPDATA%/audiority` on Windows.
 
 Statistics are stored locally in `statistics.json`. Completed means a newly generated output passed verification. **Source data processed** counts the full size of successful source files, not the amount of audio re-encoded. **Output written** counts the resulting MKV bytes, excluding subtitle sidecars. GB is decimal (1,000,000,000 bytes). Source/output sizes are not a claim about compression efficiency or audio quality. Failed/cancelled attempts contribute processing time and attempt counts, but not successful bytes or track counts. Retrying failed work only adds successful bytes on completion; deliberately producing another output counts as another operation. Already-compatible/skipped files and import failures are not conversion attempts.
 
-Counters include encoded/copied audio tracks, DTS-core extraction, downmixing, processing time, media duration, codec pairs, profile breakdown and UTC daily activity. Lifetime totals persist; daily breakdown is bounded to 366 days (the page shows the latest 30), recent history to 200 attempts, and profile breakdown to 1,000 names with an overflow bucket. History begins with this feature, not earlier conversions. Profile names are recorded; media filenames are opt-in, full paths never are. Disabling filename storage purges recorded filenames and the previous statistics backup. Disabling recording pauses new events without deleting history. Export and explicitly confirmed reset are available; exported files are the user's responsibility. Valid new application state can replace malformed or schema-invalid saved data without replacing a good backup; filesystem read and backup-write errors still block saves. A statistics save failure is surfaced without marking a verified media conversion as failed. History is not crash-resumable: a crash between output completion and statistics persistence can leave a completed output uncounted.
+Counters include encoded/copied audio tracks, DTS-core extraction, downmixing, processing time, media duration, codec pairs, profile breakdown and UTC daily activity. Lifetime totals persist; daily breakdown is bounded to 366 days (the page shows the latest 30), recent history to 200 attempts, and profile breakdown to 1,000 names with an overflow bucket. History begins with this feature, not earlier conversions. Profile names are recorded; media filenames are opt-in, full paths never are. Disabling filename storage purges recorded filenames and the previous statistics backup. Disabling recording pauses new events without deleting history. Export and explicitly confirmed reset are available; exported files are the user's responsibility. Before replacing malformed or schema-invalid saved data, its exact bytes are archived beside it as `<name>.damaged-<sha256>`. Repeated failed saves reuse an archive only after confirming it is a regular file with identical bytes; older recovery archives remain untouched. Failure to preserve that data blocks replacement. Existing valid backups are preserved; filesystem read and backup-write errors still block saves. A statistics save failure is surfaced without marking a verified media conversion as failed. History is not crash-resumable: a crash between output completion and statistics persistence can leave a completed output uncounted.
 
 #### Efficiency changes and benchmark
 
-Progress messages are throttled, active cards are patched instead of rebuilding the queue, profile navigation is cached until its inputs change, and hidden application pages avoid queue rendering. Inspection runs in a bounded ordered pipeline. Sidecar association is indexed once per imported directory. External subtitle files and FFprobe verification output are hashed incrementally, retaining preservation checks without accumulating complete packet JSON in memory. Queue state still uses memory; these are not unlimited-library or encoding-speed guarantees.
+Progress messages are throttled, active cards are patched instead of rebuilding the queue, profile navigation is cached until its inputs change, and hidden application pages avoid queue rendering. Inspection runs in a bounded ordered pipeline. Sidecar association is indexed once per imported directory and matches filename case consistently on Windows; ambiguous associations remain excluded. External subtitle files and FFprobe verification output are hashed incrementally, retaining preservation checks without accumulating complete packet JSON in memory. Copied video, original audio and subtitle payloads now share one streaming packet scan of the source and one of the output; codec headers and embedded fonts reuse structural probes. Strict changed-audio decoding and DTS-core equality remain additional checks. Queue state still uses memory; these are not unlimited-library or encoding-speed guarantees.
 
 Run `npm run benchmark` for a synthetic Electron benchmark. On the development machine, 200 progress updates with 5,000 queued files / 50 visible cards took approximately 5 ms using patches versus 224 ms rebuilding; sidecar lookup for 300 episodes took approximately 1.3 ms including indexing versus 1,129 ms using repeated scans. Simulated 24 × 10 ms inspections took approximately 275 / 130 / 67 ms at concurrency 1 / 2 / 4. These are local synthetic measurements, not real media throughput or promised speedups; storage and encoder workload determine end-to-end performance.
+
+`npm run benchmark:resources` measures a disposable 1,000-job recovery and 30 × 1,000 add/expand/select/clear cycles. It reports forced-GC heap and idle process samples; the synthetic harness is excluded from the packaged app. Queue advisory saves coalesce for 150 ms, while ownership/publication/finalization fences remain immutable and durable. Failure bodies stay in the main process and load only when their preview opens.
+
+`npm run benchmark:verification` compares the retained legacy verifier with consolidated scans on the same generated fixture, alternating run order and retaining all integrity checks. JSON reports include stage timings and full packet-scan counts. On this Mac with the updated tools, a 15-second three-audio-track fixture used six scans with the legacy verifier and two with consolidation; three-run median integrity time was approximately 156 ms versus 97 ms, with total time approximately 811 ms versus 750 ms. These are short cached local measurements, not Windows or full-movie throughput claims. Windows CI retains its own measurements.
 
 Theme files use version 1, a name, light/dark mode, and the 13 color tokens shown in the editor. Only six-digit hexadecimal colors are accepted; imports do not execute CSS or JavaScript. Imported files have a 64 KB size limit. The editor warns about low text contrast but does not prevent saving it. Themes customize colors, not layout or fonts; automatic OS-theme switching is not implemented.
 
@@ -277,13 +291,19 @@ Use **Import folder** or drop a folder onto the import area to recursively disco
 
 The output preserves the selected root folder and its season paths. For example, importing `Anime/Season 01/Episode 01.mkv` from the `Anime` folder writes `Converted/Anime/Season 01/Episode 01.audiority.mkv`. Already compatible files are skipped rather than copied, so the destination is not necessarily a complete duplicate of the show.
 
-Embedded ASS/SSA tracks and attachments remain stream-copied. Conversion verification compares subtitle/attachment payload hashes, codec header hashes and relevant metadata, including subtitle dispositions. A real FFmpeg regression test covers styled ASS effects and an attachment payload fixture; it is not a glyph-rendering or visual typesetting test.
+Embedded cover art is stream-copied and verified for image format and payload, without requiring playback timestamps. Cover art does not count as playable video when checking a language-filtered plan. Embedded ASS/SSA tracks and attachments remain stream-copied. Conversion verification compares subtitle/attachment payload hashes, codec header hashes and relevant metadata, including subtitle dispositions. A real FFmpeg regression test covers styled ASS effects and an attachment payload fixture; it is not a glyph-rendering or visual typesetting test.
 
 Matching external `.ass`, `.ssa`, and `.srt` files are copied beside a converted episode, preserving suffixes: `Episode 01.eng.forced.ass` becomes `Episode 01.audiority.eng.forced.ass`. Matching requires an exact media stem or stem followed by a dot in the same directory. Ambiguous matches are flagged rather than assigned. Sidecars are copied, not embedded, and are only exported when the video is converted. External font files/folders are reported but not automatically attached or copied. Subtitle-copy failures produce warnings; review these before treating an export as complete.
 
 ASS preservation does not guarantee client rendering. The app does not convert ASS to SRT or burn subtitles into the video. The selected Plex/Jellyfin client may still need server-side video transcoding or a different player.
 
 Unconvertible tracks remain original with **unresolved compatibility** warnings and never silently downmix. Mixed files can still convert their other tracks, but the app clearly says that the unresolved tracks may not play. Audio conversion does not fix unsupported video hardware decoding and does not guarantee Plex/Jellyfin direct play, subtitle compatibility or container support. No server credentials are requested and nothing is uploaded.
+
+#### DTS → Dolby Digital mode
+
+Create or edit a profile and choose **DTS → Dolby Digital (AC-3)** under **Conversion mode**. Save directly from this screen; receiver and playback-path setup are not required. Select an AC-3 bitrate ceiling and review the effective policy. Every DTS/DTS-HD track selected by the language policy receives an AC-3 version alongside its retained original. Other audio is copied. If the default source audio is DTS, its AC-3 counterpart becomes default; an existing non-DTS default is preserved. Files without DTS follow the existing skip/language-filter behavior.
+
+New profiles leave downmixing off. Approve explicit layout rules for 7.1 → 5.1 before converting 7.1 audio; unknown or unsupported layouts block the job. This mode never substitutes a DTS core for Dolby Digital. Manual format rules, exclusions and replacement preferences are inactive here and preserved for other modes. Original audio increases output size, and AC-3 encoding is lossy. Video and subtitle preservation and source-file/Auto-Trash safeguards remain unchanged. Actual playback still needs testing on the target device.
 
 #### Legacy compatibility settings (per profile)
 
@@ -299,7 +319,7 @@ Testing includes real 7.1 → 5.1/3.1/stereo conversions, byte-identical exclude
 
 Genuine DTS-HD acceptance is opt-in and remains **unverified** until suitable input is supplied. `test/genuine-dtshd.test.js` requires both `AUDIORITY_TEST_DTSHD=1` (consent to temporary output creation) and `AUDIORITY_DTSHD_FIXTURE` pointing to a legally usable fixture under 128 MiB and at most 60 seconds. Run it with `node --test test/genuine-dtshd.test.js` and the usual media-tool overrides. It rejects ordinary DTS, requires a genuine MA/HRA 5.1 source and six-channel core, uses automatic inspection/planning, verifies the output and source hash, and removes its temporary outputs. A skipped test is not acceptance evidence. Run MA and HRA fixtures separately on both native platforms. This does not sign off full-movie synchronization, target-player playback, or installed Windows 11 behavior.
 
-Changed-audio integrity verification adds full reads and decoding (without writing another audio file); it does not re-encode the published track. Conversion stage timing and total elapsed time must be measured separately before making performance claims. Chapters and stable global metadata are checked before publication; packet-level relative A/V/subtitle timestamp validation remains a separate acceptance gap.
+Changed-audio integrity verification adds full reads and decoding (without writing another audio file); it does not re-encode the published track. Conversion stage timing and total elapsed time must be measured separately before making performance claims. Chapters and stable global metadata are checked before publication; relative stream start/end checks use a shared clock and allow common container shifts, codec padding and timestamp rounding. Converted text subtitle cue timing is checked against a streaming SubRip reference. Full-movie playback synchronization still needs target-player acceptance.
 
 ### Run locally
 
@@ -308,6 +328,8 @@ Requires Node.js 22.12 or newer for the development dependencies.
 ```sh
 npm install
 npx --no-install install-electron
+# macOS Apple Silicon (use prepare:tools:windows on Windows x64)
+npm run prepare:tools:mac
 npm start
 ```
 
@@ -344,16 +366,18 @@ AC-3 can accept some back-surround inputs but signals side-surround on decode; t
 ### Safety and limitations
 
 - One conversion at a time, streaming via local FFmpeg processes; no whole-file loading and no uploads. CPU encoding; no GPU acceleration claim.
-- MKV output. Streams, global metadata, chapters, and compatible attachments/subtitles are mapped. A stream incompatible with MKV fails the file safely rather than being silently discarded.
+- MKV output. Streams, global metadata, chapters, and compatible attachments/subtitles are mapped. Known incompatible MKV streams block the plan before conversion; other unsupported streams fail safely rather than being silently discarded. MP4 text subtitles require the explicit SRT option below.
 - Free-space preflight is conservative, not an exact size prediction. Filesystem size limits, damaged/encrypted/DRM media, and FFmpeg decoder support still apply.
-- Output verifies stream count, audio codec/channel layout, copied-stream codec, and duration. It does not decode every output packet or prove bit-perfect audio quality.
-- Temporary output is removed on handled errors/cancellation. Startup cleanup completes before processing and scans known output directories for strict hidden UUID-named Audiority partial files. Recorded interrupted-job cleanup also runs. Symlinks and unrelated partial filenames remain untouched; unavailable or locked paths do not block startup.
-- Final publication prefers an atomic hard link and chooses a unique name. When hard links are unavailable, an exclusive-copy fallback refuses existing destinations and requires space for a second complete output copy. This fallback is not atomic: the final filename is visible during copying, and a crash can leave an incomplete final-named file that recovery does not delete automatically. Wait for Complete before playing/importing the output. Copy publication uses an abortable stream. Handled failures and cancellation remove the incomplete destination created by this operation; existing collision files are never deleted. Cleanup failures are reported, and hard crashes can still leave incomplete final-named files. FAT32 still cannot store files larger than 4 GiB minus 1 byte; exFAT does not have that FAT32 limit. External-drive support must still be validated on actual drives and Windows.
-- Queue records persist in local `queue.json` with atomic replacement and a previous-file backup. Startup asks Restore Queue / Discard for unfinished queues. Restored sources are re-inspected against the active profile; interrupted conversions restart from the beginning, never from a partial file. Missing sources are flagged. Completed outputs remain unless **Settings → Queue recovery → Clear completed files from queue on app restart** is enabled (off by default). Discard clears the saved queue without deleting completed outputs or sources. Queue storage necessarily includes source, sidecar, output and temporary paths even when statistics filenames are disabled. Corrupt queue data can be replaced by a validated queue snapshot; existing valid backups are preserved and filesystem errors still block saves. Cancel leaves later jobs pending. Folder scanning is cancelable with no fixed file-count cap; memory, disk space and filesystem limits still apply.
+- Output verification checks stream counts, audio codec/layout/rate, requested AC-3 bitrate, copied payload hashes and relative timing. Changed audio receives full decoding and interval coverage checks. Copied subtitles receive individual timestamp/duration checks. Lossy re-encoding changes audio samples, and playback rendering still needs checking in the intended player.
+- Embedded JPEG/PNG covers remain Matroska attachments with verified image bytes and metadata. Verification uses bounded memory and small temporary timing records, with cleanup after the checks.
+- Temporary media is exclusively reserved and FFmpeg writes through its owned descriptor. Cleanup removes only recorded matching identities, never a matching filename alone. Startup can remove an unfinished write only with trustworthy creation identity; uncertain legacy files are retained. Verified snapshots are checked before and after publication and before finalization. Symlinks and unrelated partial filenames remain untouched; unavailable or locked paths do not block startup.
+- Final publication prefers an atomic hard link and chooses a unique name. When links are unavailable, a bundled native helper performs an exclusive same-folder rename without replacing an existing destination. No media is copied directly into its final filename. A disposable preflight checks publication support before encoding; unsupported destinations fail with an actionable error. Publication intent is saved before exposing the name, and restart recovery reconciles matching file identities before cleanup. Ambiguous files are retained for review; recovery never triggers Auto-Trash. This covers process interruption, not a guarantee against power loss or every filesystem fault. FAT32 still has its per-file size limit. Actual external-drive and installed Windows acceptance remain required.
+- Queue records persist in local `queue.json` with atomic replacement and a previous-file backup. Startup asks Restore Queue / Discard for unfinished queues. Restored sources are re-inspected against the active profile; interrupted conversions restart from the beginning, never from a partial file. Missing sources are flagged. Completed outputs remain unless **Settings → Files & queue → Clear completed jobs on restart** is enabled (off by default). Discard clears the saved queue without deleting completed outputs or sources. Queue storage necessarily includes source, sidecar, output and temporary paths even when statistics filenames are disabled. Corrupt queue bytes are archived before replacement; existing valid backups are preserved and filesystem errors still block saves. Cancel leaves later jobs pending. Folder scanning is cancelable with no fixed file-count cap; memory, disk space and filesystem limits still apply.
+- During a write pause of 30 seconds or longer, progress shows the last confirmed activity and suppresses the finish estimate. Finishing the MKV and verification remain separate steps. Private build identifiers appear in Settings and diagnostics.
 
 ### Package for macOS and Windows
 
-Target-specific cross-building is configured and both 1.0.0 installers have been generated. Validation rejects nonfree builds but does not certify redistribution compliance. Review matching notices and corresponding-source obligations; the application MIT license does not replace third-party licenses. Native platform testing and signing remain outstanding.
+Target-specific cross-building is configured. Each target requires its prepared media tools and publication helper. Validation rejects nonfree builds but does not certify redistribution compliance. Review matching notices and corresponding-source obligations; the application MIT license does not replace third-party licenses. Native platform testing and signing remain outstanding.
 
 ```sh
 # Put arm64 macOS tools and ffmpeg-license.txt in legal-tools/ first.
@@ -363,17 +387,34 @@ npm run dist:mac
 On Windows PowerShell:
 
 ```powershell
-# Put Windows x64 tools and their ffmpeg-license.txt in legal-tools-win/ first.
+# Downloads the pinned Windows toolchain and matching provider material.
+npm run prepare:tools:windows
 npm run dist:win
 ```
 
-`npm run pack` creates an unpacked application. Release targets are macOS DMG and Windows NSIS installer (ZIP/portable targets are intentionally excluded). Both explicitly reference `build/license.txt`, also bundled as a resource. This is a release-review draft containing the existing MIT license and a local-data notice, not an approved bespoke EULA or legal compliance certification; the owner must review it before distribution.
+`npm run pack` validates the prepared host platform only and creates an unpacked application. Release targets are macOS DMG and Windows NSIS installer (a macOS ZIP is also generated for update delivery; Windows portable targets are excluded). Both explicitly reference `build/license.txt`, also bundled as a resource. This is a release-review draft containing the existing MIT license and a local-data notice, not an approved bespoke EULA or legal compliance certification; the owner must review it before distribution.
 
-NSIS uses an assisted setup wizard, allows destination selection, and installs per-machine with elevation. Administrator authorization is for installation, not a requirement to run the app elevated. DMG uses electron-builder's explicit license configuration for mount-time acknowledgement. macOS authorization when copying to Applications depends on account permissions and system configuration; a password prompt is not guaranteed.
+NSIS uses an assisted setup wizard with destination selection, defaults fresh installs to the current user, and offers all-users installation with elevation. Existing installation registry entries retain their scope and location. The app ID is unchanged, and uninstalling does not delete application data by default. DMG uses electron-builder's explicit license configuration for mount-time acknowledgement. macOS authorization when copying to Applications depends on account permissions and system configuration; a password prompt is not guaranteed.
 
-Release scripts validate the selected target before invoking electron-builder. `npm run prepare:tools` validates both folders without copying anything; per-target scripts validate only their own folder. macOS bundles `legal-tools/` and Windows bundles `legal-tools-win/` directly as `resources/tools`, including supplied notices. Environment overrides still select development/test tools but do not change release resources. `src/tools.js` already resolves this packaged location.
+Release scripts validate the selected target before invoking electron-builder. `npm run prepare:tools` validates both target folders; `-- --host` selects the host and `-- mac` / `-- win` select an explicit target. Each validates its toolchain pins and native helper before packaging. macOS bundles `legal-tools/` and Windows bundles `legal-tools-win/` directly as `resources/tools`, including supplied notices. Environment overrides still select development/test tools but do not change release resources. `src/tools.js` already resolves this packaged location.
 
-Validation checks native executable headers and rejects embedded `--enable-nonfree`. Compatible host binaries are also executed; foreign Windows binaries on macOS receive static checks only. Cross-building is supported by the configuration, but successful Windows installation and conversion still require native Windows testing. Each target must have its own nonempty `ffmpeg-license.txt`; presence is not a legal compliance certification. Review matching source distribution, build configurations, third-party notices and applicable licensing before public distribution. Supply signing/notarization credentials separately. The application agreement remains an owner-review draft. Newer FFmpeg compatibility-track mappings put attachments last and explicitly copy their codecs, preserving fonts rather than dropping them.
+Validation checks native executable headers and rejects embedded `--enable-nonfree`. Compatible host binaries are also executed; foreign Windows binaries on macOS receive static checks only. Cross-building is supported by the configuration, but successful Windows installation and conversion still require native Windows testing. Each target must have its own nonempty `ffmpeg-license.txt`; presence is not a legal compliance certification. Review matching source distribution, build configurations, third-party notices and applicable licensing before public distribution. Unsigned Windows builds are explicitly supported; signing/notarization would require a separately configured future change. The application agreement remains an owner-review draft. Newer FFmpeg compatibility-track mappings put attachments last and explicitly copy their codecs, preserving fonts rather than dropping them.
+
+### Publication helper and conversion checks
+
+`npm start`, `npm test`, GUI smoke, and restart acceptance prepare the host publication helper automatically. macOS arm64 builds require Xcode Command Line Tools (`xcrun clang`); Windows x64 builds require Visual Studio C++ Build Tools. Installed applications include the helper and do not compile anything.
+
+`npm run prepare:native -- mac` or `-- win` builds and validates the corresponding helper. Cross-packaging consumes the matching binary and `manifest.json` under `build/native/mac-arm64/` or `build/native/win-x64/`. The non-publishing native-validation workflows produce these artifacts. Restore each artifact to its matching folder before cross-packaging. Source hash, build-recipe hash, binary hash, protocol, and architecture are validated; foreign artifacts receive static checks until executed on their native platform.
+
+For a local Windows x64 build on a Mac, the helper can also be cross-compiled with `npm run prepare:native -- win --zig /absolute/path/to/zig`. This explicit option requires Zig 0.15.2; verify its archive against the checksum in the [official download index](https://ziglang.org/download/index.json) before supplying the compiler. The helper uses Unicode arguments, statically linked compiler support, and the [Universal CRT supplied by Windows 10 and later](https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment). Its manifest additionally records the compiler version, target, and binary hash. Installed applications require no compiler. Build a private installer with `electron-builder --win nsis --x64 --publish never` and a separate output directory; native Windows testing is still required.
+
+Development prefers the prepared native FFmpeg/FFprobe pair when both have executable headers; Git LFS pointer text falls back to the development tools. Explicit `AUDIORITY_FFMPEG` and `AUDIORITY_FFPROBE` overrides remain available; packaged builds use their bundled resources. A private WAV fixture checks the verifier's required probe options and SHA-256 packet output before media conversion. Windows writes the reserved regular file through standard output using FFmpeg's seekable `handle:` protocol; macOS retains its owned descriptor transport. The cached fixture check requires a finalized Matroska segment, expected audio/duration, full decoded sample hashes and a verified seek. Required plan encoders, filters, and muxers are checked. Unsupported tools fail early with their paths and versions.
+
+Encoded audio coverage is checked per source/output track, including tracks shorter than the movie. Streaming packet timings are reused where possible; insufficient timings fall back to decoded frames. Comparisons allow codec-frame padding and timestamp rounding. Existing strict decoding, copied-payload checks, source-identity checks, and explicit layout policies remain in place. Relative start/end timing is checked for copied streams, encoded audio and extracted cores against the common stream clock. These checks do not establish perceptual quality or replace full-length target-player synchronization tests.
+
+Failed imports remain removable queue entries. **Retry inspection** refreshes the plan under the same job ID and returns it for review without starting conversion. The latest two failure reports (bounded to 128 KiB each) survive retry, reload, and restart. They contain stage, available timings, track plan, and tool identity; local records can contain personal paths independently of Statistics settings.
+
+Unknown-duration conversion uses indeterminate progress with elapsed time and measured activity. Verification retains phase-specific progress. Media publication is a metadata operation; external subtitle copies show actual byte progress. Pending jobs can be moved to the top while another conversion is active.
 
 ### Structure
 
@@ -404,3 +445,23 @@ Input file and directory symlinks are followed, including targets outside the se
 Dialogue boost recognizes `7.1`, `7.1(wide)`, and `7.1(wide-side)` sources when a matching downmix rule explicitly permits conversion to 5.1. It still requires the boost setting, affects only the center channel, and may clip loud peaks. It does not automatically authorize new downmix rules.
 
 Profile-library saves can replace malformed or schema-invalid data while preserving the last valid backup. Filesystem read or backup-write failures still block replacement. If legacy migration cannot be saved, the migrated profile remains usable in memory with a warning; it must be saved successfully to persist across restarts.
+
+### Windows desktop and installed-app validation
+
+Windows keeps a native frame/menu, Segoe controls, responsive layouts and system high-contrast colors. Window bounds/maximized state are validated and restored within the current monitor work areas; disconnected monitors and small scaled desktops cannot restore an off-screen window. Taskbar progress follows actual measured activity, including indeterminate work and pauses between jobs. Startup presents queue-recovery progress while inspecting saved sources; closing drains inspection and retains unprocessed saved entries.
+
+Windows media operands use extended absolute paths without rewriting filter graphs, metadata or pipe URLs. Private media staging names are short UUID names, while final names are validated before encoding and during collision selection. Sharing/access failures receive bounded retries; uncertain publication identities stay guarded for recovery. The installer contains one verified FFmpeg/FFprobe pair, not additional development fallback binaries.
+
+The non-publishing Windows workflow runs both hosted Windows images and produces **unsigned-windows-test-build-windows-2022** and **unsigned-windows-test-build-windows-2025** artifacts containing the installer, blockmap, update metadata and SHA-256 checksums. Its candidate version is overridden for validation only; package.json and public releases are not changed. Installer artifacts are test builds, not automatically published releases. Checksums detect file mismatches and do not authenticate an unsigned publisher.
+
+A shared native Windows acceptance action tests fresh current-user installation and upgrades in both scopes using v1.8.0 source packaged with the current builder. It launches the actual installed executable with an isolated profile and generated media, verifies bundled tools, long/Unicode paths, minimized conversion, native rename publication, persisted failure reports, restart recovery and taskbar activity, and retains screenshots/logs/reports. Local-feed tests reject a corrupt installer, download the exact candidate, capture the real queue-save/install handoff and simulate launch failure; the coordinator separately executes NSIS and verifies scope/location/data preservation. Interactive UAC, wizard cancellation, real external/network drives, physical mixed-DPI monitors and target-player playback still require PC acceptance.
+
+`npm run test:packaged -- --executable PATH --root EMPTY_TEST_DIRECTORY` exercises a real packaged app through an external Playwright harness. The dependency is development-only; no test bridge is shipped. Installer automation is restricted to clean disposable Windows CI accounts and refuses to replace pre-existing Audiority installations. Never point acceptance roots at personal profiles or the only copy of media.
+
+### Conversion audit and normalization recovery
+
+Manual profiles also offer additional input formats such as MP2, WavPack, TTA, MLP and Windows Media Audio. An available rule still requires a decoder, a known speaker layout and safe MKV preservation. Unknown layouts block explicit requests. Preview shows the requested bitrate and estimated new audio allocation.
+
+If normalization changes internal audio timing, the job fails before publication and offers **Retry without normalization**. That action retries only the affected file, retains its source-bound override across restart and leaves the saved profile intact. Converted and retained streams still receive full verification.
+
+Retained multichannel PCM may lack identifiable speaker positions in MKV. Audiority warns when that happens and protects the source from Auto-Trash, even when the sample payload matches. Review the converted track on the intended playback device.

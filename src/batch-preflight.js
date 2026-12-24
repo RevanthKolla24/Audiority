@@ -1,13 +1,16 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { outputFolderParts } = require('./imports');
+const { MAX_NAMES, checkNameHeadroom, outputName } = require('./output-names');
 const { estimatedAudioBytes } = require('./conversion-estimates');
 const reserveBytes = 64 * 1024 * 1024;
 
 function storageBudget(item) {
   const outputBytes = Math.ceil(Math.max(0, item.size || 0) + estimatedAudioBytes(item));
-  if (!Number.isSafeInteger(outputBytes) || outputBytes < 0 || !Number.isSafeInteger(outputBytes * 2 + reserveBytes)) throw new Error('Cannot safely estimate storage for this job. Re-import the source.');
-  // Keep the verified temporary file while an exclusive fallback copy is published.
-  return { outputBytes, requiredBytes: outputBytes * 2 + reserveBytes };
+  const uncertainDuration = !(Number.isFinite(item.duration) && item.duration > 0);
+  const requiredBytes = uncertainDuration ? outputBytes * 2 + reserveBytes : outputBytes + Math.max(reserveBytes, Math.ceil(outputBytes * .05));
+  if (!Number.isSafeInteger(outputBytes) || outputBytes < 0 || !Number.isSafeInteger(requiredBytes)) throw new Error('Cannot safely estimate storage for this job. Re-import the source.');
+  return { outputBytes, requiredBytes, uncertainDuration };
 }
 
 async function checkSpace(directory, item, io = fs) {
@@ -16,7 +19,7 @@ async function checkSpace(directory, item, io = fs) {
   if (!Number.isFinite(freeBytes) || freeBytes < 0) throw new Error('Could not determine destination free space.');
   const budget = storageBudget(item);
   if (freeBytes < budget.requiredBytes) {
-    const error = new Error('Insufficient free space for safe conversion and possible publication copy. Choose another destination or free space.');
+    const error = new Error('Insufficient free space for the conservative conversion storage budget. Choose another destination or free space.');
     error.code = 'ENOSPC';
     throw error;
   }
@@ -36,10 +39,9 @@ async function previewBatch(items, base, preferences, io = fs) {
   for (const item of items) {
     if (item.output || item.plan?.blocked || !item.plan?.needsConversion || !['Ready', 'Error', 'Cancelled'].includes(item.status)) continue;
     const relative = preferences.preserveFolders ? item.relativeDirectory || '' : '';
-    if (path.isAbsolute(relative) || relative.split(/[\\/]/).some(part => part === '..')) throw new Error('Unsafe output folder path.');
     let directory = root;
     // Inspect existing ancestors without creating directories or following symlinks.
-    for (const part of relative.split(path.sep).filter(Boolean)) {
+    for (const part of outputFolderParts(relative)) {
       directory = path.join(directory, part);
       try {
         const entry = await io.lstat(directory);
@@ -47,9 +49,10 @@ async function previewBatch(items, base, preferences, io = fs) {
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     const basename = `${path.parse(item.name).name}${preferences.outputSuffix}`;
+    checkNameHeadroom(basename, item.sidecars);
     let destination, conflicts = 0;
-    for (let index = 0; index < 10000; index++) {
-      const candidate = path.join(directory, `${basename}${index ? ` (${index})` : ''}.mkv`);
+    for (let index = 0; index < MAX_NAMES; index++) {
+      const candidate = path.join(directory, outputName(basename, index));
       let exists = reserved.has(key(candidate));
       if (!exists) {
         try { await io.lstat(candidate); exists = true; }
@@ -60,10 +63,20 @@ async function previewBatch(items, base, preferences, io = fs) {
     }
     if (!destination) throw new Error('Too many output filename conflicts.');
     reserved.add(key(destination));
+    const subtitleConflicts = [];
+    for (const { suffix } of item.sidecars || []) {
+      const subtitle = path.join(directory, outputName(path.parse(destination).name, 0, suffix));
+      if (reserved.has(key(subtitle))) subtitleConflicts.push(subtitle);
+      else {
+        try { await io.lstat(subtitle); subtitleConflicts.push(subtitle); }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+      reserved.add(key(subtitle));
+    }
     const budget = storageBudget(item);
     peakBytes = Math.max(peakBytes, retainedBytes + budget.requiredBytes);
     retainedBytes += budget.outputBytes;
-    rows.push({ id: item.id, name: item.name, destination, conflicts, ...budget });
+    rows.push({ id: item.id, name: item.name, destination, conflicts, subtitleConflicts, ...budget });
   }
   return { freeBytes, outputBytes: retainedBytes, requiredBytes: peakBytes, sufficient: freeBytes >= peakBytes, rows };
 }

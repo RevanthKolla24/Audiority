@@ -28,7 +28,7 @@ test('real FFmpeg: ASS styles, effects, dispositions, font payloads and external
     const source = await engine.probe(input); const target = await engine.probe(result.output);
     const subtitle = target.streams.find(s => s.codec_type === 'subtitle');
     assert.equal(subtitle.tags.title,'Styled Signs'); assert.equal(subtitle.disposition.forced,1);
-    await engine.verifySubtitles(item,result.output);
+    await engine.verifyCopiedStreams(item,result.output);
     const second = await engine.convert(item,out); assert.notEqual(second.output,result.output); assert.equal(second.sidecars.length,1);
     const args = ['-v','error','-select_streams','s:0','-show_streams','-show_packets','-show_data_hash','sha256','-show_entries','stream=extradata_hash:packet=data_hash','-of','json'];
     assert.deepEqual(JSON.parse((await run(tools.ffprobe,[...args,result.output])).stdout),JSON.parse((await run(tools.ffprobe,[...args,input])).stdout));

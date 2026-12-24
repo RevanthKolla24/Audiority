@@ -50,7 +50,7 @@ test('real language filtering remaps compatibility audio and preserved ASS/font 
     const item = await engine.inspect(input);
     assert.equal(item.plan.droppedStreams.length, 2);
     assert.equal(item.plan.tracks.length, 1);
-    const result = await engine.convert(item, dir, () => {}, undefined, { ...preferencesDefaults(), allowedLanguages: ['jpn', 'eng'], keepDefaultTrack: false });
+    const result = await engine.convert(item, dir, { preferences: { ...preferencesDefaults(), allowedLanguages: ['jpn', 'eng'], keepDefaultTrack: false } });
     const output = await engine.probe(result.output);
     assert.deepEqual(output.streams.filter(s => s.codec_type === 'audio').map(s => s.codec_name), ['flac', 'pcm_s16le']);
     assert.deepEqual(output.streams.filter(s => s.codec_type === 'audio').map(s => s.disposition.default), [0, 1]);
@@ -63,7 +63,7 @@ test('real language filtering remaps compatibility audio and preserved ASS/font 
     const remux = await engine.inspect(input);
     assert.equal(remux.plan.tracks[0].action, 'copy');
     assert.equal(remux.plan.needsConversion, true);
-    const second = await engine.convert(remux, dir, () => {}, undefined, preferencesDefaults());
+    const second = await engine.convert(remux, dir, { preferences: preferencesDefaults() });
     assert.equal((await engine.probe(second.output)).streams.filter(s => s.codec_type === 'audio').length, 1);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });

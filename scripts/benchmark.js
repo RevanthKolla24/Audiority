@@ -1,4 +1,5 @@
 const { app } = require('electron');
+const launched = performance.now();
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -11,6 +12,12 @@ const timeout = setTimeout(() => { console.error('Benchmark timed out'); app.exi
 app.on('browser-window-created', (_event, window) => {
   window.webContents.once('did-finish-load', async () => {
     try {
+      for (let i = 0; i < 400; i++) {
+        if (!(await window.webContents.executeJavaScript('api.getStartupState()')).busy) break;
+        if (i === 399) throw new Error('Startup did not finish');
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      const startupMs = performance.now() - launched;
       const ui = await window.webContents.executeJavaScript(`(() => {
         currentPage = 'queue'; document.getElementById('setup').hidden = true; document.getElementById('workspace').hidden = false;
         for (let i = 0; i < 5000; i++) items.set(String(i), { id: String(i), name: 'Episode '+i+'.mkv', status: 'Ready', duration: 1200, size: 2e9, tracks: [{ sourceCodec: 'flac', codec: 'dca', action: 'encode', channels: 6, layout: '5.1(side)', language: 'eng', reason: 'Benchmark conversion plan.' }] });
@@ -41,7 +48,7 @@ app.on('browser-window-created', (_event, window) => {
         await inspectInOrder((async function* () { for (let i = 0; i < 24; i++) yield i; })(), async n => { await new Promise(resolve => setTimeout(resolve, 10)); return n; }, () => {}, concurrency);
         simulated[concurrency] = performance.now() - start;
       }
-      console.log(JSON.stringify({ note: 'Synthetic local benchmark; not audio encoding or disk throughput. Times vary by machine.', ui, sidecars: { episodes: 300, originalMs, indexedMs }, simulatedInspectionMs: simulated }, null, 2));
+      console.log(JSON.stringify({ note: 'Synthetic local benchmark; not audio encoding or disk throughput. Times vary by machine.', platform: process.platform, startupMs, ui, sidecars: { episodes: 300, originalMs, indexedMs }, simulatedInspectionMs: simulated }, null, 2));
       clearTimeout(timeout); app.exit(0);
     } catch (error) { console.error(error); clearTimeout(timeout); app.exit(1); }
   });

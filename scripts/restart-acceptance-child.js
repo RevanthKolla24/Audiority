@@ -9,9 +9,9 @@ app.setPath('userData', data);
 let operation = 'startup';
 const timer = setTimeout(() => { console.error(`${phase} stalled: ${operation}`); app.exit(1); }, 40000);
 // Restore is accepted only inside this isolated acceptance process.
-dialog.showMessageBoxSync = options => {
+dialog.showMessageBox = async (_window, options) => {
   assert.match(options.message, /unfinished queue/);
-  return 0;
+  return { response: 0 };
 };
 dialog.showOpenDialog = async (_window, options) => ({ canceled: false,
   filePaths: [options.properties.includes('openDirectory') ? path.join(root, 'output') : path.join(root, 'source.mkv')] });
@@ -31,6 +31,7 @@ app.on('browser-window-created', (_event, window) => {
     try {
       await wait('bridge/setup ready', () => execute(`typeof setupData !== 'undefined' && !!setupData && typeof api !== 'undefined'`));
       await wait('initial window presentation', () => window.isVisible());
+      await wait('startup recovery finished', async () => !(await execute('api.getStartupState()')).busy);
       if (phase === 'save') {
         const { defaultSettings } = require('../src/profiles');
         const settings = { ...defaultSettings(), advanced: true, layoutPolicy: 'fixed', speakerLayout: 'stereo', retentionMode: 'keep',
@@ -40,18 +41,30 @@ app.on('browser-window-created', (_event, window) => {
         await execute('api.pickFiles()');
         await wait('import persisted', () => fs.existsSync(path.join(data, 'queue.json')) && savedJob()?.status === 'Ready');
         assert.equal(savedJob().output, '');
+        const failed = path.join(root, 'failed-input.mkv'); fs.writeFileSync(failed, 'not media');
+        const picker = dialog.showOpenDialog;
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [failed] });
+        try { await execute('api.pickFiles()'); } finally { dialog.showOpenDialog = picker; }
+        const failedId = await execute('[...items.values()].find(item => item.inspectionFailed).id');
+        await execute(`api.retryInspection(${JSON.stringify(failedId)})`);
+        const reports = await execute(`items.get(${JSON.stringify(failedId)}).failureReports`);
+        assert.equal(reports.length, 2);
+        fs.writeFileSync(path.join(root, 'failure-report-ids.json'), JSON.stringify(reports.map(report => report.id)));
       } else {
         const setup = await execute('api.getSetup()');
         assert.equal(setup.settings.layoutPolicy, 'fixed');
         assert.equal(setup.settings.speakerLayout, 'stereo');
         assert.equal(setup.settings.retentionMode, 'keep');
-        await wait('restored queue visible', () => execute('items.size === 1'));
+        await wait('restored queue visible', () => execute('items.size === 2'));
+        const failed = await execute('[...items.values()].find(item => item.inspectionFailed)');
+        assert.equal(failed.status, 'Error');
+        assert.deepEqual(failed.failureReports.map(report => report.id), JSON.parse(fs.readFileSync(path.join(root, 'failure-report-ids.json'), 'utf8')));
         const preview = await execute('[...items.values()][0].outputPreview');
         if (phase === 'convert') {
           await wait('compact output preview rendered', () => execute(`!!document.querySelector('.audio-output-extra')`));
-          assert.equal(await execute(`document.querySelector('.audio-output-extra').hidden`), true);
-          await execute(`$('show-audio-details').click()`);
-          await wait('expanded output preview rendered', () => execute(`document.querySelector('.audio-output-extra')?.hidden === false`));
+          assert.equal(await execute(`document.querySelector('.job-details').open`), false);
+          await execute(`document.querySelector('.job-details-toggle').click()`);
+          await wait('expanded output preview rendered', () => execute(`document.querySelector('.job-details').open && document.querySelector('.audio-output-extra').getClientRects().length > 0`));
           assert.deepEqual(preview.outputs.map(entry => [entry.channels, entry.default]), [[6, 0], [2, 1]]);
           assert.equal(await execute(`document.querySelector('.audio-output-preview').textContent.includes('Retained original') && document.querySelector('.audio-output-preview').textContent.includes('Compatibility track') && document.querySelector('.audio-output-preview').textContent.includes('DEFAULT flag')`), true);
           assert.equal(savedJob().status, 'Ready');
@@ -72,7 +85,7 @@ app.on('browser-window-created', (_event, window) => {
           assert.equal(window.isVisible(), false);
           window.restore(); window.show(); window.focus();
         } else {
-          assert.equal(await execute(`$('show-audio-details').checked`), true);
+          assert.equal(await execute(`document.querySelector('.job-details').open`), false);
           assert.equal(preview, null);
           assert.equal(savedJob().status, 'Complete');
           assert.ok(fs.existsSync(savedJob().output));
@@ -83,10 +96,10 @@ app.on('browser-window-created', (_event, window) => {
         }
         await wait('restored completion rendered', () => execute(`[...items.values()][0]?.status === 'Complete' && !!document.querySelector('textarea[aria-label="Verified audio mapping"]')`));
         assert.equal(await execute(`document.querySelector('textarea[aria-label="Verified audio mapping"]').value`), savedJob().conversionReport);
-        await wait('theme icon rendered', () => execute('paintedIconColors.length > 0'));
+        await wait('theme icon rendered', () => execute("api.platform === 'win32' || paintedIconColors.length > 0"));
       }
       await wait('queue runner idle before graceful quit', () => execute('!running && !importing'));
-      console.log(`Restart acceptance phase passed: ${phase}`);
+      console.log(`Restart acceptance phase passed: ${phase} (failure history retained)`);
       operation = 'graceful quit and queue persistence';
       // Keep watchdog alive until production before-quit persistence completes.
       app.once('will-quit', () => { console.log(`Restart acceptance will-quit: ${phase}`); clearTimeout(timer); });

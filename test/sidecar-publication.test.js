@@ -5,6 +5,29 @@ const path = require('node:path');
 const os = require('node:os');
 const { publishSidecar, hashFile } = require('../src/engine');
 
+test('empty external subtitles are preserved without allowing empty media publication', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-empty-sidecar-'));
+  try {
+    const file = path.join(root, 'empty.srt'), output = path.join(root, 'output.srt');
+    await fs.writeFile(file, '');
+    const record = await publishSidecar({ file }, output);
+    assert.equal((await fs.stat(output)).size, 0);
+    assert.equal(record.hash, await hashFile(output));
+    await assert.rejects(require('../src/publication').publishOutput(file, root, 'empty-media'), /identity/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('sidecar activity callback failures drain streams and retain the source without publishing', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-sidecar-progress-'));
+  try {
+    const file = path.join(root, 'source.srt'), output = path.join(root, 'output.srt');
+    await fs.writeFile(file, 'original subtitle');
+    await assert.rejects(publishSidecar({ file }, output, { onActivity: () => { throw new Error('Progress callback failed'); } }), /Progress callback failed/);
+    assert.deepEqual(await fs.readdir(root), ['source.srt']);
+    assert.equal(await fs.readFile(file, 'utf8'), 'original subtitle');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test('successful subtitle publication retains its verified record when temporary cleanup fails', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-subtitle-cleanup-'));
   try {

@@ -1,54 +1,34 @@
-const { test } = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { Engine } = require('../src/engine');
+const { verifyCopiedStreams } = require('../src/copied-streams');
 
-async function fixture() {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-probe-pool-'));
-  const log = path.join(directory, 'events');
-  const binary = path.join(directory, 'probe');
-  await fs.writeFile(binary, `#!${process.execPath}
-const fs = require('node:fs');
-const log = ${JSON.stringify(log)};
-const record = event => fs.appendFileSync(log, JSON.stringify({ event, pid: process.pid }) + '\\n');
-record('start');
-process.on('exit', () => record('end'));
-process.on('SIGTERM', () => process.exit(0));
-setTimeout(() => { console.log(process.argv.at(-1) === 'changed' ? 'different' : 'identical'); }, 100);
-`, { mode: 0o755 });
-  const engine = new Engine({ ffprobe: binary });
-  const item = { file: 'source', plan: { needsConversion: true }, probe: { streams: Array.from({ length: 6 }, (_, index) => ({ index, codec_type: index % 2 ? 'attachment' : 'subtitle' })) } };
-  const events = async () => (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
-  return { directory, engine, item, events };
-}
-
-test('subtitle verification overlaps hashes with at most four processes', { skip: process.platform === 'win32' }, async () => {
-  const f = await fixture();
+test('large subtitle and font collections share two bounded packet scans and drain on cancellation', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-subtitle-scans-'));
   try {
-    await f.engine.verifySubtitles(f.item, 'output');
-    let active = 0, peak = 0;
-    const events = await f.events();
-    for (const entry of events) { active += entry.event === 'start' ? 1 : -1; peak = Math.max(peak, active); }
-    assert.ok(peak > 1); assert.ok(peak <= 4); assert.equal(active, 0);
-    assert.equal(events.filter(e => e.event === 'start').length, 12);
-  } finally { await fs.rm(f.directory, { recursive: true, force: true }); }
-});
-
-test('subtitle mismatch cancels peers and drains them before returning', { skip: process.platform === 'win32' }, async () => {
-  const f = await fixture();
-  try {
-    await assert.rejects(f.engine.verifySubtitles(f.item, 'changed'), /Verification failed.*stream/);
-    const events = await f.events();
-    assert.equal(events.filter(e => e.event === 'start').length, events.filter(e => e.event === 'end').length);
-  } finally { await fs.rm(f.directory, { recursive: true, force: true }); }
-});
-
-test('subtitle verification handles empty targets, skipped conversions and cancellation', async () => {
-  const engine = new Engine({ ffprobe: '/nonexistent-probe' });
-  await engine.verifySubtitles({ plan: { needsConversion: false } }, 'output');
-  await engine.verifySubtitles({ plan: { needsConversion: true }, probe: { streams: [] } }, 'output');
-  const controller = new AbortController(); controller.abort();
-  await assert.rejects(engine.verifySubtitles({ file: 'source', plan: { needsConversion: true }, probe: { streams: [{ index: 0, codec_type: 'subtitle' }] } }, 'output', controller.signal), /Cancelled/);
+    const file = path.join(root, 'source'), output = path.join(root, 'output');
+    await fs.writeFile(file, 'source'); await fs.writeFile(output, 'output');
+    const hash = `SHA256:${'a'.repeat(64)}`;
+    const streams = [{ index: 0, codec_type: 'video', codec_name: 'mpeg4' }, ...Array.from({ length: 200 }, (_, index) => ({ index: index + 1, codec_type: 'subtitle', codec_name: 'ass', extradata_hash: hash })), ...Array.from({ length: 50 }, (_, index) => ({ index: index + 201, codec_type: 'attachment', codec_name: 'ttf', extradata_hash: hash }))];
+    const item = { file, probe: { streams }, plan: { tracks: [] } };
+    let scans = 0, active = 0, peak = 0, release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const run = async (_binary, _args, { signal, onLine }) => {
+      scans++; active++; peak = Math.max(peak, active);
+      try {
+        if (scans === 2) release();
+        await gate;
+        if (signal.aborted) throw new Error('Cancelled');
+        for (const stream of streams.filter(s => s.codec_type !== 'attachment')) onLine(`stream_index=${stream.index}|pts_time=0|duration_time=1|data_hash=${hash}`);
+        return { stderr: '' };
+      } finally { active--; }
+    };
+    const result = await verifyCopiedStreams(item, output, { streams }, { tools: {}, run });
+    assert.equal(scans, 2); assert.equal(result.packetScans, 2); assert.equal(peak, 2); assert.equal(active, 0);
+    const controller = new AbortController(); controller.abort();
+    await assert.rejects(verifyCopiedStreams(item, output, { streams }, { tools: {}, run, signal: controller.signal }), /Cancelled/);
+    assert.equal(active, 0);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

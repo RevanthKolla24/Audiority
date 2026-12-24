@@ -1,14 +1,13 @@
 /*
  * imports.js
  * Discovers media and matching subtitle sidecars for main.js. Engine.js also uses its safe output-path helpers. Guide: path boundaries; subtitle index; recursive discovery; output directories.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 const fs = require('node:fs/promises');
 // stat follows input symlinks; canonical paths deduplicate targets and directory loops.
 // Output-directory checks below still use lstat to reject destination symlinks.
 const path = require('node:path');
 
-const mediaExtensions = new Set('.mkv .mp4 .m4v .mov .avi .webm .ts .mts .m2ts .mpg .mpeg .vob .ogv .wmv .flv .mxf .flac .wav .wave .mp3 .aac .m4a .ogg .opus .aiff .aif .ac3 .eac3 .dts .mka .wma .ape .alac'.split(' '));
+const mediaExtensions = new Set([...'.mkv .mp4 .m4v .mov .avi .webm .ts .mts .m2ts .mpg .mpeg .vob .ogv .wmv .flv .mxf'.split(' '), ...require('./audio-formats').audioExtensions]);
 const subtitleExtensions = new Set(['.ass', '.ssa', '.srt']);
 const key = file => process.platform === 'win32' ? file.toLowerCase() : file;
 // Is inside: receives parent, file. Returns the calculated value for the caller.
@@ -23,41 +22,32 @@ function outputRelativeDirectory(root, directory) {
   return result;
 }
 // Match sidecars: receives file, entries, index = null. See the return statements below for the result; async results are Promises.
-function matchSidecars(file, entries, index = null) {
+function matchSidecars(file, entries, index = null, platform = process.platform) {
   const stem = path.parse(file).name;
-  if (index) return index.get(stem) || { sidecars: [], warnings: [] };
-  const mediaStems = entries.filter(e => e.isFile() && mediaExtensions.has(path.extname(e.name).toLowerCase())).map(e => path.parse(e.name).name);
-  const sidecars = [], warnings = [];
-  for (const entry of entries) {
-    if (!entry.isFile() || !subtitleExtensions.has(path.extname(entry.name).toLowerCase())) continue;
-    const base = path.parse(entry.name).name;
-    const candidates = mediaStems.filter(s => base === s || base.startsWith(`${s}.`));
-    if (!candidates.includes(stem)) continue;
-    if (candidates.length !== 1 || mediaStems.filter(s => s === stem).length !== 1) { warnings.push(`Ambiguous subtitle not copied: ${entry.name}`); continue; }
-    sidecars.push({ file: path.join(path.dirname(file), entry.name), suffix: entry.name.slice(stem.length) });
-  }
-  if (entries.some(e => (e.isDirectory() && /^(fonts?|attachments)$/i.test(e.name)) || (e.isFile() && /\.(ttf|otf|ttc)$/i.test(e.name)))) warnings.push('External fonts found. They are not auto-attached or copied; ASS playback may need those fonts installed.');
-  return { sidecars, warnings };
+  return (index || indexSidecars(path.dirname(file), entries, platform)).get(platform === 'win32' ? stem.toLowerCase() : stem) || { sidecars: [], warnings: [] };
 }
 // Index sidecars: receives directory, entries. See the return statements below for the result; async results are Promises.
-function indexSidecars(directory, entries) {
+function indexSidecars(directory, entries, platform = process.platform) {
   const stems = new Map();
+  const normalize = value => platform === 'win32' ? value.toLowerCase() : value;
   const fonts = entries.some(e => (e.isDirectory() && /^(fonts?|attachments)$/i.test(e.name)) || (e.isFile() && /\.(ttf|otf|ttc)$/i.test(e.name)));
-  for (const entry of entries) if (entry.isFile() && mediaExtensions.has(path.extname(entry.name).toLowerCase())) {
-    const stem = path.parse(entry.name).name;
+  // The selected media may be a symlink. Index aliases beside their subtitles;
+  // other media-looking symlinks also count as potential ambiguity.
+  for (const entry of entries) if ((entry.isFile() || entry.isSymbolicLink?.()) && mediaExtensions.has(path.extname(entry.name).toLowerCase())) {
+    const stem = normalize(path.parse(entry.name).name);
     const existing = stems.get(stem);
     if (existing) existing.count++;
-    else stems.set(stem, { count: 1, sidecars: [], warnings: fonts ? ['External fonts found. They are not auto-attached or copied; ASS playback may need those fonts installed.'] : [] });
+    else stems.set(stem, { count: 1, stemLength: path.parse(entry.name).name.length, sidecars: [], warnings: fonts ? ['External fonts found. They are not auto-attached or copied; ASS playback may need those fonts installed.'] : [] });
   }
   for (const entry of entries) {
     if (!entry.isFile() || !subtitleExtensions.has(path.extname(entry.name).toLowerCase())) continue;
-    const base = path.parse(entry.name).name; const candidates = [];
+    const base = normalize(path.parse(entry.name).name); const candidates = [];
     if (stems.has(base)) candidates.push(base);
     for (let i = base.indexOf('.'); i !== -1; i = base.indexOf('.', i + 1)) if (stems.has(base.slice(0, i))) candidates.push(base.slice(0, i));
     for (const stem of candidates) {
       const record = stems.get(stem);
       if (candidates.length !== 1 || record.count !== 1) record.warnings.push(`Ambiguous subtitle not copied: ${entry.name}`);
-      else record.sidecars.push({ file: path.join(directory, entry.name), suffix: entry.name.slice(stem.length) });
+      else record.sidecars.push({ file: path.join(directory, entry.name), suffix: entry.name.slice(record.stemLength) });
     }
   }
   return stems;
@@ -111,12 +101,19 @@ async function* discoverMedia(paths, { outputDirectory = '', outputSuffix = '.au
   for (const file of paths) yield* visit(path.resolve(file), '', true);
   progress();
 }
+// Saved queues can use either platform's separators.
+function outputFolderParts(relative) {
+  if (typeof relative !== 'string' || path.win32.parse(relative).root) throw new Error('Unsafe output folder path.');
+  const parts = relative.split(/[\\/]/).filter(Boolean);
+  if (parts.includes('..')) throw new Error('Unsafe output folder path.');
+  return parts;
+}
 // Resolve output directory: receives base, relative = ''. See the return statements below for the result; async results are Promises.
 async function resolveOutputDirectory(base, relative = '') {
-  if (typeof relative !== 'string' || path.isAbsolute(relative) || relative.split(/[\\/]/).some(p => p === '..')) throw new Error('Unsafe output folder path.');
+  const parts = outputFolderParts(relative);
   const root = await fs.realpath(base);
   let current = root;
-  for (const part of relative.split(path.sep).filter(Boolean)) {
+  for (const part of parts) {
     current = path.join(current, part);
     await fs.mkdir(current).catch(error => { if (error.code !== 'EEXIST') throw error; });
     const stat = await fs.lstat(current);
@@ -125,4 +122,4 @@ async function resolveOutputDirectory(base, relative = '') {
   }
   return current;
 }
-module.exports = { discoverMedia, matchSidecars, indexSidecars, resolveOutputDirectory, isInside, mediaExtensions };
+module.exports = { outputFolderParts, discoverMedia, matchSidecars, indexSidecars, resolveOutputDirectory, isInside, mediaExtensions };

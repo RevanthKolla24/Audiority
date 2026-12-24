@@ -7,7 +7,7 @@
 const releasesPage = 'https://github.com/RevanthKolla24/Audiority/releases/latest';
 
 // Receives OS services and queue guards; returns a shutdown cleanup function.
-function startUpdates({ app, updater, dialog, shell, platform = process.platform, isBusy, prepareInstall, rollbackInstall = () => {}, onState = () => {}, warn = console.warn }) {
+function startUpdates({ app, updater, dialog, shell, platform = process.platform, isBusy, prepareInstall, rollbackInstall = () => {}, onState = () => {}, warn = console.warn, startupDelayMs = 1000 }) {
   const supported = app.isPackaged && ['darwin', 'win32'].includes(platform);
   let state = { status: supported ? 'idle' : 'disabled', version: '', percent: 0, error: '' };
   const publish = change => { state = { ...state, ...change }; onState(state); };
@@ -18,17 +18,28 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
     return disabled;
   }
   let stopped = false, pending = null, prompting = false, dismissed = false, checking = null, lastCheck = 0;
+  let timer;
+  const schedule = delay => { clearTimeout(timer); if (!stopped) { timer = setTimeout(tick, delay); timer.unref?.(); } };
+  const tick = async () => {
+    if (stopped) return;
+    if (isBusy()) { schedule(30000); return; }
+    await offer();
+    if (!pending && Date.now() - lastCheck >= 4 * 60 * 60 * 1000) await check();
+    schedule(pending ? 30000 : Math.max(1000, lastCheck + 4 * 60 * 60 * 1000 - Date.now()));
+  };
   updater.autoDownload = platform === 'win32';
   // Queue persistence must finish before installation; never install on ordinary quit.
   updater.autoInstallOnAppQuit = false;
   const report = error => {
-    if (stopped) return;
+    const message = String(error?.message || error);
+    // electron-updater can both emit an error and reject the same download.
+    if (stopped || (state.status === 'error' && state.error === message)) return;
     if (state.status === 'installing') {
       rollbackInstall();
       dismissed = true;
     }
-    publish({ status: 'error', error: String(error.message || error), canInstall: !!pending });
-    warn(`Update check failed: ${error.message || error}`);
+    publish({ status: 'error', error: message, canInstall: !!pending });
+    warn(`Update check failed: ${message}`);
   };
   const offer = async () => {
     if (stopped || !pending || prompting || dismissed || state.status === 'installing' || isBusy()) return;
@@ -52,8 +63,8 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
     } catch (error) { dismissed = true; report(error); }
     finally { prompting = false; }
   };
-  const available = info => { publish({ status: platform === 'win32' ? 'downloading' : 'available', version: info.version, error: '', percent: 0 }); if (platform === 'darwin') { pending = info; dismissed = false; void offer(); } };
-  const downloaded = info => { if (platform === 'win32') { pending = info; dismissed = false; publish({ status: 'ready', version: info.version, percent: 100, error: '' }); void offer(); } };
+  const available = info => { publish({ status: platform === 'win32' ? 'downloading' : 'available', version: info.version, error: '', percent: 0 }); if (platform === 'darwin') { pending = info; dismissed = false; void offer(); schedule(30000); } };
+  const downloaded = info => { if (platform === 'win32') { pending = info; dismissed = false; publish({ status: 'ready', version: info.version, percent: 100, error: '' }); void offer(); schedule(30000); } };
   const progress = info => publish({ status: 'downloading', percent: Math.max(0, Math.min(100, Number(info.percent) || 0)) });
   const notAvailable = () => publish({ status: 'current', error: '' });
   updater.on('error', report);
@@ -65,16 +76,21 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
     if (stopped || checking || state.status === 'downloading' || state.status === 'installing') return state;
     if (pending) { publish({ status: platform === 'win32' ? 'ready' : 'available', error: '' }); return state; }
     lastCheck = Date.now(); publish({ status: 'checking', error: '' });
-    checking = Promise.resolve().then(() => { if (!stopped) return updater.checkForUpdatesAndNotify(); }).catch(report);
+    // The check resolves before the Windows download. Handle both promises
+    // directly and let offer() prompt only when the queue is idle.
+    checking = Promise.resolve().then(async () => {
+      if (stopped) return;
+      const result = await updater.checkForUpdates();
+      result?.downloadPromise?.catch(report);
+    }).catch(report);
     try { await checking; } finally { checking = null; }
     return state;
   };
   // Builder-generated app-update.yml supplies the feed. Never embed a token.
-  void check();
-  const timer = setInterval(() => { void offer(); if (!pending && Date.now() - lastCheck >= 4 * 60 * 60 * 1000) void check(); }, 30000);
-  timer.unref?.();
+  // Let queue recovery and the first paint finish before background networking.
+  schedule(startupDelayMs);
   const stop = () => {
-    stopped = true; clearInterval(timer);
+    stopped = true; clearTimeout(timer);
     // Keep the quiet error listener: an in-flight network request may fail on quit.
     updater.removeListener('update-available', available);
     updater.removeListener('update-downloaded', downloaded);

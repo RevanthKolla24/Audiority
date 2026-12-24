@@ -6,7 +6,7 @@ const path = require('node:path');
 const { preferencesDefaults, validatePreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder } = require('../src/app-state');
 const { builtins, contrast, validateTheme } = require('../src/themes');
 const { indexSidecars, matchSidecars, discoverMedia } = require('../src/imports');
-const { Engine, run, hashFile, hashProbe } = require('../src/engine');
+const { Engine, run, hashFile } = require('../src/engine');
 const { toolPaths } = require('../src/tools');
 const item = { name: 'Private episode.mkv', size: 2e9, duration: 1200, plan: { tracks: [{ action: 'encode', sourceCodec: 'flac', codec: 'dca', downmix: true, sourceLayout: '7.1', layout: '5.1(side)' }, { action: 'extract', sourceCodec: 'dts', codec: 'dts' }, { action: 'copy', sourceCodec: 'eac3', codec: 'eac3' }] } };
 
@@ -115,7 +115,6 @@ test('real conversion honors output suffix, flat output, thread option and strea
     const result = await engine.convert(media, directory, { preferences: { ...preferencesDefaults(), preserveFolders: false, outputSuffix: '.compatible', threads: 1 } });
     assert.equal(result.output, path.join(await fs.realpath(directory), 'episode.compatible.mkv')); assert.equal(result.outputBytes, (await fs.stat(result.output)).size);
     assert.equal(await hashFile(input), require('node:crypto').createHash('sha256').update(await fs.readFile(input)).digest('hex'));
-    const args = ['-v', 'error', '-select_streams', 'a:0', '-show_packets', '-show_data_hash', 'sha256', '-show_entries', 'packet=data_hash', '-of', 'json', input];
-    assert.equal(await hashProbe(tools.ffprobe, args), require('node:crypto').createHash('sha256').update((await run(tools.ffprobe, args)).stdout.replace(/\r\n/g, '\n')).digest('hex'));
+    assert.equal((await engine.verifyCopiedStreams(media, result.output)).packetScans, 2);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });

@@ -1,0 +1,40 @@
+const { audioCoverage } = require('./audio-coverage');
+
+// Decode selected tracks in one input pass. The muxer serializes records and
+// reports the actual decoded rate/timebase, including SBR rate expansion.
+async function decodedAudio(engine, file, indices, signal, timelines, side, activity = () => {}) {
+  const unique = [...new Set(indices)], rates = new Map(), bases = new Map(), samples = new Map();
+  const intervals = audioCoverage(unique, (index, run) => timelines.append(`${side}-${index}`, run));
+  let frames = 0, reported = 0;
+  const result = await engine.mediaRun(engine.tools.ffmpeg, ['-v', 'error', '-nostdin', '-xerror', '-err_detect', 'explode', '-copyts', '-i', file,
+    ...unique.flatMap(index => ['-map', `0:${index}`]), '-c:a', 'pcm_s16le', '-avoid_negative_ts', 'disabled',
+    '-progress', 'pipe:3', '-nostats', '-f', 'framecrc', 'pipe:1'], {
+    signal, idleTimeoutMs: 120000, onProgressLine: () => {},
+    onLine: line => {
+      let match = line.match(/^#tb\s+(\d+):\s*(\d+)\/(\d+)/);
+      if (match) { bases.set(Number(match[1]), Number(match[2]) / Number(match[3])); return; }
+      match = line.match(/^#sample_rate\s+(\d+):\s*(\d+)/);
+      if (match) { rates.set(Number(match[1]), Number(match[2])); return; }
+      if (!line.trim() || line.startsWith('#')) return;
+      const fields = line.split(',').map(value => value.trim()), ordinal = Number(fields[0]);
+      const index = unique[ordinal], base = bases.get(ordinal), rate = rates.get(ordinal);
+      const pts = Number(fields[2]), duration = Number(fields[3]);
+      if (index === undefined || !(base > 0) || !(rate > 0) || !Number.isFinite(pts) || !(duration > 0)) throw new Error('Verification failed: invalid decoded audio timing.');
+      const seconds = duration * base;
+      samples.set(index, (samples.get(index) || 0) + seconds);
+      frames++;
+      if (Date.now() - reported > 1000) { reported = Date.now(); activity(frames); }
+      return intervals.packet(`stream_index=${index}|pts_time=${pts * base}|duration_time=${seconds}`);
+    }
+  });
+  if (result.stderr.trim()) throw new Error(`Verification failed: decoded audio reported errors. ${result.stderr.trim()}`);
+  await intervals.flush();
+  const coverage = intervals.finish();
+  for (const [ordinal, index] of unique.entries()) {
+    const value = coverage.get(index);
+    if (!value.complete) throw new Error('Verification failed: decoded audio is empty or has incomplete timing.');
+    Object.assign(value, { sampleSpan: samples.get(index), sampleRate: rates.get(ordinal), timestamps: true });
+  }
+  return coverage;
+}
+module.exports = { decodedAudio };

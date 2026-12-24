@@ -1,16 +1,16 @@
 /*
  * main.js
  * Coordinates Electron in the invisible background process. Talks to the web UI through preload.js. Guide: queue persistence; imports; startup recovery; secure window; IPC handlers; conversion runner; shutdown.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImage, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImage, Menu, screen } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { startUpdates } = require('./updates');
 let stopUpdates = () => {};
+if (process.platform === 'win32') app.setAppUserModelId('app.audiority.desktop');
 // Only the owning instance may sweep temporary outputs or write queue state.
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.exit(0);
-app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
+app.on('second-instance', () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
 // Electron's main process can access the OS; the renderer is a restricted web page.
 // app controls lifecycle, BrowserWindow hosts that page, and ipcMain receives bridge requests.
 const path = require('node:path');
@@ -20,21 +20,31 @@ const { Engine } = require('./engine');
 const { audioOutputPreview } = require('./audio-output-map');
 const { nextQueueItem } = require('./queue-priority');
 const { previewBatch } = require('./batch-preflight');
-const { removeQueueItems } = require('./queue-actions');
+const { removeQueueItems, setTrackCopyOnly } = require('./queue-actions');
 const { trashOriginal } = require('./trash-original');
-const { validOutput, outputState } = require('./source-safety');
+const { validOutput, outputState, sourceIdentity, sameSource } = require('./source-safety');
 const { toolPaths } = require('./tools');
+const { publicationHelperPath, recoverPublicationIntents } = require('./publication');
+const { captureFailure, sharedFailureReport, failureMetadata, redactPaths } = require('./failure-reports');
+const { windowGeometry, loadWindowState, attachWindowsRuntime } = require('./windows-runtime');
 const { receivers, devices } = require('./catalog');
-const { defaultSettings, validateSettings, resolveProfile } = require('./profiles');
+const { defaultSettings, newProfileSettings, validateSettings, resolveProfile } = require('./profiles');
 const { loadLibrary, saveLibrary, mutateLibrary, emptyLibrary } = require('./profile-library');
 const fs = require('node:fs/promises');
 const { discoverMedia } = require('./imports');
 const { WatchFolder } = require('./watch-folder');
 const watcher = new WatchFolder();
 let watchTimer, watchBusy = false, watchStopping = false, watchWarning = '';
+function scheduleWatchFolder() {
+  clearInterval(watchTimer); watchTimer = undefined;
+  if (!watchStopping && preferences.watchEnabled) {
+    watchTimer = setInterval(() => { void pollWatchFolder(); }, 30000);
+    watchTimer.unref?.();
+  }
+}
 // Import only when idle; users still review plans and start conversions.
 async function pollWatchFolder() {
-  if (watchStopping || watchBusy || !preferences.watchEnabled || !settings || running || importing || profileBusy || appStateBusy) return;
+  if (initializing || watchStopping || watchBusy || !preferences.watchEnabled || !settings || running || importing || profileBusy || appStateBusy) return;
   watchBusy = true;
   try {
     const folder = preferences.watchFolder;
@@ -50,10 +60,19 @@ async function pollWatchFolder() {
   } finally { watchBusy = false; }
 }
 const { builtins, tokenNames, loadThemes, saveThemes, mutateThemes, validateTheme } = require('./themes');
-const { preferencesDefaults, validatePreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles } = require('./app-state');
+const { preferencesDefaults, validatePreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
 let preferences = preferencesDefaults(), stats = statsDefaults(), preferencesWarning = '', statsWarning = '', appStateBusy = false;
 
 let window, engine, outputDirectory = '', running = false, importing = false, profileBusy = false, controller, settings = null, settingsWarning = '', library = emptyLibrary();
+let windowsRuntime, initializing = true;
+let previewController, profileController, sampleController;
+const previewJobs = new Set();
+function isBusy() {
+  return initializing || running || importing || watchBusy || profileBusy || appStateBusy || appearanceBusy || queueQuitPending || previewJobs.size > 0;
+}
+const startupController = new AbortController(), recoveringIds = new Set();
+let startupState = { revision: 0, busy: true, completed: 0, total: 0, phase: 'Opening Audiority…' };
+function startupProgress(change) { startupState = { ...startupState, ...change, revision: startupState.revision + 1 }; send('startup-state', { state: startupState }); }
 const items = new Map();
 let isQueuePaused = false, queueResumeResolver = null, queuePausePromise = null;
 // Pause gates the next job, not the FFmpeg process already producing an output.
@@ -71,21 +90,24 @@ function cancelQueue() {
 }
 let importController, appearance, appearanceWarning = '', appearanceBusy = false;
 const page = path.join(__dirname, 'ui', 'index.html');
-let queueWrites = Promise.resolve();
-// Snapshots recovery fields and returns a serialized write Promise so older saves cannot overtake newer state.
-function persistQueue(required = false) {
-  const snapshot = new Map([...items].map(([id, item]) => [id, structuredClone(Object.fromEntries(['id', 'file', 'status', 'output', 'outputSnapshot', 'publicationPending', 'outputUnavailable', 'persistenceWarning', 'temporaryOutput', 'temporaryOutputSnapshot', 'relativeDirectory', 'sidecars', 'importWarnings', 'warnings', 'persistencePending', 'error', 'priority', 'timings', 'conversionReport'].map(key => [key, item[key]])))]));
-  const write = queueWrites.then(() => saveQueue(app.getPath('userData'), snapshot));
-  queueWrites = write.catch(error => send('queue-warning', { message: `Queue could not be saved: ${error.message}` }));
-  return required ? write : queueWrites;
-}
+const { createQueueWriter, snapshotQueue } = require('./queue-writer');
+const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: snapshot => saveQueue(app.getPath('userData'), snapshot),
+  onError: error => send('queue-warning', { message: `Queue could not be saved: ${error.message}` }) });
+function persistQueue(required = false) { return queuePersistence.save(required); }
 // Send: receives type, data. See the return statements below for the result; async results are Promises.
 function send(type, data) {
   if (type === 'status' && items.has(data.id)) {
     const item = items.get(data.id); const changed = item.status !== data.status;
-    Object.assign(item, data);
+    const { failureReports: _reports, diagnostic: _diagnostic, hasDiagnostic: _hasDiagnostic, ...change } = data;
+    Object.assign(item, change);
     if (changed || data.output) persistQueue();
   }
+  if (type === 'status') {
+    const local = items.get(data.id);
+    data = { ...data, ...(local ? { ...failureMetadata(local), normalizationRetry: local.failureReports?.at(-1)?.code === 'EAUDIO_NORMALIZATION_TIMING' && !local.trackSelection?.skipNormalization } : {}) };
+    delete data.diagnostic;
+  }
+  windowsRuntime?.refresh();
   if (window && !window.isDestroyed()) window.webContents.send('update', { type, ...data });
 }
 // Handle: receives channel, handler. See the return statements below for the result; async results are Promises.
@@ -93,6 +115,8 @@ function handle(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (event.sender !== window.webContents || event.senderFrame?.url !== pathToFileURL(page).href) throw new Error('Untrusted request');
     if (queueQuitPending) throw new Error('Application shutdown is in progress.');
+    if (sampleController && !['cancel-preview', 'cancel-sample', 'get-startup-state', 'get-app-settings', 'get-setup', 'get-statistics', 'get-appearance', 'get-update-state', 'get-diagnostics'].includes(channel)) throw new Error('Wait for the sample test to finish or cancel it.');
+    if (initializing && !['cancel-preview', 'get-startup-state', 'get-setup', 'preview-profile', 'get-appearance', 'get-app-settings', 'get-statistics', 'get-update-state', 'get-diagnostics', 'update-theme-icon'].includes(channel)) throw new Error('Wait for queue recovery to finish.');
     return handler(...args);
   });
 }
@@ -123,92 +147,175 @@ async function addFiles(paths) {
       items.set(id, item);
       publishItem(item, id);
       await persistQueue();
-    } else { failures++; send('item', { item: { id, name: path.basename(file), status: importController.signal.aborted ? 'Cancelled' : 'Error', error: error.message, tracks: [] } }); }
+    } else {
+      failures++;
+      const failed = { ...candidate, id, file, name: path.basename(file), status: importController.signal.aborted ? 'Cancelled' : 'Error', error: error.message, inspectionFailed: true, plan: { tracks: [], warnings: [], needsConversion: false } };
+      captureFailure(failed, error, { stage: 'Inspection', tools: engine.tools, versions: error.toolVersions || engine.contract?.versions });
+      items.set(id, failed); publishItem(failed);
+      await persistQueue();
+    }
     inspected++; report();
   }, preferences.inspectionConcurrency, importController.signal); } catch (error) { if (!importController.signal.aborted) throw error; }
   finally {
     send('import-result', { inspected, duplicates, failures, skipped: discovery.skipped || 0, cancelled: importController.signal.aborted, warnings });
-    await persistQueue();
-    importing = false; importController = null; send('importing', { value: false });
+    try { await persistQueue(true); }
+    finally {
+      importing = false; importController = null; send('importing', { value: false });
+      send('tool-capabilities', { encoderThreading: engine.contract?.encoderThreading || null });
+    }
   }
 }
 // Publish item: receives item, id = item.id. See the return statements below for the result; async results are Promises.
 function publishItem(item, id = item.id) {
-    item.outputPreview = item.output ? null : audioOutputPreview(item);
-    item.status = item.outputUnavailable ? 'Needs attention' : item.output ? 'Complete' : item.plan.blocked ? 'Needs attention' : ['Error', 'Cancelled'].includes(item.status) ? item.status : item.plan.needsConversion ? 'Ready' : item.plan.unresolved ? 'Needs attention' : 'Unchanged';
-    send('item', { item: { id, outputUnavailable: !!item.outputUnavailable, persistenceWarning: item.persistenceWarning || '', persistencePending: !!item.persistencePending, needsConversion: item.plan.needsConversion, droppedStreams: item.plan.droppedStreams, priority: item.priority, name: item.name, timings: item.timings, conversionReport: item.conversionReport, relativeDirectory: item.relativeDirectory, subtitleInfo: item.subtitleInfo, sidecarCount: item.sidecars?.length || 0, size: item.size, duration: item.duration, tracks: item.plan.tracks, outputPreview: item.outputPreview, warnings: [...new Set([...item.plan.warnings, ...(item.importWarnings || []), ...(item.warnings || [])])], status: item.status, error: item.error || '', output: item.output || '' } });
+    const restoring = typeof initializing !== 'undefined' && initializing && recoveringIds.has(id);
+    item.outputPreview = restoring || item.output || item.inspectionFailed || item.publicationIntent ? null : audioOutputPreview(item);
+    const active = typeof running !== 'undefined' && running && ['Converting', 'Verifying', 'Publishing'].includes(item.status);
+    if (!restoring) item.status = active ? item.status : item.outputUnavailable || item.publicationIntent ? 'Needs attention' : item.output ? 'Complete' : item.inspectionFailed ? (item.status === 'Cancelled' ? 'Cancelled' : 'Error') : item.plan.blocked ? 'Needs attention' : ['Error', 'Cancelled'].includes(item.status) ? item.status : item.plan.needsConversion ? 'Ready' : item.plan.unresolved ? 'Needs attention' : 'Unchanged';
+    send('item', { item: { id, inspectionFailed: !!item.inspectionFailed, normalizationRetry: item.failureReports?.at(-1)?.code === 'EAUDIO_NORMALIZATION_TIMING' && !item.trackSelection?.skipNormalization, publicationIntent: item.publicationIntent, ...failureMetadata(item), verificationStage: item.verificationStage || '', verification: item.verification, activity: item.activity, progress: item.progress, outputUnavailable: !!item.outputUnavailable, publicationPending: !!item.publicationPending, persistenceWarning: item.persistenceWarning || '', persistencePending: !!item.persistencePending, blocked: !!item.plan.blocked, needsConversion: item.plan.needsConversion, droppedStreams: item.plan.droppedStreams, priority: item.priority, name: item.name, timings: item.timings, conversionReport: item.conversionReport, relativeDirectory: item.relativeDirectory, subtitleInfo: item.subtitleInfo, sidecarCount: item.sidecars?.length || 0, size: item.size, addedAudioBytes: item.plan.needsConversion ? require('./conversion-estimates').estimatedAudioBytes(item) : 0, duration: item.duration, tracks: item.plan.tracks, outputPreview: item.outputPreview, warnings: [...new Set([...item.plan.warnings, ...(item.importWarnings || []), ...(item.warnings || [])])], status: restoring ? 'Inspecting' : item.status, error: item.error || '', output: item.output || '' } });
 }
 
 app.whenReady().then(async () => {
   if (!ownsInstance) return;
   const appIcon = path.join(__dirname, 'assets', 'logo.png');
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(appIcon);
-  engine = new Engine(toolPaths(app.isPackaged ? process.resourcesPath : null));
+  engine = new Engine(toolPaths(app.isPackaged ? process.resourcesPath : null), { helperPath: publicationHelperPath(app.isPackaged ? process.resourcesPath : null) });
+  await require('./sample').cleanSample(app.getPath('userData')).catch(error => { console.warn('Sample cleanup failed', error.message); });
   const loadedPreferences = await loadState(app.getPath('userData'), 'app-settings.json', preferencesDefaults, validatePreferences);
   preferences = loadedPreferences.state; preferencesWarning = loadedPreferences.warning;
   engine.setPreferences(preferences);
   outputDirectory = preferences.rememberOutput ? preferences.outputDirectory : '';
   const loadedStats = await loadState(app.getPath('userData'), 'statistics.json', statsDefaults, validateStats);
   stats = loadedStats.state; statsWarning = loadedStats.warning;
+  async function purgeStatisticsNames() {
+    // If startup fell back to empty defaults, don't replace unreadable history.
+    // A later successful conversion can create fresh history in this session.
+    const hasNames = stats.recent.some(job => job.filename);
+    for (const job of stats.recent) delete job.filename;
+    try {
+      if (hasNames) stats = await saveState(app.getPath('userData'), 'statistics.json', stats, validateStats, { reset: true });
+      await fs.unlink(path.join(app.getPath('userData'), 'statistics.json.bak')).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (hasNames) statsWarning = '';
+    } catch (error) {
+      statsWarning = 'Settings saved, but old filenames may remain on disk. Reset statistics after fixing storage. ' + error.message;
+    }
+  }
+  if (!preferences.storeFilenames && stats.recent.some(job => job.filename)) await purgeStatisticsNames();
   const loaded = await loadLibrary(app.getPath('userData'));
   library = loaded.library; settings = library.profiles.find(p => p.id === library.activeId)?.settings || null; settingsWarning = loaded.warning;
   if (settings) engine.setProfile(resolveProfile(settings));
   const loadedAppearance = await loadThemes(app.getPath('userData'));
   appearance = loadedAppearance.state; appearanceWarning = loadedAppearance.warning;
   const recovered = await loadQueue(app.getPath('userData'), preferences);
+  const publicationWarnings = await recoverPublicationIntents(recovered.state.items);
   // Await the one-time sweep before creating a window, registering job IPC or polling.
   // Queue paths also cover previous destinations when the global destination changed.
   const cleanupDirectories = [outputDirectory, ...recovered.state.items.flatMap(item =>
     [item.temporaryOutput, item.output].filter(Boolean).map(file => path.dirname(file)))];
   await cleanupOrphanedTempFiles(cleanupDirectories, { items: recovered.state.items });
-  const recoveryWarnings = recovered.warning ? [recovered.warning] : [];
-  const unfinished = recovered.state.items.some(item => !['Complete', 'Unchanged'].includes(item.status));
-  const restore = !unfinished || dialog.showMessageBoxSync({ type: 'question', buttons: ['Restore Queue', 'Discard'], defaultId: 0, cancelId: 1, message: 'You have an unfinished queue from your last session. Would you like to restore it?', detail: 'Interrupted jobs restart from the beginning. Recorded temporary outputs will be cleaned up.' }) === 0;
-  recoveryWarnings.push(...await cleanupInterrupted(recovered.state.items));
-  if (restore) for (const saved of recovered.state.items) {
-    // Published outputs are useful independently of the original source or its probe.
-    const state = saved.output ? await outputState(saved.output, saved.outputSnapshot) : 'invalid';
-    if (saved.output && state !== 'invalid') {
-      const item = { ...saved, name: path.basename(saved.file), size: 0, duration: 0,
-        temporaryOutput: '', status: 'Complete', outputUnavailable: state === 'unavailable',
-        error: state === 'unavailable' ? 'Published output is inaccessible. Reconnect storage and use Recheck outputs; the saved reference has been retained.' : '',
-        warnings: [...(saved.warnings || []), ...(saved.publicationPending ? ['Media was published, but subtitle processing or finalization was interrupted. Original retained; external subtitles may be incomplete.'] : [])],
-        publicationPending: false,
-        plan: { tracks: [], warnings: [], needsConversion: false } };
-      items.set(item.id, item);
-      publishItem(item);
-      continue;
-    }
+  const recoveryWarnings = [...publicationWarnings, ...(recovered.warning ? [recovered.warning] : [])];
+  // Keep every saved record in memory before exposing the window. A cancelled
+  // startup must never replace the queue with just the jobs inspected so far.
+  for (const saved of recovered.state.items) {
+    recoveringIds.add(saved.id);
+    items.set(saved.id, { ...saved, name: path.basename(saved.file), size: 0, duration: 0, plan: { tracks: [], warnings: [], needsConversion: false } });
+  }
+  startupState = { revision: 0, busy: true, completed: 0, total: recovered.state.items.length, phase: 'Restoring queue…' };
+  async function restoreSavedQueue() {
     try {
-      const item = await engine.inspect(saved.file);
-      Object.assign(item, saved, { temporaryOutput: '' });
-      if (item.output || item.outputUnavailable || item.publicationPending || item.persistencePending) {
-        item.output = ''; delete item.outputSnapshot;
-        item.outputUnavailable = false; item.publicationPending = false;
-        item.persistencePending = false; item.persistenceWarning = '';
-        item.status = item.plan.needsConversion ? 'Ready' : item.plan.unresolved ? 'Needs attention' : 'Unchanged';
-        item.error = '';
+      if (startupController.signal.aborted) return;
+      const unfinished = recovered.state.items.some(item => !['Complete', 'Unchanged'].includes(item.status));
+      let restore = !unfinished || (await dialog.showMessageBox(window, { type: 'question', buttons: ['Restore Queue', 'Discard'], defaultId: 0, cancelId: 0, message: 'You have an unfinished queue from your last session. Would you like to restore it?', detail: 'Interrupted jobs restart from the beginning. Recorded temporary outputs will be cleaned up.' })).response !== 1;
+      if (startupController.signal.aborted) return;
+      const interrupted = recovered.state.items;
+      if (!restore) {
+        for (const [id, item] of items) {
+          if (item.publicationIntent || item.publicationPending || item.persistencePending || item.outputUnavailable) continue;
+          items.delete(id);
+        }
+        recovered.state.items = recovered.state.items.filter(saved => items.has(saved.id));
+        restore = items.size > 0;
+        send('queue-reset', {});
       }
-      if (['Converting', 'Verifying', 'Publishing', 'Complete'].includes(item.status) && !item.output) { item.status = item.plan.blocked ? 'Needs attention' : 'Ready'; item.error = ''; }
-      items.set(item.id, item);
-      publishItem(item);
-    } catch (error) {
-      let completed = false;
-      if (saved.output) completed = await validOutput(saved.output, saved.outputSnapshot);
-      items.set(saved.id, { ...saved, outputUnavailable: false, publicationPending: false, persistencePending: false, persistenceWarning: '', name: path.basename(saved.file), size: 0, duration: 0, output: completed ? saved.output : '', temporaryOutput: '', status: completed ? 'Complete' : 'Error', error: completed ? '' : `Recovery: ${error.message}`, plan: { tracks: [], warnings: [completed ? 'Original source unavailable (it may have been moved to Trash); completed output is retained.' : 'Source unavailable; re-import before converting again.'], needsConversion: false } });
+      recoveryWarnings.push(...await cleanupInterrupted(interrupted));
+      if (restore) for (const saved of recovered.state.items) {
+        if (typeof startupController !== 'undefined' && startupController.signal.aborted) break;
+        try {
+          if (saved.inspectionFailed || saved.publicationIntent) {
+            const item = { ...saved, name: path.basename(saved.file), size: 0, duration: 0, plan: { tracks: [], warnings: [], needsConversion: false } };
+            items.set(item.id, item); continue;
+          }
+          if (saved.outputChanged && saved.output) {
+            items.set(saved.id, { ...saved, status: 'Needs attention', outputUnavailable: true, name: path.basename(saved.file), size: 0, duration: 0, plan: { tracks: [], warnings: [], needsConversion: false } });
+            continue;
+          }
+          // Published outputs are useful independently of the original source or its probe.
+          const state = saved.output ? await outputState(saved.output, saved.outputSnapshot) : 'invalid';
+          if (saved.output && state !== 'invalid') {
+            const item = { ...saved, name: path.basename(saved.file), size: 0, duration: 0,
+              status: 'Complete', outputUnavailable: state === 'unavailable',
+              error: state === 'unavailable' ? 'Published output is inaccessible. Reconnect storage and use Recheck outputs; the saved reference has been retained.' : '',
+              warnings: [...new Set([...(saved.warnings || []), ...(saved.publicationPending ? ['Media was published, but subtitle processing or finalization was interrupted. Original retained; external subtitles may be incomplete.'] : [])])],
+              publicationPending: state === 'unavailable' && !!saved.publicationPending,
+              plan: { tracks: [], warnings: [], needsConversion: false } };
+            items.set(item.id, item);
+            continue;
+          }
+          try {
+            const item = await engine.inspect(saved.file, { signal: typeof startupController !== 'undefined' ? startupController.signal : undefined });
+            Object.assign(item, saved);
+            engine.replan(item);
+            if (item.output || item.outputUnavailable || item.publicationPending || item.persistencePending) {
+              item.output = ''; delete item.outputSnapshot;
+              item.outputUnavailable = false; item.publicationPending = false;
+              item.persistencePending = false; item.persistenceWarning = '';
+              item.status = item.plan.needsConversion ? 'Ready' : item.plan.unresolved ? 'Needs attention' : 'Unchanged';
+              item.error = '';
+            }
+            if (['Converting', 'Verifying', 'Publishing', 'Complete'].includes(item.status) && !item.output) { item.status = item.plan.blocked ? 'Needs attention' : 'Ready'; item.error = ''; }
+            items.set(item.id, item);
+          } catch (error) {
+            if (typeof startupController !== 'undefined' && startupController.signal.aborted) break;
+            let completed = false;
+            if (saved.output) completed = await validOutput(saved.output, saved.outputSnapshot);
+            items.set(saved.id, { ...saved, inspectionFailed: !completed, outputUnavailable: false, publicationPending: false, persistencePending: false, persistenceWarning: '', name: path.basename(saved.file), size: 0, duration: 0, output: completed ? saved.output : '', status: completed ? 'Complete' : 'Error', error: completed ? '' : `Recovery: ${error.message}`, plan: { tracks: [], warnings: [completed ? 'Original source unavailable (it may have been moved to Trash); completed output is retained.' : 'Source unavailable; reconnect storage and retry inspection.'], needsConversion: false } });
+          }
+        } finally {
+          if (typeof recoveringIds !== 'undefined') recoveringIds.delete(saved.id);
+          if (typeof startupController === 'undefined' || !startupController.signal.aborted) {
+            const current = items.get(saved.id); if (current) publishItem(current);
+          }
+          if (typeof startupProgress === 'function') startupProgress({ completed: startupState.completed + 1 });
+        }
+      }
+      if (!recovered.warning) {
+        if (!startupController.signal.aborted) await persistQueue();
+      }
+    } finally {
+      recovered.state.items = [];
+      initializing = false;
+      startupProgress({ busy: false, phase: startupController.signal.aborted ? 'Queue recovery stopped.' : '' });
+      if (!startupController.signal.aborted) for (const item of items.values()) publishItem(item);
+      for (const message of recoveryWarnings) send('queue-warning', { message });
+      recoveringIds.clear();
+      send('tool-capabilities', { encoderThreading: engine.contract?.encoderThreading || null });
     }
   }
-  if (!recovered.warning) await persistQueue();
   // Isolation keeps preload privileges separate; sandbox and no Node integration restrict UI code.
-  window = new BrowserWindow({ icon: appIcon, width: 1240, height: 850, minWidth: 960, minHeight: 680, backgroundColor: '#f5f5f3', title: 'Audiority', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  const savedWindow = process.platform === 'win32' ? await loadWindowState(app.getPath('userData')) : null;
+  const geometry = process.platform === 'win32' ? windowGeometry(savedWindow, [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter(display => display.id !== screen.getPrimaryDisplay().id)]) : { width: 1240, height: 850, minWidth: 960, minHeight: 680 };
+  const { maximized: _maximized, ...windowOptions } = geometry;
+  window = new BrowserWindow({ icon: appIcon, ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   if (process.platform === 'win32') {
     Menu.setApplicationMenu(Menu.buildFromTemplate(require('./windows-menu').windowsMenu(command => send('desktop-command', { command }))));
+    windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
+    window.on('closed', () => windowsRuntime.dispose());
   }
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.webContents.on('did-finish-load', () => {
-    send('recovery-busy', { value: appStateBusy });
+    send('startup-state', { state: startupState });
+    send('recovery-busy', { value: appStateBusy, sampling: !!sampleController });
     for (const item of items.values()) publishItem(item);
     for (const message of recoveryWarnings) send('queue-warning', { message });
   });
@@ -218,6 +325,7 @@ app.whenReady().then(async () => {
     event.preventDefault();
     if (!queueQuitPending) app.quit();
   });
+  handle('get-startup-state', () => startupState);
   handle('pick-files', async () => {
     const selection = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], title: 'Import video or audio files' });
     if (!selection.canceled) await addFiles(selection.filePaths);
@@ -228,7 +336,27 @@ app.whenReady().then(async () => {
     if (!selection.canceled) await addFiles(selection.filePaths);
   });
   handle('cancel-import', () => importController?.abort());
+  handle('retry-inspection', async id => {
+    if (typeof id !== 'string' || !items.get(id)?.inspectionFailed) throw new Error('This job does not need inspection retry.');
+    if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish.');
+    const item = items.get(id);
+    importing = true; importController = new AbortController(); send('importing', { value: true });
+    try {
+      const inspected = await engine.inspect(item.file, { signal: importController.signal });
+      Object.assign(item, inspected, { inspectionFailed: false, status: 'Ready', error: '', verificationStage: '' });
+      engine.replan(item);
+      publishItem(item);
+    } catch (error) {
+      item.status = importController.signal.aborted ? 'Cancelled' : 'Error'; item.error = error.message;
+      captureFailure(item, error, { stage: 'Inspection', tools: engine.tools, versions: error.toolVersions || engine.contract?.versions });
+      publishItem(item);
+    } finally {
+      try { await persistQueue(true); }
+      finally { importing = false; importController = null; send('importing', { value: false }); }
+    }
+  });
   handle('pick-watch-folder', async () => {
+    if (isBusy()) throw new Error('Wait until the current operation finishes.');
     const selection = await dialog.showOpenDialog(window, { properties: ['openDirectory'], title: 'Choose watch folder' });
     return selection.canceled ? '' : selection.filePaths[0];
   });
@@ -245,7 +373,7 @@ app.whenReady().then(async () => {
     else if (process.platform !== 'win32') for (const activeWindow of BrowserWindow.getAllWindows()) if (!activeWindow.isDestroyed()) activeWindow.setIcon(icon);
     return true;
   });
-  handle('get-app-settings', () => ({ preferences, warning: preferencesWarning, outputDirectory, version: app.getVersion() }));
+  handle('get-app-settings', () => ({ preferences, warning: preferencesWarning, outputDirectory, version: app.getVersion(), buildId: require('../package.json').buildId || '', encoderThreading: engine.contract?.encoderThreading || null }));
   handle('get-update-state', () => stopUpdates.getState?.() || { status: 'idle' });
   handle('check-updates', () => stopUpdates.check?.());
   handle('install-update', () => stopUpdates.install?.());
@@ -263,16 +391,19 @@ app.whenReady().then(async () => {
         if (queueQuitPending) throw new Error('Application shutdown is in progress.');
       }
       if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled || next.outputSuffix !== preferences.outputSuffix) watcher.reset();
+      const purgeFilenames = preferences.storeFilenames && !next.storeFilenames;
+      const planningChanged = ['allowedLanguages', 'keepDefaultTrack', 'keepOriginal', 'convertTextSubtitlesToSrt'].some(key => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
       preferences = await saveState(app.getPath('userData'), 'app-settings.json', next, validatePreferences);
+      scheduleWatchFolder();
       preferencesWarning = '';
       engine.setPreferences(preferences);
-      for (const item of items.values()) if (item.probe && !item.output) { engine.replan(item); publishItem(item); }
+      if (planningChanged) for (const item of items.values()) if (item.probe && !item.output) { engine.replan(item); publishItem(item); }
       await persistQueue();
-      if (!preferences.storeFilenames) {
-        stats.recent.forEach(job => { delete job.filename; });
-        if (!statsWarning) { stats = await saveState(app.getPath('userData'), 'statistics.json', stats, validateStats); await fs.unlink(path.join(app.getPath('userData'), 'statistics.json.bak')).catch(() => {}); }
+      if (purgeFilenames) {
+        await purgeStatisticsNames();
+        send('statistics-changed', {});
       }
-      return { preferences, outputDirectory, warning: preferencesWarning };
+      return { preferences, outputDirectory, warning: purgeFilenames ? statsWarning : preferencesWarning, encoderThreading: engine.contract?.encoderThreading || null };
     } finally { appStateBusy = false; }
   });
   handle('get-statistics', () => ({ stats, warning: statsWarning, enabled: preferences.statsEnabled }));
@@ -290,9 +421,28 @@ app.whenReady().then(async () => {
       return { stats, warning: statsWarning, enabled: preferences.statsEnabled };
     } finally { appStateBusy = false; }
   });
-  handle('export-diagnostics', async () => {
+  const diagnosticReport = async (options = {}) => {
+    if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => !['jobId', 'reportId', 'includePaths'].includes(key)) || options.includePaths !== undefined && typeof options.includePaths !== 'boolean') throw new Error('Invalid diagnostic selection.');
+    if (options.jobId !== undefined) {
+      if (typeof options.jobId !== 'string' || options.reportId !== undefined && typeof options.reportId !== 'string') throw new Error('Invalid job report.');
+      const item = items.get(options.jobId);
+      const reports = item?.failureReports || [];
+      if (item?.diagnostic && (options.reportId === 'legacy' || !options.reportId && !reports.length)) {
+        const text = options.includePaths === true ? item.diagnostic : redactPaths(item.diagnostic, [item.file, item.output, item.temporaryOutput, ...(item.sidecars || []).map(sidecar => sidecar.file)].filter(Boolean));
+        return { reportId: 'legacy', report: { legacy: true, text, pathsRedacted: options.includePaths !== true } };
+      }
+      const report = options.reportId ? reports.find(report => report.id === options.reportId) : reports[reports.length - 1];
+      if (!report) throw new Error('Failure report is no longer available. Reopen the preview.');
+      return { reportId: report.id, report: sharedFailureReport(report, { includePaths: options.includePaths === true }) };
+    }
+    return { report: { version: app.getVersion(), buildId: require('../package.json').buildId || '', platform: process.platform, arch: process.arch, electron: process.versions.electron, encoders: engine.capabilities, tools: await engine.toolVersions(), limitations: ['MKV only', 'Playback compatibility does not guarantee direct play'] } };
+  };
+  handle('get-diagnostics', diagnosticReport);
+  handle('export-diagnostics', async (options = {}) => {
+    const snapshot = await diagnosticReport(options);
     const selection = await dialog.showSaveDialog(window, { defaultPath: 'audiority-diagnostics.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
-    if (!selection.canceled) await fs.writeFile(selection.filePath, JSON.stringify({ version: app.getVersion(), platform: process.platform, arch: process.arch, electron: process.versions.electron, encoders: engine.capabilities, tools: await engine.toolVersions(), limitations: ['MKV only', 'No video/GPU audio encoding', 'FFmpeg redistribution obligations require separate review', 'Playback compatibility does not guarantee direct play'] }, null, 2));
+    if (!selection.canceled) await fs.writeFile(selection.filePath, JSON.stringify(snapshot.report, null, 2), { mode: 0o600 });
+    return { saved: !selection.canceled };
   });
   const appearanceState = () => ({ state: appearance, builtins, tokenNames, warning: appearanceWarning });
   handle('get-appearance', appearanceState);
@@ -316,33 +466,145 @@ app.whenReady().then(async () => {
       return appearanceState();
     } finally { appearanceBusy = false; }
   });
-  const setupState = () => ({ receivers, devices, defaults: defaultSettings(), library, settings, profile: settings ? resolveProfile(settings) : null, warning: settingsWarning });
-  handle('get-setup', setupState);
+  const setupState = () => ({ receivers, devices, commonFormats: require('./audio-formats').common, inputFormats: engine.contract ? require('./audio-formats').availableInputs(engine.contract.decoders) : require('./profiles').INPUTS, defaults: defaultSettings(), newProfileDefaults: newProfileSettings(), library, settings, profile: settings ? resolveProfile(settings) : null, warning: settingsWarning });
+  handle('open-catalog-reference', async source => {
+    if (typeof source !== 'string' || ![...receivers, ...devices].some(entry => entry.sources?.includes(source))) throw new Error('Unknown catalog reference.');
+    const url = new URL(source);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Unsupported catalog reference.');
+    await shell.openExternal(url.href);
+  });
+  handle('get-setup', async () => { await engine.initialize(); return setupState(); });
   handle('preview-profile', value => resolveProfile(validateSettings(value)));
+  handle('cancel-preview', () => previewController?.abort());
+  handle('preview-profile-tracks', async (value, id) => {
+    if (running || importing || profileBusy || appStateBusy) throw new Error('Preview unavailable while busy.');
+    const profile = resolveProfile(validateSettings(value)), item = items.get(id);
+    if (typeof id !== 'string' || !item?.probe || item.inspectionFailed) throw new Error('Choose an inspected queued file for the preview.');
+    previewController?.abort();
+    const current = previewController = new AbortController();
+    const { signal } = current;
+    previewJobs.add(current);
+    try {
+      if (!sameSource(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Retry inspection before previewing.');
+      signal.throwIfAborted();
+      const probe = structuredClone(item.probe);
+      await engine.prepareDtsCores(item.file, probe, { profile, signal });
+      signal.throwIfAborted();
+      const preview = engine.replan({ ...item, probe, trackSelection: item.trackSelection && structuredClone(item.trackSelection) }, profile);
+      return { tracks: preview.plan.tracks, warnings: preview.plan.warnings, outputPreview: audioOutputPreview(preview), needsConversion: preview.plan.needsConversion, addedAudioBytes: require('./conversion-estimates').estimatedAudioBytes(preview) };
+    } finally {
+      previewJobs.delete(current);
+      if (previewController === current) previewController = null;
+    }
+  });
+  handle('cancel-sample', () => sampleController?.abort());
+  handle('test-sample', async (id, position) => {
+    if (isBusy()) throw new Error('Wait until the current operation finishes.');
+    const item = items.get(id);
+    if (!item?.probe || item.inspectionFailed || item.output || item.publicationIntent || item.persistencePending || item.publicationPending ||
+        !['Ready', 'Error', 'Cancelled'].includes(item.status)) throw new Error('Choose a runnable job.');
+    sampleController = new AbortController();
+    appStateBusy = true;
+    try {
+      send('recovery-busy', { value: true });
+      return await engine.testSample(item, position, { signal: sampleController.signal, preferences, registry: app.getPath('userData') });
+    } finally {
+      sampleController = null;
+      appStateBusy = false;
+      send('recovery-busy', { value: false });
+    }
+  });
+  handle('forget-output', async id => {
+    if (isBusy()) throw new Error('Wait until the current operation finishes.');
+    const item = items.get(id);
+    if (!item?.output || !item.outputUnavailable || item.persistencePending || item.publicationIntent || item.publicationPending) throw new Error('Resolve pending publication and saves first.');
+    appStateBusy = true;
+    try {
+      const choice = await dialog.showMessageBox(window, { type: 'warning', buttons: ['Cancel', 'Forget output reference'], defaultId: 0, cancelId: 0,
+        message: 'Forget this output and retry inspection?', detail: item.output + '\nNo media files will be deleted. You can inspect the source again or remove this job.' });
+      if (choice.response !== 1 || queueQuitPending) return;
+      const next = { ...item, output: '', outputUnavailable: false, outputChanged: false, inspectionFailed: true, status: 'Error',
+        error: 'Output reference forgotten. Retry inspection to use the source again.', plan: { tracks: [], warnings: [], needsConversion: false } };
+      for (const key of ['probe','outputSnapshot','conversionReport','progress','verification','activity','timings','warnings','verificationStage']) delete next[key];
+      items.set(id, next);
+      try { await persistQueue(true); }
+      catch (error) { items.set(id, item); throw error; }
+      publishItem(next);
+    } finally { appStateBusy = false; }
+  });
+  handle('retry-without-normalization', async id => {
+    if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish.');
+    const item = items.get(id);
+    if (!item || item.output || item.status !== 'Error' || item.failureReports?.at(-1)?.code !== 'EAUDIO_NORMALIZATION_TIMING') throw new Error('This failure does not offer a normalization retry.');
+    appStateBusy = true;
+    const previous = { trackSelection: item.trackSelection, plan: item.plan, status: item.status, error: item.error };
+    try {
+      if (!sameSource(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Retry inspection first.');
+      item.trackSelection = { ...item.trackSelection, identity: item.inspectionSnapshot, copyOnly: item.trackSelection?.copyOnly || [], skipNormalization: true };
+      engine.replan(item); item.status = 'Ready'; item.error = '';
+      await persistQueue(true); publishItem(item);
+    } catch (error) { Object.assign(item, previous); throw error; }
+    finally { appStateBusy = false; }
+    return true;
+  });
+  handle('set-track-copy-only', async (id, index, copyOnly) => {
+    if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish before changing tracks.');
+    if (typeof id !== 'string') throw new Error('Unknown queued file.');
+    appStateBusy = true;
+    try {
+      const item = await setTrackCopyOnly(items.get(id), index, copyOnly, { persist: () => persistQueue(true), replan: item => engine.replan(item) });
+      publishItem(item);
+      return true;
+    } finally { appStateBusy = false; }
+  });
+  handle('set-track-replace-original', async (id, index, copyOnly) => {
+    if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish before changing tracks.');
+    if (typeof id !== 'string') throw new Error('Unknown queued file.');
+    appStateBusy = true;
+    try {
+      const item = await setTrackCopyOnly(items.get(id), index, copyOnly, { persist: () => persistQueue(true), replan: item => engine.replan(item), selection: 'replaceOriginal' });
+      publishItem(item);
+      return true;
+    } finally { appStateBusy = false; }
+  });
   handle('profile-operation', async action => {
     if (running || importing || profileBusy || appStateBusy) throw new Error('Wait until the current operation finishes before changing profiles.');
     profileBusy = true;
+    previewController?.abort();
+    profileController = new AbortController();
     try {
       if (!action || typeof action !== 'object') throw new Error('Invalid profile operation.');
-      const previousId = library.activeId;
-      const previousSettings = JSON.stringify(settings);
-      library = await saveLibrary(app.getPath('userData'), mutateLibrary(library, action));
-      settings = library.profiles.find(p => p.id === library.activeId)?.settings || null;
-      engine.setProfile(settings ? resolveProfile(settings) : null);
-      if (previousId !== library.activeId || previousSettings !== JSON.stringify(settings)) {
+      const next = mutateLibrary(library, action);
+      const nextSettings = next.profiles.find(p => p.id === next.activeId)?.settings || null;
+      const profile = nextSettings ? resolveProfile(nextSettings) : null;
+      const { signal } = profileController;
+      const prepared = new Map();
+      // Finish cancellable work before committing either the library or the displayed plans.
+      if (library.activeId !== next.activeId || JSON.stringify(settings) !== JSON.stringify(nextSettings)) {
         for (const item of items.values()) {
-          if (item.output) continue;
-          if (settings && item.probe) engine.replan(item);
-          delete item.output;
-          delete item.outputSnapshot;
-          delete item.persistencePending;
-          publishItem(item);
+          if (item.output || !item.probe || item.inspectionFailed || item.publicationIntent || item.publicationPending || item.persistencePending) continue;
+          signal.throwIfAborted();
+          if (profile) await engine.prepareDtsCores(item.file, item.probe, { profile, signal });
+          signal.throwIfAborted();
+          const draft = { ...item };
+          engine.replan(draft, profile);
+          if (['Error', 'Cancelled'].includes(item.status) && JSON.stringify(draft.plan) !== JSON.stringify(item.plan)) {
+            draft.status = 'Ready';
+            draft.error = '';
+          }
+          prepared.set(item, draft);
         }
       }
+      signal.throwIfAborted();
+      library = await saveLibrary(app.getPath('userData'), next);
+      settings = nextSettings;
+      engine.setProfile(profile);
+      for (const [item, draft] of prepared) Object.assign(item, draft);
+      for (const item of prepared.keys()) publishItem(item);
       settingsWarning = '';
       await persistQueue();
       return setupState();
-    } finally { profileBusy = false; }
+    } finally { profileController = null; profileBusy = false; }
   });
   handle('pick-output', async () => {
     if (running || importing || appStateBusy) throw new Error('Wait until the current operation finishes before changing output folder.');
@@ -364,6 +626,7 @@ app.whenReady().then(async () => {
     send('recovery-busy', { value: true });
     const previous = new Map(items);
     try {
+      if ([...items.values()].some(item => item.persistencePending || item.publicationPending || item.publicationIntent || item.outputUnavailable)) throw new Error('Resolve output recovery and pending saves before clearing the queue.');
       items.clear();
       try { await persistQueue(true); }
       catch (error) { for (const [id, item] of previous) items.set(id, item); throw error; }
@@ -402,30 +665,117 @@ app.whenReady().then(async () => {
     let priority = Date.now();
     for (const candidate of items.values()) priority = Math.max(priority, (candidate.priority || 0) + 1);
     if (!Number.isSafeInteger(priority)) throw new Error('Queue priority limit exceeded.');
-    item.priority = priority;
-    publishItem(item);
-    await persistQueue(true);
-    return item.priority;
+    const previous = item.priority;
+    appStateBusy = true; send('recovery-busy', { value: true });
+    try {
+      item.priority = priority;
+      publishItem(item);
+      await persistQueue(true);
+      return priority;
+    } catch (error) {
+      if (previous === undefined) delete item.priority;
+      else item.priority = previous;
+      publishItem(item);
+      // A later fence may already include the tentative priority. Coalesce a
+      // corrective snapshot behind it without accumulating more queue copies.
+      void persistQueue();
+      throw error;
+    } finally { appStateBusy = false; send('recovery-busy', { value: false }); }
   });
   handle('reveal', id => { const item = items.get(id); if (item?.output) shell.showItemInFolder(item.output); });
   handle('start', async (options = {}) => {
-    if (!options || typeof options !== 'object' || Object.keys(options).some(key => key !== 'failedOnly') || options.failedOnly !== undefined && typeof options.failedOnly !== 'boolean') throw new Error('Invalid start options.');
+    if (!options || typeof options !== 'object' || Object.keys(options).some(key => !['failedOnly', 'jobId'].includes(key)) || options.failedOnly !== undefined && typeof options.failedOnly !== 'boolean') throw new Error('Invalid start options.');
+    if (options.jobId !== undefined && (typeof options.jobId !== 'string' || !items.has(options.jobId))) throw new Error('Unknown job.');
     if (running || profileBusy || appStateBusy) throw new Error('Queue or settings operation is already running.');
     if (importing) throw new Error('Finish import first.');
+    // Every route to Complete checks the published file, including recovery
+    // retries and failures after publication. Keep references to offline media.
+    const revalidateOutput = async (item, changed = false) => {
+      const state = changed ? 'invalid' : await outputState(item.output, item.outputSnapshot);
+      item.outputUnavailable = state !== 'valid'; item.outputChanged = state === 'invalid';
+      item.error = state === 'valid' ? '' : state === 'unavailable'
+        ? 'Output remains inaccessible. Saved reference retained; reconnect storage and recheck.'
+        : 'Output is missing or changed. Saved reference retained; restore the verified output or forget the reference to retry inspection.';
+      if (state !== 'valid') {
+        item.status = 'Needs attention';
+        if (state === 'invalid') item.publicationPending = false;
+        item.persistencePending = false; item.persistenceWarning = '';
+      }
+      return state === 'valid';
+    };
+    const notifyOutput = item => send('status', { id: item.id, status: item.status, output: item.output,
+      outputUnavailable: !!item.outputUnavailable, outputChanged: !!item.outputChanged, error: item.error || '',
+      persistencePending: !!item.persistencePending, persistenceWarning: item.persistenceWarning || '',
+      publicationPending: !!item.publicationPending, warnings: item.warnings || [] });
+    const retryOutputSave = async candidates => {
+      const pending = [];
+      for (const item of candidates) {
+        const before = Object.fromEntries(['status', 'outputUnavailable', 'outputChanged', 'error', 'persistencePending', 'persistenceWarning', 'publicationPending', 'warnings'].map(key => [key, item[key]]));
+        const valid = await revalidateOutput(item);
+        if (valid) {
+          item.status = 'Complete'; item.persistencePending = false; item.persistenceWarning = '';
+          if (item.publicationPending) {
+            item.warnings = [...new Set([...(item.warnings || []), 'Media was published, but subtitle processing or finalization was interrupted. Original retained; external subtitles may be incomplete.'])];
+            item.publicationPending = false;
+          }
+          if (before.persistencePending) item.warnings = [...(item.warnings || []), 'Queue recovery save retried successfully. Original retained; Auto-Trash was not retried.'];
+        }
+        pending.push({ item, before, valid });
+      }
+      let saveError, corrected = false;
+      try { await persistQueue(true); } catch (error) { saveError = error; }
+      for (const entry of pending) if (entry.valid) {
+        const { item, before } = entry;
+        if (!await revalidateOutput(item)) corrected = true;
+        else if (saveError) {
+          entry.restored = true;
+          for (const [key, value] of Object.entries(before)) {
+            if (value === undefined) delete item[key]; else item[key] = value;
+          }
+        }
+      }
+      if (corrected && !saveError) {
+        try { await persistQueue(true); } catch (error) { saveError = error; }
+      }
+      let lateCorrection = false;
+      for (const { item, valid, restored } of pending) {
+        // Saving another row's correction is another asynchronous boundary.
+        // Check each Complete candidate immediately before its notification.
+        if (valid && !restored && item.status === 'Complete' && !await revalidateOutput(item)) lateCorrection = true;
+        if (saveError && !item.outputUnavailable) continue;
+        if (saveError && item.outputUnavailable) item.persistenceWarning = `Output recovery state could not be saved: ${saveError.message}. Saved reference retained; recheck after fixing storage.`;
+        notifyOutput(item);
+      }
+      if (lateCorrection) {
+        try { await persistQueue(true); }
+        catch (error) {
+          saveError ||= error;
+          for (const { item } of pending) if (item.outputUnavailable) {
+            item.persistenceWarning = `Output recovery state could not be saved: ${error.message}. Saved reference retained; recheck after fixing storage.`;
+            notifyOutput(item);
+          }
+        }
+      }
+      if (saveError) throw saveError;
+    };
+    if ([...items.values()].some(item => item.publicationIntent) && !nextQueueItem(items, new Set())) {
+      appStateBusy = true; send('recovery-busy', { value: true });
+      try {
+        const candidates = [...items.values()].filter(item => item.publicationIntent);
+        const warnings = await recoverPublicationIntents(candidates);
+        const published = candidates.filter(item => item.output && !item.publicationIntent);
+        for (const item of candidates) if (!published.includes(item)) publishItem(item);
+        for (const message of warnings) send('queue-warning', { message });
+        if (published.length) await retryOutputSave(published);
+        else await persistQueue(true);
+      } finally { appStateBusy = false; send('recovery-busy', { value: false }); }
+      return;
+    }
     if ([...items.values()].some(item => item.outputUnavailable) && !nextQueueItem(items, new Set())) {
       appStateBusy = true;
       send('recovery-busy', { value: true });
       try {
-        for (const item of items.values()) if (item.outputUnavailable) {
-          const state = await outputState(item.output, item.outputSnapshot);
-          if (state === 'valid') {
-            item.outputUnavailable = false; item.error = ''; publishItem(item);
-          } else {
-            item.error = state === 'unavailable' ? 'Output remains inaccessible. Saved reference retained; reconnect storage and recheck.' : 'Output is missing or changed. Saved reference retained; restore the verified output or clear and re-import the source.';
-            publishItem(item);
-          }
-        }
-        await persistQueue(true);
+        await retryOutputSave([...items.values()].filter(item => item.outputUnavailable));
       } finally { appStateBusy = false; send('recovery-busy', { value: false }); }
       return;
     }
@@ -434,47 +784,39 @@ app.whenReady().then(async () => {
       appStateBusy = true;
       send('recovery-busy', { value: true });
       try {
-        const pending = [];
-        for (const item of items.values()) if (item.persistencePending) {
-          pending.push({ item, before: { status: item.status, persistencePending: item.persistencePending,
-            persistenceWarning: item.persistenceWarning, publicationPending: item.publicationPending, warnings: item.warnings } });
-          item.status = 'Complete';
-          item.persistencePending = false;
-          item.persistenceWarning = '';
-          if (item.publicationPending) {
-            item.warnings = [...(item.warnings || []), 'Media publication was saved, but finalization was interrupted. Original retained; external subtitles may be incomplete.'];
-            item.publicationPending = false;
-          }
-          item.warnings = [...(item.warnings || []), 'Queue recovery save retried successfully. Original retained; Auto-Trash was not retried.'];
-        }
-        try { await persistQueue(true); }
-        catch (error) {
-          for (const { item, before } of pending) Object.assign(item, before);
-          throw error;
-        }
-        for (const { item } of pending) {
-          send('status', { id: item.id, status: 'Complete', persistencePending: false, persistenceWarning: '', publicationPending: false, warnings: item.warnings });
-        }
+        await retryOutputSave([...items.values()].filter(item => item.persistencePending));
       } finally { appStateBusy = false; send('recovery-busy', { value: false }); }
       return;
     }
     if (!settings) throw new Error('Finish playback setup first.');
     if (!outputDirectory) throw new Error('Choose an output folder first.');
-    const eligible = [...items.values()].filter(item => !item.output && item.plan?.needsConversion && !item.plan.blocked && (options.failedOnly ? item.status === 'Error' : ['Ready', 'Error', 'Cancelled'].includes(item.status)));
+    const eligible = [...items.values()].filter(item => !item.output && (!options.jobId || item.id === options.jobId) && item.plan?.needsConversion && !item.plan.blocked && (options.failedOnly ? item.status === 'Error' : ['Ready', 'Error', 'Cancelled'].includes(item.status)));
     if (!eligible.length) throw new Error('No runnable jobs. Review blocked or unresolved track plans before starting.');
     const preflightSnapshot = JSON.stringify([settings, preferences, outputDirectory, eligible.map(item => [item.id, item.plan])]);
     const unresolved = eligible.filter(item => item.plan.unresolved);
-    if (unresolved.length) {
-      const confirmation = await dialog.showMessageBox(window, { type: 'warning', title: 'Some audio will remain unresolved',
-        message: `${unresolved.length} job(s) will NOT resolve all audio compatibility problems.`,
-        detail: `${unresolved.slice(0, 5).map(item => `${item.name}\n${item.plan.tracks.filter(track => track.compatibility === 'unresolved').map(track => `Track ${track.index}: ${track.reason}`).join('\n')}`).join('\n\n')}\n\nOnly the other planned changes will run. Review the conversion plan before continuing.`,
-        buttons: ['Review plan', 'Proceed with partial conversion'], defaultId: 0, cancelId: 0 });
-      if (confirmation.response !== 1) return;
-      if (running || importing || profileBusy || appStateBusy || queueQuitPending) throw new Error('Queue changed while reviewing. Try again.');
-      // Reconfirm if an asynchronous settings/import operation changed the plan.
-      if (eligible.some(item => items.get(item.id) !== item || item.plan.blocked)) throw new Error('Queue plan changed. Review it before starting again.');
-      const currentEligible = [...items.values()].filter(item => !item.output && item.plan?.needsConversion && !item.plan.blocked && (options.failedOnly ? item.status === 'Error' : ['Ready', 'Error', 'Cancelled'].includes(item.status)));
-      if (JSON.stringify([settings, preferences, outputDirectory, currentEligible.map(item => [item.id, item.plan])]) !== preflightSnapshot) throw new Error('Queue or settings changed while reviewing. Review the new plan before starting.');
+    const silent = eligible.filter(item => item.plan.videoOnly);
+    if (unresolved.length || silent.length) {
+      appStateBusy = true;
+      try {
+        if (silent.length) {
+          const confirmation = await dialog.showMessageBox(window, { type: 'warning', buttons: ['Review languages', 'Create silent video'], defaultId: 0, cancelId: 0,
+            message: 'The language filter removes every audio track from ' + silent.length + ' video(s).',
+            detail: silent.map(item => item.name).join('\n') + '\nThese files will have no sound. The sources will be retained.' });
+          if (confirmation.response !== 1 || queueQuitPending) return;
+        }
+        if (unresolved.length) {
+          const confirmation = await dialog.showMessageBox(window, { type: 'warning', title: 'Some audio will remain unresolved',
+            message: `${unresolved.length} job(s) will NOT resolve all audio compatibility problems.`,
+            detail: `${unresolved.slice(0, 5).map(item => `${item.name}\n${item.plan.tracks.filter(track => track.compatibility === 'unresolved').map(track => `Track ${track.index}: ${track.reason}`).join('\n')}`).join('\n\n')}\n\nOnly the other planned changes will run. Review the conversion plan before continuing.`,
+            buttons: ['Review plan', 'Proceed with partial conversion'], defaultId: 0, cancelId: 0 });
+          if (confirmation.response !== 1) return;
+        }
+        if (running || importing || profileBusy || queueQuitPending) throw new Error('Queue changed while reviewing. Try again.');
+        // Reconfirm if an asynchronous settings/import operation changed the plan.
+        if (eligible.some(item => items.get(item.id) !== item || item.plan.blocked)) throw new Error('Queue plan changed. Review it before starting again.');
+        const currentEligible = [...items.values()].filter(item => !item.output && (!options.jobId || item.id === options.jobId) && item.plan?.needsConversion && !item.plan.blocked && (options.failedOnly ? item.status === 'Error' : ['Ready', 'Error', 'Cancelled'].includes(item.status)));
+        if (JSON.stringify([settings, preferences, outputDirectory, currentEligible.map(item => [item.id, item.plan])]) !== preflightSnapshot) throw new Error('Queue or settings changed while reviewing. Review the new plan before starting.');
+      } finally { appStateBusy = false; }
     }
     running = true;
     resumeQueue();
@@ -491,7 +833,7 @@ app.whenReady().then(async () => {
     };
     try {
       if (preferences.preventSleep) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension');
-      const attempted = new Set(options.failedOnly ? [...items.values()].filter(item => !eligible.includes(item)).map(item => item.id) : []);
+      const attempted = new Set(options.failedOnly || options.jobId ? [...items.values()].filter(item => !eligible.includes(item)).map(item => item.id) : []);
       while (true) {
         if (controller.signal.aborted) break;
         const item = nextQueueItem(items, attempted);
@@ -500,23 +842,29 @@ app.whenReady().then(async () => {
         // After waking, rescan: priorities may have changed while we were waiting.
         if (isQueuePaused) { await queuePausePromise; continue; }
         attempted.add(item.id);
-        send('status', { id: item.id, status: 'Converting', progress: 0, error: '', verificationStage: '', diagnostic: '' });
+        send('status', { id: item.id, status: 'Converting', progress: 0, error: '', verificationStage: '', verification: null, activity: null, diagnostic: item.diagnostic || '', failureReports: item.failureReports || [] });
         const started = performance.now(); let lastProgressAt = 0;
         try {
+          await reconcileTemporary(item, [...items.values()]);
           const result = await engine.convert(item, outputDirectory, { signal: controller.signal, preferences,
+            onActivity: activity => send('status', { id: item.id, status: item.status, activity }),
             onStage: (status, verificationStage) => send('status', { id: item.id, status, progress: status === 'Converting' ? 0 : 0.99, verificationStage }),
             onVerification: (verificationStage, verification) => send('status', { id: item.id, status: 'Verifying', progress: 0.99, verificationStage, verification }),
             onPublished: async publication => {
               Object.assign(item, publication, { publicationPending: true });
+              delete item.publicationIntent;
               // Record media publication before any external subtitle work begins.
               await persistQueue(true);
             },
-            onTemporaryOutput: async (temp, snapshot) => { item.temporaryOutput = temp; item.temporaryOutputSnapshot = snapshot; await persistQueue(true); }, onProgress: progress => { if (progress >= 1) return; if (Date.now() - lastProgressAt < 150) return; lastProgressAt = Date.now(); send('status', { id: item.id, status: item.status, progress }); } });
+            onPublicationIntent: async intent => { item.publicationIntent = intent; await persistQueue(true); },
+            onTemporaryOutput: async (temp, snapshot, creation) => { item.temporaryOutput = temp; item.temporaryOutputSnapshot = snapshot; item.temporaryOutputCreation = creation; await persistQueue(true); }, onProgress: progress => { if (progress >= 1) return; if (Date.now() - lastProgressAt < 150) return; lastProgressAt = Date.now(); send('status', { id: item.id, status: item.status, progress }); } });
           item.output = result.output;
           item.outputSnapshot = result.outputSnapshot;
           item.timings = result.timings;
           item.conversionReport = result.conversionReport;
           item.publicationPending = false;
+          item.persistencePending = false; item.persistenceWarning = '';
+          item.warnings = result.warnings;
           // Persist the verified output before an optional source move, so a crash during
           // Trash cannot make recovery lose the successfully published destination.
           let saved = false;
@@ -525,21 +873,34 @@ app.whenReady().then(async () => {
             item.persistencePending = true;
             item.persistenceWarning = `Conversion complete, but queue recovery could not be saved: ${error.message}. Original retained. Use Retry queue save after fixing storage.`;
           }
+          if (!await revalidateOutput(item)) throw Object.assign(new Error(item.error), { code: item.outputChanged ? 'EOUTPUT_CHANGED' : 'EOUTPUT_UNAVAILABLE' });
           if (saved) result.warnings.push(...await trashOriginal(item, result, {
             enabled: preferences.trashOriginals, signal: controller.signal,
             trashItem: file => shell.trashItem(file)
           }));
+          if (!await revalidateOutput(item)) throw Object.assign(new Error(item.error), { code: item.outputChanged ? 'EOUTPUT_CHANGED' : 'EOUTPUT_UNAVAILABLE' });
           send('status', { id: item.id, status: 'Complete', progress: 1, output: result.output, timings: result.timings, conversionReport: result.conversionReport, persistenceWarning: item.persistenceWarning || '', persistencePending: !!item.persistencePending, warnings: result.warnings });
           await record('completed', item, started, result.outputBytes);
         } catch (error) {
-          if (item.output) {
+          captureFailure(item, error, { tools: engine.tools, versions: error.toolVersions || engine.contract?.versions });
+          if (error.publicationUnpublished === true) delete item.publicationIntent;
+          else if (item.publicationIntent) await recoverPublicationIntents([item]);
+          if (item.output && !await revalidateOutput(item, error.code === 'EOUTPUT_CHANGED')) {
+            notifyOutput(item);
+            try { await persistQueue(true); }
+            catch (saveError) {
+              item.persistenceWarning = `Output recovery state could not be saved: ${saveError.message}. Saved reference retained; recheck after fixing storage.`;
+              notifyOutput(item);
+            }
+            await record('failed', item, started);
+          } else if (item.output) {
             item.persistencePending = true;
             item.persistenceWarning = `Media published, but finalization stopped: ${error.message}. Original retained. Retry queue save; external subtitles may be incomplete.`;
-            send('status', { id: item.id, status: 'Complete', output: item.output, persistencePending: true, persistenceWarning: item.persistenceWarning, warnings: item.warnings || [] });
+            send('status', { id: item.id, status: 'Complete', output: item.output, persistencePending: true, persistenceWarning: item.persistenceWarning, warnings: item.warnings || [], diagnostic: item.diagnostic, failureReports: item.failureReports });
             await record('completed', item, started, item.outputSnapshot?.size || 0);
           } else {
-            const diagnostic = `Audiority ${app.getVersion()} · ${process.platform}/${process.arch}\nStage: ${item.status} · ${item.verificationStage || 'Writing output'}\n${error.message}\nPlan: ${item.plan.tracks.map(track => `${track.index}: ${track.sourceFormat || track.sourceCodec} → ${track.action} ${track.codec}`).join('; ')}`;
-            send('status', { id: item.id, status: controller.signal.aborted ? 'Cancelled' : 'Error', error: error.message, diagnostic });
+            const diagnostic = item.diagnostic;
+            send('status', { id: item.id, status: item.publicationIntent ? 'Needs attention' : controller.signal.aborted ? 'Cancelled' : 'Error', error: item.publicationIntent ? item.error : error.message, diagnostic, failureReports: item.failureReports });
             await record(controller.signal.aborted ? 'cancelled' : 'failed', item, started);
             if (error.code === 'ENOSPC') {
               send('queue-warning', { message: 'Queue stopped because destination space is insufficient. Free space or change destination before retrying.' });
@@ -559,55 +920,62 @@ app.whenReady().then(async () => {
       }
     }
   });
-  window.loadFile(page);
+  window.loadFile(page).then(restoreSavedQueue).catch(error => {
+    recovered.state.items = []; recoveringIds.clear(); initializing = false;
+    startupProgress({ busy: false, phase: 'Queue recovery stopped.' });
+    send('queue-warning', { message: `Queue recovery stopped: ${error.message}. Your saved jobs have been retained.` });
+  });
   stopUpdates = startUpdates({ app, updater: autoUpdater, dialog, shell,
     onState: state => send('app-update', { state }),
     rollbackInstall: () => {
       queueQuitPending = false; queueQuitReady = false;
       watchStopping = false; clearInterval(watchTimer);
-      watchTimer = setInterval(() => { void pollWatchFolder(); }, 30000);
+      scheduleWatchFolder();
     },
-    isBusy: () => running || importing || watchBusy || profileBusy || appStateBusy || appearanceBusy || queueQuitPending,
+    isBusy,
     prepareInstall: async () => {
-      if (running || importing || watchBusy || profileBusy || appStateBusy || appearanceBusy || queueQuitPending) return false;
+      if (isBusy()) return false;
       queueQuitPending = true;
       watchStopping = true; clearInterval(watchTimer);
-      try { await persistQueue(true); await queueWrites; }
+      try { await persistQueue(true); await queuePersistence.idle(); }
       catch (error) {
         queueQuitPending = false; watchStopping = false;
-        watchTimer = setInterval(() => { void pollWatchFolder(); }, 30000);
+        scheduleWatchFolder();
         throw error;
       }
       queueQuitReady = true;
       return true;
     }
   });
-  watchTimer = setInterval(() => { void pollWatchFolder(); }, 30000);
+  scheduleWatchFolder();
 });
 let queueQuitReady = false, queueQuitPending = false;
 app.on('before-quit', event => {
   if (queueQuitReady) return;
   event.preventDefault();
   if (queueQuitPending) return;
-  if (running || importing) {
+  if (running || importing || sampleController) {
     const choice = dialog.showMessageBoxSync({ type: 'question', buttons: ['Keep working', 'Cancel and quit'], defaultId: 0, cancelId: 0, message: 'Work is in progress. Cancel and quit?', detail: 'The queue will be saved. Interrupted conversions restart from the beginning.' });
     if (choice !== 1) return;
   }
   queueQuitPending = true;
   watchStopping = true; clearInterval(watchTimer);
   cancelQueue(); importController?.abort();
+  sampleController?.abort(); profileController?.abort(); previewController?.abort();
+  if (typeof startupController !== 'undefined') startupController.abort();
   (async () => {
-    while (running || importing || watchBusy || profileBusy || appStateBusy || appearanceBusy) await new Promise(resolve => setTimeout(resolve, 50));
+    while ((typeof initializing !== 'undefined' && initializing) || running || importing || profileBusy || appStateBusy || appearanceBusy || previewJobs.size) await new Promise(resolve => setTimeout(resolve, 50));
     try {
       // queueWrites handles errors for autosaves; force a new save that rejects.
       await persistQueue(true);
       stopUpdates();
+      if (typeof windowsRuntime !== 'undefined') await windowsRuntime?.flush();
       queueQuitReady = true;
       app.quit();
     } catch (error) {
       queueQuitPending = false;
       watchStopping = false;
-      watchTimer = setInterval(() => { void pollWatchFolder(); }, 30000);
+      scheduleWatchFolder();
       dialog.showMessageBoxSync({ type: 'error', message: 'Queue Save Failed', detail: 'Could not save your queue before quitting! Check your disk space or permissions.\n\nError: ' + error.message });
     }
   })();

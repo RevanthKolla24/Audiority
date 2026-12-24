@@ -11,6 +11,7 @@ const preferences = { preserveFolders: true, outputSuffix: '.audiority' };
 
 test('retry-failed runner excludes ready/cancelled jobs and stops after an ENOSPC failure', async () => {
   const vm = require('node:vm');
+const { captureFailure } = require('../src/failure-reports');
   const { nextQueueItem } = require('../src/queue-priority');
   const source = await fs.readFile(path.join(__dirname, '../src/main.js'), 'utf8');
   for (const diskFull of [false, true]) {
@@ -18,7 +19,7 @@ test('retry-failed runner excludes ready/cancelled jobs and stops after an ENOSP
     const items = new Map(jobs.map(item => [item.id, item]));
     const converted = [], warnings = [];
     let handler;
-    const context = vm.createContext({
+    const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
       handle: (_name, fn) => { handler = fn; }, items, nextQueueItem,
       running: false, profileBusy: false, appStateBusy: false, importing: false,
       settings: {}, preferences: {}, outputDirectory: '/output', isQueuePaused: false,
@@ -48,16 +49,16 @@ test('preview reserves numbered alternatives without creating folders or overwri
     assert.deepEqual(result.rows.map(row => row.conflicts), [1, 2, 0]);
     assert.equal(await fs.readFile(path.join(root, 'Movie.audiority.mkv'), 'utf8'), 'existing');
     await assert.rejects(fs.access(path.join(root, 'Season 01')), { code: 'ENOENT' });
-    assert.equal(result.requiredBytes, 4 * 1000 + 64 * 1024 * 1024);
+    assert.equal(result.requiredBytes, 3 * 1000 + 64 * 1024 * 1024);
     assert.equal(result.outputBytes, 3000);
     await assert.rejects(previewBatch([job('bad', { relativeDirectory: '../escape' })], root, preferences), /Unsafe/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('space checks include fallback copies and fail closed on unavailable/invalid storage', async () => {
+test('space checks include one output and its margin and fail closed on unavailable/invalid storage', async () => {
   const item = job('a');
   const budget = storageBudget(item);
-  assert.equal(budget.requiredBytes, 2000 + 64 * 1024 * 1024);
+  assert.equal(budget.requiredBytes, 1000 + 64 * 1024 * 1024);
   for (const size of [Infinity, Number.MAX_SAFE_INTEGER]) assert.throws(() => storageBudget(job('invalid', { size })), /safely estimate/);
   await assert.rejects(checkSpace('/out', item, { statfs: async () => ({ bavail: 0, bsize: 4096 }) }), { code: 'ENOSPC' });
   await assert.rejects(checkSpace('/out', item, { statfs: async () => ({ bavail: NaN, bsize: 4096 }) }), /determine/);

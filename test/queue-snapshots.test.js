@@ -11,9 +11,9 @@ test('application snapshot saves and reloads timings and reports without later e
   try {
     const timings = { conversion: 1, structure: 0.1, video: 0.2, audio: 0.3, subtitlesAndAttachments: 0, publication: 0.01, total: 2 };
     const item = { id: 'job', file: path.join(directory, 'source.mkv'), status: 'Complete', timings, conversionReport: 'Verified audio report' };
-    const context = vm.createContext({ items: new Map([[item.id, item]]), structuredClone, saveQueue,
+    const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, items: new Map([[item.id, item]]), structuredClone, createQueueWriter: require('../src/queue-writer').createQueueWriter, snapshotQueue: require('../src/queue-writer').snapshotQueue, saveQueue,
       app: { getPath: () => directory }, send() { assert.fail('Save should succeed'); } });
-    vm.runInContext(`let queueWrites = Promise.resolve();\n${source.slice(source.indexOf('function persistQueue('), source.indexOf('// Send:'))}`, context);
+    vm.runInContext(`const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: data => saveQueue(app.getPath('userData'), data) });\n${source.slice(source.indexOf('function persistQueue('), source.indexOf('// Send:'))}`, context);
     const write = vm.runInContext('persistQueue(true)', context);
     item.timings.audio = 99; item.conversionReport = 'Newer edit';
     await write;
@@ -36,6 +36,7 @@ test('queue stage timings round-trip without accepting malformed or unbounded va
   const save = timings => validateQueue({ version: 1, items: [{ ...item, ...(timings === undefined ? {} : { timings }) }] }).items[0];
   const timings = { conversion: 1, structure: 0.1, video: 0.2, audio: 0.3, subtitlesAndAttachments: 0, publication: 0.01, total: 2 };
   assert.deepEqual(save(timings).timings, timings);
+  assert.deepEqual(save({ ...timings, integrity: .4 }).timings, { ...timings, integrity: .4 });
   assert.equal(Object.hasOwn(save(), 'timings'), false);
   for (const invalid of [null, [], {}, { ...timings, audio: -1 }, { ...timings, total: Infinity }, { ...timings, video: NaN }, { ...timings, audio: '1' }, { ...timings, extra: 0 }]) {
     assert.throws(() => save(invalid), /timings/);
@@ -45,7 +46,7 @@ test('queue stage timings round-trip without accepting malformed or unbounded va
 
 test('renderer reload snapshots preserve pending saves and runtime warnings', () => {
   let published;
-  const context = vm.createContext({ audioOutputPreview: require('../src/audio-output-map').audioOutputPreview,
+  const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, audioOutputPreview: require('../src/audio-output-map').audioOutputPreview,
     send: (_type, data) => { published = data.item; } });
   vm.runInContext(source.slice(source.indexOf('function publishItem('), source.indexOf('app.whenReady()')), context);
   context.item = { id: 'job', file: '/source.mkv', output: '/verified.mkv', status: 'Complete', persistencePending: true,
@@ -66,20 +67,45 @@ test('renderer reload snapshots preserve pending saves and runtime warnings', ()
 });
 
 test('profile changes preserve completed outputs and replan only unfinished jobs', async () => {
-  let handler, replans = 0;
+  let handler, releaseSampling, samples = 0, replans = 0;
   const completed = { id: 'done', file: '/trashed-source.mkv', output: '/verified.mkv', outputSnapshot: { size: 5 }, persistencePending: true };
-  const pending = { id: 'pending', probe: {}, plan: { needsConversion: true } };
+  const pending = { id: 'pending', file: '/pending.mkv', probe: {}, plan: { needsConversion: true }, status: 'Error', error: 'Old error' };
   const items = new Map([['done', completed], ['pending', pending]]);
-  const context = vm.createContext({
+  const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} },
     handle: (_channel, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     library: { activeId: 'old' }, settings: {}, app: { getPath: () => '/data' }, items,
-    mutateLibrary: () => ({ activeId: 'new', profiles: [{ id: 'new', settings: {} }] }), saveLibrary: async (_dir, value) => value,
-    resolveProfile: value => value, engine: { setProfile() {}, replan: () => replans++ },
+    mutateLibrary: () => ({ activeId: 'new', profiles: [{ id: 'new', settings: {} }] }), saveLibrary: async (_dir, value) => { assert.equal(replans, 1); return value; },
+    resolveProfile: value => value, engine: { setProfile() {},
+      async prepareDtsCores(file, probe) {
+        samples++;
+        assert.equal(file, pending.file); assert.equal(probe, pending.probe);
+        await new Promise(resolve => { releaseSampling = resolve; });
+      },
+      replan: item => { replans++; item.plan = { needsConversion: false }; } },
     publishItem: item => { assert.equal(item, pending); }, persistQueue: async () => {}, setupState: () => ({})
   });
+  Object.assign(context, { AbortController, previewController: null, profileController: null });
   vm.runInContext(source.slice(source.indexOf("handle('profile-operation',"), source.indexOf("  handle('pick-output',")), context);
-  await handler({ type: 'switch', id: 'new' });
+  const changing = handler({ type: 'switch', id: 'new' });
+  await new Promise(setImmediate);
+  assert.equal(samples, 1);
+  assert.equal(replans, 0, 'Wait for any newly required DTS core inspection before replanning.');
+  assert.equal(context.profileBusy, true);
+  assert.equal(context.library.activeId, 'old');
+  context.profileController.abort();
+  releaseSampling();
+  await assert.rejects(changing, /abort/i);
+  assert.equal(context.library.activeId, 'old');
+  assert.equal(pending.plan.needsConversion, true);
+  assert.equal(pending.status, 'Error');
+  const retry = handler({ type: 'switch', id: 'new' });
+  await new Promise(setImmediate);
+  releaseSampling(); await retry;
+  assert.equal(context.library.activeId, 'new');
+  assert.equal(pending.error, '');
+  assert.equal(pending.plan.needsConversion, false);
   assert.equal(replans, 1);
+  assert.equal(context.profileBusy, false);
   assert.equal(completed.output, '/verified.mkv');
   assert.equal(completed.outputSnapshot.size, 5);
   assert.equal(completed.persistencePending, true);
@@ -89,15 +115,15 @@ test('idle footer makes no unsupported claim that originals were retained', () =
   const renderer = fs.readFileSync(path.join(__dirname, '../src/ui/renderer.js'), 'utf8');
   const statement = renderer.split('\n').find(line => line.includes("$('summary').textContent ="));
   const node = {};
-  vm.runInNewContext(statement, { $: () => node, running: false, importing: false, output: '/chosen-output', items: new Map([['done', { status: 'Complete' }]]) });
-  assert.equal(node.textContent, '1 completed · See job details for warnings');
+  vm.runInNewContext(statement, { $: () => node, running: false, importing: false, blocked: false, output: '/chosen-output', items: new Map([['done', { status: 'Complete' }]]) });
+  assert.equal(node.textContent, '');
 });
 
 test('failed queue clear restores original jobs and locks concurrent mutations until persistence settles', async () => {
   let handler, rejectSave;
   const job = { id: 'job', output: '/verified.mkv', plan: { tracks: [] } };
   const items = new Map([['job', job]]), events = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} },
     handle: (_channel, fn) => { handler = fn; }, items,
     running: false, importing: false, appStateBusy: false, profileBusy: false,
     send: (_type, data) => events.push(data.value),
@@ -122,7 +148,7 @@ test('global settings changes preserve completed execution plans and replan only
   const completed = { output: '/verified.mkv', probe: {}, plan: { tracks: [{ action: 'copy' }] } };
   const original = completed.plan;
   const pending = { probe: {} }, replanned = [], published = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} },
     handle: (_channel, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     items: new Map([['done', completed], ['pending', pending]]), preferences: {}, outputDirectory: '/output',
     validatePreferences: value => value, saveState: async (_dir, _name, value) => value,
@@ -131,7 +157,7 @@ test('global settings changes preserve completed execution plans and replan only
     publishItem: item => published.push(item), persistQueue: async () => {}
   });
   vm.runInContext(source.slice(source.indexOf("handle('save-app-settings',"), source.indexOf("  handle('get-statistics',")), context);
-  await handler({ storeFilenames: true });
+  await handler({ storeFilenames: true, keepOriginal: true });
   assert.deepEqual(replanned, [pending]);
   assert.deepEqual(published, [pending]);
   assert.equal(completed.plan, original);

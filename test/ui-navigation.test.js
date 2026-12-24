@@ -102,7 +102,7 @@ for (const transition of ['none', 'edit', 'navigate', 'reload']) {
     };
     let resolve, pending, calls = 0;
     const context = vm.createContext({ $, navigationVersion: 0, profileEditing: false,
-      preferencesData: { preferences: {} }, preferenceBooleans: [], preferencesDirty: false, updatePreferencesDraftState() {},
+      preferencesData: { preferences: {} }, updateWatchControls() {}, preferenceBooleans: [], preferencesDirty: false, updatePreferencesDraftState() {},
       api: { saveAppSettings() { calls++; return new Promise(done => { resolve = done; }); } },
       safe: action => { pending = action(); return pending; }, fillPreferences: data => filled.push(data) });
     const source = read('src/ui/pages.js');
@@ -132,7 +132,7 @@ for (const transition of ['none', 'edit', 'navigate', 'reload']) {
 
 test('offscreen queue renders refresh busy controls without touching queue cards', () => {
   const nodes = new Map();
-  const $ = id => { assert.notEqual(id, 'queue'); if (!nodes.has(id)) nodes.set(id, { setAttribute() {} }); return nodes.get(id); };
+  const $ = id => { assert.notEqual(id, 'queue'); if (!nodes.has(id)) nodes.set(id, { setAttribute() {}, classList: { toggle() {} } }); return nodes.get(id); };
   const context = vm.createContext({ $, currentPage: 'settings', items: new Map(), running: true, importing: false,
     recoveryBusy: false, queuePaused: false, pauseRequestPending: false, output: '/out', runnableCount: 0, firstRunnableId: '' });
   const source = read('src/ui/renderer.js');

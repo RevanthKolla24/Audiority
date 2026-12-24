@@ -54,7 +54,7 @@ test('invalid output recovery clears stale unavailable and persistence flags', a
         status: 'Needs attention', outputUnavailable: true, publicationPending: true, persistencePending: true, persistenceWarning: 'Old save failure' };
       const items = new Map();
       const context = vm.createContext({ restore: true, recovered: { state: { items: [saved] } }, items, path, validOutput, outputState,
-        engine: { inspect: async () => { if (!available) throw new Error('Source missing'); return { plan: { needsConversion: true } }; } },
+        engine: { replan: item => item, inspect: async () => { if (!available) throw new Error('Source missing'); return { plan: { needsConversion: true } }; } },
         publishItem: item => { if (item.outputUnavailable) item.status = 'Needs attention'; } });
       await vm.runInContext(`(async () => {${block}})()`, context);
       const item = items.get('job');
@@ -90,6 +90,7 @@ test('recovery retains unavailable outputs and reports interrupted subtitle proc
   await vm.runInContext(`(async () => {${block}})()`, context);
   assert.equal(items.get(saved.id).output, saved.output);
   assert.equal(items.get(saved.id).outputUnavailable, true);
+  assert.equal(items.get(saved.id).publicationPending, true);
   assert.match(items.get(saved.id).warnings[0], /subtitle.*interrupted/);
 });
 

@@ -94,7 +94,7 @@ test('effective copy, automatic and exclusion choices do not inherit overridden 
       { source: 'flac', scope: 'stereo', target }
     ] });
     const plan = planFile({ streams: [stream] }, {}, profile);
-    assert.equal(plan.unresolved, true);
+    assert.equal(plan.unresolved, target === 'auto');
     assert.equal(plan.blocked, false);
   }
   const excluded = resolveProfile({ ...defaultSettings(), conversionMode: 'manual', excludedFormats: ['flac'], rules: [{ source: 'flac', scope: 'any', target: 'dts' }] });

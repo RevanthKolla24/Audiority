@@ -1,11 +1,11 @@
 /*
  * profile-library.js
  * Manages named profiles for main.js. Guide: name/ID validation; edit/switch/delete actions; atomic saving; backup recovery and legacy migration.
- * Learning note: async functions return Promises; await gets their result and try/catch handles failure.
  */
 const fs = require('node:fs/promises');
 // Write a complete temporary JSON file before renaming it, so interrupted writes do not truncate live settings.
 const path = require('node:path');
+const { retryWindows } = require('./fs-retry');
 const crypto = require('node:crypto');
 const { validateSettings } = require('./profiles');
 const { loadSettings } = require('./settings');
@@ -70,7 +70,7 @@ async function saveLibrary(directory, library) {
       }
     }
     await fs.writeFile(temp, JSON.stringify(validated, null, 2), { mode: 0o600 });
-    await fs.rename(temp, target);
+    await retryWindows(() => fs.rename(temp, target));
   } finally { await fs.unlink(temp).catch(() => {}); }
   return validated;
 }

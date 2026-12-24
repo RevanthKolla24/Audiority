@@ -30,7 +30,9 @@ function audioOutputPreview(item) {
     return { ordinal: entry.ordinal, sourceIndex: entry.source.index,
       role: original ? (entry.track.action === 'copy' ? 'Original (copied)' : 'Retained original') : entry.compatibility ? 'Compatibility track' : 'Converted track',
       codec: original ? entry.source.codec_name || 'unknown' : entry.track.codec,
-      layout: original ? entry.source.channel_layout || 'unknown layout' : entry.track.layout || 'unknown layout',
+      sampleRate: Number(original ? entry.source.sample_rate : entry.track.sampleRate) || null,
+      bitrate: Number(original ? entry.source.bit_rate : String(entry.track.bitrate || '').replace(/k$/i, '000')) || null,
+      layout: original ? require('./audio-formats').audioLayout(entry.source) || 'unknown layout' : entry.track.layout || 'unknown layout',
       channels: original ? entry.source.channels ?? null : entry.track.channels ?? null,
       language: entry.language, title: entry.title, default: entry.default };
   }) };

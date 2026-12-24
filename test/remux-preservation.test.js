@@ -13,10 +13,10 @@ test('copied H.264 ignores incidental title metadata but still verifies video pa
     const input = path.join(dir, 'source.mkv'), output = path.join(dir, 'copy.mkv');
     await run(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=5', '-t', '1', '-c:v', 'libx264', '-metadata:s:v:0', 'title=Original title', input]);
     await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-map', '0', '-c', 'copy', '-metadata:s:v:0', 'title=Rewritten title', output]);
-    const item = { file: input, probe: await engine.probe(input) };
+    const item = { file: input, probe: await engine.probe(input), plan: { tracks: [] } };
     const stages = [];
-    await engine.verifyVideo(item, output, undefined, stage => stages.push(stage));
-    assert.ok(stages.some(stage => stage.includes('Checking video')));
+    await engine.verifyCopiedStreams(item, output, undefined, stage => stages.push(stage));
+    assert.ok(stages.some(stage => stage.includes('Checking copied streams')));
     assert.ok(stages.some(stage => stage.includes('packets checked')));
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
@@ -48,16 +48,16 @@ Dialogue: 0,0:00:00.00,0:00:01.00,Signs,,0,0,0,,{\\pos(320,45)\\fad(100,100)\\bo
     const stages = [];
     const result = await engine.convert(item, dir, { onStage: stage => stages.push(stage) });
     assert.deepEqual(stages, ['Converting', 'Verifying', 'Publishing']);
-    await engine.verifyVideo(item, result.output);
-    await engine.verifySubtitles(item, result.output);
+    await engine.verifyCopiedStreams(item, result.output);
     const output = await engine.probe(result.output);
     assert.equal(output.streams.filter(stream => stream.codec_type === 'subtitle').length, 1);
     assert.equal(output.streams.find(stream => stream.codec_type === 'subtitle').codec_name, 'ass');
     assert.equal(output.streams.filter(stream => stream.codec_type === 'attachment').length, 1);
     const changed = path.join(dir, 'changed.mkv');
     await run(tools.ffmpeg, ['-v', 'error', '-i', result.output, '-map', '0:v', '-vf', 'negate', '-c:v', 'mpeg4', changed]);
-    await assert.rejects(engine.verifyVideo(item, changed), /copied video content or format changed/);
+    const videoOnly = { ...item, probe: { ...item.probe, streams: item.probe.streams.filter(s => s.codec_type === 'video') }, plan: { tracks: [] } };
+    await assert.rejects(engine.verifyCopiedStreams(videoOnly, changed), /copied video content/);
     const controller = new AbortController(); controller.abort();
-    await assert.rejects(engine.verifyVideo(item, result.output, controller.signal), /Cancelled/);
+    await assert.rejects(engine.verifyCopiedStreams(item, result.output, controller.signal), /Cancelled/);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });

@@ -9,9 +9,13 @@ permissions:
 
 jobs:
   windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-2025]
     # Hosted Windows is native execution, not installed Windows 11 acceptance.
-    runs-on: windows-latest
-    timeout-minutes: 45
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       GIT_LFS_SKIP_SMUDGE: '1'
@@ -27,45 +31,65 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - name: Download native tools and provider notices
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $work = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
-          New-Item -ItemType Directory -Path $work | Out-Null
-          try {
-            Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile "$work/ffmpeg.zip" -TimeoutSec 600
-            Expand-Archive "$work/ffmpeg.zip" "$work/expanded"
-            if (Test-Path legal-tools-win) { Remove-Item legal-tools-win -Recurse -Force }
-            New-Item -ItemType Directory legal-tools-win | Out-Null
-            foreach ($tool in @('ffmpeg.exe', 'ffprobe.exe')) {
-              $matches = @(Get-ChildItem "$work/expanded" -Recurse -File -Filter $tool)
-              if ($matches.Count -ne 1) { throw "Expected one $tool" }
-              Copy-Item $matches[0].FullName "legal-tools-win/$tool"
-            }
-            Invoke-WebRequest 'https://www.gnu.org/licenses/gpl-3.0.txt' -OutFile legal-tools-win/ffmpeg-license.txt -TimeoutSec 120
-            New-Item -ItemType Directory legal-tools-win/provider-notices | Out-Null
-            Get-ChildItem "$work/expanded" -Recurse -File |
-              Where-Object { $_.Name -match '^(LICENSE|COPYING|README)' } |
-              ForEach-Object { Copy-Item $_.FullName "legal-tools-win/provider-notices/$($_.Name)" }
-            Get-FileHash legal-tools-win/*.exe -Algorithm SHA256 | Format-List | Out-File legal-tools-win/build-info.txt
-            & ./legal-tools-win/ffmpeg.exe -version | Add-Content legal-tools-win/build-info.txt
-            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg execution failed' }
-            & ./legal-tools-win/ffprobe.exe -version | Add-Content legal-tools-win/build-info.txt
-            if ($LASTEXITCODE -ne 0) { throw 'FFprobe execution failed' }
-          } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+      - name: Download pinned native tools and provider notices
+        run: npm run prepare:tools:windows
       - run: npm run prepare:tools -- win
+      - name: Save native publication helper for cross-packaging
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: publication-helper-win-x64-${{ matrix.runner }}
+          path: |
+            build/native/win-x64/audiority-publish.exe
+            build/native/win-x64/manifest.json
+          if-no-files-found: error
       - run: npm test
       - run: npm run test:ui
       - run: npm run test:restart
-      - name: Package without publishing
-        run: npm run dist:win -- --publish never
-      - run: node scripts/validate-packaged-app.js win
-      - run: node scripts/validate-update-assets.js
+      - name: Choose a newer validation-only candidate version
+        id: candidate
+        shell: pwsh
+        run: |
+          $version = node -e 'const v=require("./package.json").version,s=require("semver"); if(!s.valid(v)) throw new Error("Expected a valid source version"); const candidate=s.inc(v,"patch"); console.log(s.gt(candidate,"1.8.0") ? candidate : s.inc("1.8.0","patch"));'
+          if ($LASTEXITCODE -ne 0 -or !$version) { throw 'Could not determine the validation version.' }
+          "version=$version" | Add-Content $env:GITHUB_OUTPUT
+          $installer = Join-Path $env:GITHUB_WORKSPACE "dist/Audiority-Setup-$version.exe"
+          "installer=$installer" | Add-Content $env:GITHUB_OUTPUT
+      - name: Package without publishing or changing the repository version
+        env:
+          CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
+        run: npm run dist:win -- --publish never --config.extraMetadata.version=$env:CANDIDATE_VERSION
+      - name: Validate the actual candidate resources, update metadata and checksums
+        env:
+          CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
+        run: |
+          node scripts/validate-packaged-app.js win dist $env:CANDIDATE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged resource validation failed.' }
+          node scripts/validate-update-assets.js dist $env:CANDIDATE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'Update metadata validation failed.' }
+          node scripts/windows-checksums.js dist $env:CANDIDATE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'Checksum generation failed.' }
+      - name: Validate installed Windows application and upgrades
+        uses: ./.github/actions/windows-acceptance
+        with:
+          installer: ${{ steps.candidate.outputs.installer }}
+          version: ${{ steps.candidate.outputs.version }}
+          evidence-name: installed-windows-acceptance-${{ matrix.runner }}
+      - name: Retain unsigned Windows test installer
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-windows-test-build-${{ matrix.runner }}
+          retention-days: 7
+          path: |
+            dist/Audiority-Setup-*.exe
+            dist/*.exe.blockmap
+            dist/latest.yml
+            dist/SHA256SUMS-windows.txt
+          if-no-files-found: warn
       - name: Save tool provenance
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-validation-tool-provenance
+          name: windows-validation-tool-provenance-${{ matrix.runner }}
           path: legal-tools-win/build-info.txt
           if-no-files-found: warn

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { verificationWorkers } = require('../src/verification-workers');
-const { audioFingerprints } = require('../src/audio-fingerprints');
+const { verificationWorkers } = require('../scripts/legacy-verification-workers');
+const { audioFingerprints } = require('../scripts/legacy-audio-fingerprints');
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
