@@ -3,7 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { Engine, run, verifyOutput } = require('../src/engine');
+const { Engine, run, verifyOutput, hashFile } = require('../src/engine');
+const { resolveProfile, newProfileSettings } = require('../src/profiles');
+const { trashOriginal } = require('../src/trash-original');
 const { toolPaths } = require('../src/tools');
 const { verificationPhases } = require('../src/verification-progress');
 
@@ -122,4 +124,114 @@ test('real conversion preserves chapters and stable global metadata', { timeout:
     const copied = { ...source, plan: { tracks: [{ ...source.plan.tracks[0], action: 'copy', codec: 'flac' }] } };
     verifyOutput(copied, await engine.probe(remux));
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
+});
+
+// Flip one payload bit in a complete AC-3 frame. The container stays readable
+// and only the frame checksum reveals the damage.
+async function damageAc3(tools, file, audioOrdinal) {
+  const probe = await run(tools.ffprobe, ['-v', 'error', '-select_streams', `a:${audioOrdinal}`, '-show_packets',
+    '-show_entries', 'packet=pos,size', '-of', 'json', file]);
+  const packet = JSON.parse(probe.stdout).packets[12], size = Number(packet.size);
+  const handle = await fs.open(file, 'r+');
+  try {
+    const bytes = Buffer.alloc(size + 32);
+    await handle.read(bytes, 0, bytes.length, Number(packet.pos));
+    const start = bytes.indexOf(Buffer.from([0x0b, 0x77]));
+    assert.ok(start >= 0 && start < 32, 'AC-3 frame not found at its packet position');
+    const offset = start + Math.floor(size * .6);
+    await handle.write(Buffer.from([bytes[offset] ^ 1]), 0, 1, Number(packet.pos) + offset);
+  } finally { await handle.close(); }
+}
+// Damage the staged file after FFmpeg finishes and before verification starts.
+function damageStagedAc3(engine, stagedFile, audioOrdinal) {
+  const original = engine.mediaRun;
+  engine.mediaRun = async (binary, args, options) => {
+    const result = await original(binary, args, options);
+    if (options?.outputFd !== undefined) await damageAc3(engine.tools, await stagedFile(), audioOrdinal);
+    return result;
+  };
+}
+const surround = ['-f', 'lavfi', '-i', `aevalsrc=${[320, 460, 580, 60, 740, 920].map(hz => `0.05*sin(2*PI*${hz}*t)`).join('|')}:s=48000:c=5.1:d=2`];
+const ac3Profile = settings => resolveProfile({ ...newProfileSettings(), allowRearToSide51: true, ...settings });
+
+for (const { name, codec, video = true, delay, bitrate, retentionMode = 'keep', decodedCoverage } of [
+  { name: 'FLAC with a copied timing reference', codec: 'flac', bitrate: 640, decodedCoverage: false },
+  { name: 'delayed FLAC with a copied timing reference', codec: 'flac', delay: true, bitrate: 448, decodedCoverage: false },
+  { name: 'FLAC without a copied timing reference', codec: 'flac', video: false, retentionMode: 'replace', bitrate: 640, decodedCoverage: false },
+  { name: 'AAC without a copied timing reference', codec: 'aac', video: false, retentionMode: 'replace', bitrate: 640, decodedCoverage: true },
+  { name: 'delayed AAC requiring decoded coverage', codec: 'aac', delay: true, bitrate: 448, decodedCoverage: true }
+]) test(`damaged generated AC-3 is never published: ${name}`, { timeout: 60000 }, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-ac3-crc-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const tools = toolPaths(), source = path.join(root, 'source.mkv');
+  await run(tools.ffmpeg, ['-v', 'error', '-nostdin', ...(video ? ['-f', 'lavfi', '-i', 'color=size=64x64:rate=24:d=2.5'] : []),
+    ...(delay ? ['-itsoffset', '0.5'] : []), ...surround, ...(video ? ['-map', '0:v', '-map', '1:a', '-c:v', 'ffv1'] : []), '-c:a', codec, source]);
+  const digest = await hashFile(source);
+  const convert = async (directory, damage) => {
+    const trashed = [], paths = [];
+    await fs.mkdir(directory);
+    const engine = new Engine(tools);
+    engine.setProfile(ac3Profile({ ac3Bitrate: bitrate, retentionMode, rules: [{ source: codec, scope: 'any', target: 'ac3' }] }));
+    const item = await engine.inspect(source), original = engine.mediaRun;
+    // Manual rules leave playback unconfirmed, which alone would keep the source.
+    for (const track of item.plan.tracks) track.compatibility = 'target-supported';
+    engine.mediaRun = (binary, args, options) => {
+      if (args.includes('-err_detect')) paths.push(args.includes('framecrc'));
+      return original(binary, args, options);
+    };
+    let staged;
+    if (damage) damageStagedAc3(engine, () => staged, retentionMode === 'keep' ? 1 : 0);
+    // Mirrors the queue: Auto-Trash is reached only once convert has succeeded.
+    const job = (async () => {
+      const result = await engine.convert(item, directory, { onTemporaryOutput: async file => { staged = file; } });
+      const warnings = await trashOriginal(item, result, { enabled: true, trashItem: async file => { trashed.push(file); } });
+      return { result, warnings };
+    })();
+    return { job, trashed, paths };
+  };
+  const clean = await convert(path.join(root, 'clean'), false);
+  const { result, warnings } = await clean.job;
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(clean.trashed, [source]);
+  assert.equal(clean.paths.includes(true), decodedCoverage);
+  assert.equal((await new Engine(tools).probe(result.output)).streams.at(-1).codec_name, 'ac3');
+
+  const damaged = await convert(path.join(root, 'damaged'), true);
+  await assert.rejects(damaged.job, error => {
+    assert.match(error.message, /^Verification failed: a generated Dolby Digital \(AC-3\) track is damaged/);
+    assert.match(error.message, /CRC mismatch/);
+    assert.match(error.message, /source media was not modified/);
+    return true;
+  });
+  assert.deepEqual(await fs.readdir(path.join(root, 'damaged')), []);
+  assert.deepEqual(damaged.trashed, []);
+  assert.equal(await hashFile(source), digest);
+});
+
+test('AC-3 checksum checks cover generated tracks without rejecting damaged originals', { timeout: 60000 }, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-ac3-source-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const tools = toolPaths(), source = path.join(root, 'source.mkv');
+  await run(tools.ffmpeg, ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=size=64x64:rate=24:d=2', ...surround,
+    '-map', '0:v', '-map', '1:a', '-map', '1:a', '-c:v', 'ffv1', '-c:a:0', 'aac', '-c:a:1', 'ac3', source]);
+  await damageAc3(tools, source, 1);
+  const digest = await hashFile(source);
+  // The damaged AC-3 is read as a decoded source, a retained original and a plain copy.
+  for (const target of ['dts', null]) {
+    const engine = new Engine(tools);
+    engine.setProfile(ac3Profile({ rules: [{ source: 'aac', scope: 'any', target: 'ac3' }, ...(target ? [{ source: 'ac3', scope: 'any', target }] : [])] }));
+    const item = await engine.inspect(source);
+    assert.equal((await engine.testSample(item, 0, { registry: root })).tracks, target ? 4 : 3);
+    const result = await engine.convert(item, root);
+    const audio = (await engine.probe(result.output)).streams.filter(stream => stream.codec_type === 'audio');
+    assert.deepEqual(audio.map(stream => stream.codec_name), ['aac', 'ac3', 'ac3', ...(target ? ['dts'] : [])]);
+    // The generated AC-3 beside that damaged original is still checked.
+    const registry = path.join(root, `sample-${target}`);
+    await fs.mkdir(registry);
+    const receipt = async () => JSON.parse(await fs.readFile(path.join(registry, 'audio-sample.json'), 'utf8')).file;
+    damageStagedAc3(engine, receipt, 2);
+    await assert.rejects(engine.testSample(item, 0, { registry }), /generated Dolby Digital \(AC-3\) track is damaged.*CRC mismatch/s);
+    assert.deepEqual(await fs.readdir(registry), []);
+  }
+  assert.equal(await hashFile(source), digest);
 });
