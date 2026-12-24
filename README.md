@@ -323,7 +323,7 @@ Changed-audio integrity verification adds full reads and decoding (without writi
 
 ### Run locally
 
-Requires Node.js 22.12 or newer for the development dependencies.
+Requires Node.js 22.24 or newer for development. On recent Windows 11 builds, Node.js 22.14 reports inconsistent file identities, so conversions run through it stop with “Temporary output was replaced.” Packaged apps use Electron's own runtime and are not affected.
 
 ```sh
 npm install
