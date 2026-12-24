@@ -1,12 +1,14 @@
 const { audioCoverage } = require('./audio-coverage');
+const { ac3ChecksumArgs } = require('./generated-ac3');
 
 // Decode selected tracks in one input pass. The muxer serializes records and
 // reports the actual decoded rate/timebase, including SBR rate expansion.
-async function decodedAudio(engine, file, indices, signal, timelines, side, activity = () => {}) {
+// ac3Indices names generated AC-3 streams whose frame checksums must be valid.
+async function decodedAudio(engine, file, indices, signal, timelines, side, activity = () => {}, ac3Indices = []) {
   const unique = [...new Set(indices)], rates = new Map(), bases = new Map(), samples = new Map();
   const intervals = audioCoverage(unique, (index, run) => timelines.append(`${side}-${index}`, run));
   let frames = 0, reported = 0;
-  const result = await engine.mediaRun(engine.tools.ffmpeg, ['-v', 'error', '-nostdin', '-xerror', '-err_detect', 'explode', '-copyts', '-i', file,
+  const result = await engine.mediaRun(engine.tools.ffmpeg, ['-v', 'error', '-nostdin', '-xerror', '-err_detect', 'explode', ...ac3ChecksumArgs(ac3Indices), '-copyts', '-i', file,
     ...unique.flatMap(index => ['-map', `0:${index}`]), '-c:a', 'pcm_s16le', '-avoid_negative_ts', 'disabled',
     '-progress', 'pipe:3', '-nostats', '-f', 'framecrc', 'pipe:1'], {
     signal, idleTimeoutMs: 120000, onProgressLine: () => {},

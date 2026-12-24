@@ -6,6 +6,8 @@ const { reserveStaging, assertOwned, removeOwned, matchesCreation, validateCreat
 const { ownedOutputTransport } = require('./owned-output');
 const { estimatedAudioBytes } = require('./conversion-estimates');
 const { isTimedVideo } = require('./stream-types');
+const { audioOutputMap } = require('./audio-output-map');
+const { isGeneratedAc3, ac3ChecksumArgs, explainAc3Damage } = require('./generated-ac3');
 
 function sampleWindow(duration, position) {
   const known = Number.isFinite(duration) && duration > 0;
@@ -84,9 +86,10 @@ async function testSample(engine, item, position, { signal, preferences, registr
     // Decode every audio stream, including the retained originals. A clean exit
     // without any frames for a stream is insufficient evidence of playback.
     const decoded = new Set();
-    const result = await run(['-nostdin', '-v', 'error', '-xerror', '-i', file, '-map', '0:a', '-c:a', 'pcm_s16le', '-f', 'framecrc', 'pipe:1'], {
+    const checksums = ac3ChecksumArgs(audioOutputMap(item).filter(isGeneratedAc3).map(entry => `a:${entry.ordinal}`));
+    const result = await run(['-nostdin', '-v', 'error', '-xerror', ...checksums, '-i', file, '-map', '0:a', '-c:a', 'pcm_s16le', '-f', 'framecrc', 'pipe:1'], {
       onLine(line) { const match = line.match(/^\s*(\d+),/); if (match) decoded.add(Number(match[1])); }
-    });
+    }).catch(error => { throw explainAc3Damage(error); });
     const missing = output.streams.filter(s => s.codec_type === 'audio').findIndex((_, index) => !decoded.has(index));
     if (missing >= 0) throw new Error('Audio track ' + (missing + 1) + ' has no decodable audio in this sample. Try a different position.');
     if (result.stderr.trim()) throw new Error(result.stderr);

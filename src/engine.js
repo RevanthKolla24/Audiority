@@ -20,6 +20,7 @@ const { sourceIdentity, sameSource } = require('./source-safety');
 const { checkSpace } = require('./batch-preflight');
 const { createResourceBudget } = require('./resource-budget');
 const { audioOutputMap, compatibilityTitle } = require('./audio-output-map');
+const { isGeneratedAc3, ac3ChecksumArgs, explainAc3Damage } = require('./generated-ac3');
 const { compareCoverage, needsDecodedCoverage } = require('./audio-coverage');
 const { verificationTimelines, compareTimeline } = require('./verification-timelines');
 const { checkToolPair, checkPlanContract } = require('./tool-contract');
@@ -459,7 +460,8 @@ class Engine {
           const progress = side => frames => onVerification(`Checking encoded audio: ${side} coverage · ${frames.toLocaleString()} frames decoded`);
           beforeDecoded = await decodedAudio(this, item.file, decoded.map(entry => entry.source.index), signal, timelines, 'source', progress('source'));
           onVerification('Checking encoded audio: source coverage', { done: true });
-          afterDecoded = await decodedAudio(this, outputFile, decoded.map(entry => outputAudio[entry.ordinal].index), signal, timelines, 'output', progress('output'));
+          afterDecoded = await decodedAudio(this, outputFile, decoded.map(entry => outputAudio[entry.ordinal].index), signal, timelines, 'output', progress('output'),
+            decoded.filter(isGeneratedAc3).map(entry => outputAudio[entry.ordinal].index)).catch(error => { throw explainAc3Damage(error); });
           onVerification('Checking encoded audio: output coverage', { done: true });
         }
         let clock = coverage.clock;
@@ -488,7 +490,7 @@ class Engine {
     if (!pendingDecode.length) { onVerification('Decoding changed audio across full duration…', { done: true }); return; }
     onVerification('Decoding changed audio across full duration…');
     const result = await this.mediaRun(this.tools.ffmpeg, ['-v', 'error', '-nostdin', '-xerror', '-err_detect', 'explode',
-      '-i', outputFile, ...pendingDecode.flatMap(entry => ['-map', `0:a:${entry.ordinal}`]),
+      ...ac3ChecksumArgs(pendingDecode.filter(isGeneratedAc3).map(entry => `a:${entry.ordinal}`)), '-i', outputFile, ...pendingDecode.flatMap(entry => ['-map', `0:a:${entry.ordinal}`]),
       '-progress', 'pipe:1', '-nostats', '-f', 'null', '-'], {
       signal, idleTimeoutMs: 120000, onLine: line => {
         if (line.startsWith('out_time_us=')) {
@@ -497,7 +499,7 @@ class Engine {
             item.duration > 0 && Number.isFinite(elapsed) ? { fraction: elapsed / item.duration } : Number.isFinite(elapsed) ? { mediaTimeSeconds: elapsed } : undefined);
         }
       }
-    });
+    }).catch(error => { throw explainAc3Damage(error); });
     if (result.stderr.trim()) throw new Error(`Verification failed: changed audio decode reported errors. ${result.stderr.trim()}`);
     onVerification('Decoding changed audio across full duration…', { done: true });
   }
