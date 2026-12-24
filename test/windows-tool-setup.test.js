@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
+const { once } = require('node:events');
 const repository = path.resolve(__dirname, '..');
 const windows = process.platform === 'win32';
 const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -44,4 +45,33 @@ test('Windows compiler discovery builds a fresh helper in a Unicode path outside
   execFileSync(process.execPath, [path.join(root, 'scripts/prepare-native.js'), 'win'], { env, timeout: 90000, stdio: 'pipe' });
   const helper = path.join(root, 'build/native/win-x64/audiority-publish.exe');
   assert.deepEqual(JSON.parse(execFileSync(helper, ['--version'], { encoding: 'utf8', timeout: 10000 })), { protocol: 1, target: 'win', arch: 'x64' });
+});
+
+test('Windows restore automation activates the named native dialog for an isolated Electron process', { skip: !windows, timeout: 60000 }, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority restore 日本語 '));
+  let child, exited;
+  t.after(async () => {
+    if (child?.exitCode === null && child.signalCode === null) child.kill();
+    if (exited) await exited.catch(() => {});
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const fixture = path.join(root, 'dialog.js');
+  // Electron's require('electron') is a built-in module in the launched process.
+  fs.writeFileSync(fixture, `
+    const { app, BrowserWindow, dialog } = require('electron');
+    app.setPath('userData', ${JSON.stringify(root)});
+    app.whenReady().then(async () => {
+      const window = new BrowserWindow({ width: 400, height: 300 });
+      const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['Restore Queue', 'Discard'], defaultId: 0, cancelId: 0, message: 'Restore the isolated acceptance queue?' });
+      app.exit(result.response === 0 ? 0 : 1);
+    }).catch(error => { console.error(error); app.exit(1); });
+  `);
+  const executable = require('electron');
+  const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+  child = spawn(executable, [fixture], { env, stdio: 'pipe' });
+  exited = once(child, 'exit');
+  let stderr = ''; child.stderr.on('data', chunk => { stderr += chunk; });
+  execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-File', path.join(repository, 'scripts/restore-windows-dialog.ps1'), '-Executable', executable, '-Profile', root], { timeout: 50000, stdio: 'pipe' });
+  const [code] = await exited;
+  assert.equal(code, 0, stderr);
 });
