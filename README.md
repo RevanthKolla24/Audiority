@@ -83,6 +83,8 @@ The mode selector also offers DTS-to-Dolby and DTS-core presets, plus playback e
 
 Save the profile to apply it. Editing a draft or previewing another target does not change queued conversions until you save.
 
+Each queued file shows its plan before you start, such as “Keep English FLAC 5.1. Add Dolby Digital 5.1 as default. Keep English AAC.” It also lists the estimated added size, speaker changes, skipped tracks and anything blocking the conversion. **Test conversion** checks up to 60 seconds and saves no file. **Convert** processes and verifies the whole file.
+
 ### 2. Import files or a show folder
 
 Use the import buttons or drag media onto the import area. Folder imports discover season subfolders. Expand a file’s Details to review its output audio and warnings. Select **Copy only for this file** to skip conversion of an individual audio track while keeping it in the MKV. Choices are saved with that queued source and reset if the source changes.
@@ -247,7 +249,7 @@ The chosen receiver, player/connection restrictions, confirmed path formats and 
 
 #### Multiple named profiles
 
-Create as many named profiles as you need: there is no artificial profile-count limit (available memory/storage still applies). The sidebar supports search, selection, and **New profile**. Each profile independently stores receiver, playback path, custom rules, and codec limits. **Edit**, **Rename**, **Duplicate**, and **Delete** manage the active profile. Names are limited to 100 characters; duplicate names are allowed and profiles are identified by unique IDs.
+Create as many named profiles as you need: there is no artificial profile-count limit (available memory/storage still applies). The profile picker sits beside **Edit** and **New profile**. Each profile independently stores receiver, playback path, custom rules, and codec limits. **Edit** changes the active profile. **Manage** holds **Rename**, **Duplicate**, and **Delete**. Names are limited to 100 characters; duplicate names are allowed and profiles are identified by unique IDs.
 
 Settings are saved locally in Electron's user-data directory as `playback-profiles.json`, using validated main-process IPC and atomic file replacement. The previous valid library is retained as `playback-profiles.json.backup`. An existing single `playback-profile.json` is automatically migrated to a profile named **My playback setup**, with the legacy file left intact. Corrupt libraries are not overwritten; restore the backup or move the damaged file aside before saving.
 

@@ -365,11 +365,17 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`$('profile-picker').selectedOptions[0]?.textContent === 'Bedroom TV'`);
       await execute(`$('profile-picker').selectedIndex = 0; $('profile-picker').dispatchEvent(new Event('change'))`);
       await waitFor(`$('profile-picker').selectedOptions[0]?.textContent === 'Living room' && !$('profile-picker').disabled`);
-      await execute(`document.getElementById('new-profile').click()`);
+      // New profile is a direct control beside Edit and opens from the keyboard.
+      assert.equal(await execute(`$('change-setup').nextElementSibling === $('new-profile') && !$('profile-actions-menu').contains($('new-profile')) && $('new-profile').getClientRects().length > 0 && $('new-profile').offsetWidth < 200`), true);
+      await execute(`$('new-profile').focus()`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+      await waitFor(`profileEditing && !$('setup').hidden`);
       assert.equal(await execute(`document.getElementById('profile-name').value`), '');
       await execute(`$('profile-name').value = 'Unsaved draft'; $('nav-queue').click()`);
       assert.equal(await execute(`profileEditing && !$('setup').hidden && $('workspace').hidden && $('profile-name').value === 'Unsaved draft'`), true);
       await execute(`document.getElementById('setup-cancel').click()`);
+      await waitFor(`document.activeElement === $('new-profile')`);
       await execute(`$('profile-actions-menu').querySelector('summary').click(); $('delete-profile').click(); $('profile-dialog-form').requestSubmit()`);
       await waitFor(`$('profile-picker').options.length === 1 && !$('profile-dialog').open`);
       await execute(`document.getElementById('change-setup').click(); document.getElementById('custom-receiver').click(); document.getElementById('add-rule').click();`);
@@ -445,8 +451,8 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(await execute(`$('start').hidden && $('folder').classList.contains('primary') && !document.querySelector('.item-messages').textContent.includes([...profileWarningSet][0])`), true);
       assert.equal(await execute(`getComputedStyle($('folder')).backgroundColor === getComputedStyle($('start')).backgroundColor`), true);
       await captureLayout('ready');
-      await execute(`window.reviewJob = { id: 'visual-review', name: 'Second episode.mkv', status: 'Needs attention', needsConversion: true, outputPreview: { blocked: true, outputs: [] }, warnings: ['This file needs a different audio rule.'] }; items.set(reviewJob.id, reviewJob); render()`);
-      assert.equal(await execute(`(() => { const card = document.querySelector('[data-id="visual-review"]'); return card.querySelector('.status').textContent === 'Blocked' && card.innerText.includes('Output blocked') && card.innerText.includes('different audio rule'); })()`), true);
+      await execute(`window.reviewJob = { id: 'visual-review', name: 'Second episode.mkv', status: 'Needs attention', needsConversion: true, outputPreview: { blocked: true, summary: { steps: [], notes: ['Can’t convert English FLAC 7.1.'], addedAudioBytes: 0 }, outputs: [] }, warnings: ['This file needs a different audio rule.'] }; items.set(reviewJob.id, reviewJob); render()`);
+      assert.equal(await execute(`(() => { const card = document.querySelector('[data-id="visual-review"]'); return card.querySelector('.status').textContent === 'Blocked' && card.innerText.includes('Can’t convert English FLAC 7.1.') && card.innerText.includes('This file is blocked until') && card.innerText.includes('different audio rule'); })()`), true);
       await captureLayout('blocked');
       await execute(`reviewJob.blocked = true; reviewJob.outputPreview = null; render()`);
       assert.equal(await execute(`document.querySelector('[data-id="visual-review"] .status').textContent`), 'Blocked');
@@ -792,6 +798,7 @@ app.on('browser-window-created', (_event, window) => {
       await execute(`$('setup-save').click()`);
       await waitFor(`!$('workspace').hidden && [...items.values()][0].tracks[0].codec === 'ac3' && [...items.values()][0].tracks[0].keepOriginal`);
       assert.equal(await execute(`setupData.profile.retentionMode === 'keep' && setupData.profile.allowed.join(',') === 'ac3' && !$('start').disabled`), true);
+      assert.match(await execute(`document.querySelector('.job-plan').textContent`), /^Keep .*DTS.*\. Add Dolby Digital .* as default\./);
       await execute(`location.reload()`);
       await waitFor(`!recoveryBusy && items.size === 1 && !$('workspace').hidden && $('active-profile').textContent.includes('DTS → Dolby Digital')`);
       await execute(`$('change-setup').click()`);

@@ -18,7 +18,9 @@ function conversionReport(item, output, preferences = {}, profile) {
     const policy = entry.track.downmix && !retained ? '\n  Mix policy: FFmpeg speaker-aware matrix; global coefficient headroom normalization; dedicated LFE omitted only when output has no LFE. Center gain is not speech isolation. No post-codec peak guarantee.' : '';
     return `Source ${describe(entry.source)}\n  → Output audio ordinal ${entry.ordinal} (${retained ? 'retained original' : entry.track.action}${entry.compatibility ? ', compatibility' : ''}) ${describe(actual)}\n  Filters: ${processing}${policy}${mapping}`;
   });
-  return ['Verified file audio mapping (indices and ordinals are zero-based).',
+  const { steps, notes } = require('./conversion-plan').conversionPlan(item);
+  return [`Completed plan: ${[...steps, ...notes].join(' ')}`,
+    'Verified file audio mapping (indices and ordinals are zero-based).',
     ...(profile?.systemExplanation ? [`System policy: ${profile.systemExplanation}`] : []),
     'Player-selected track, server transcoding and receiver passthrough are not measured.', ...lines].join('\n');
 }

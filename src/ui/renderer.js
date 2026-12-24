@@ -143,7 +143,7 @@ function sampleControls(item) {
   position.addEventListener('change', () => { custom.hidden = position.value !== 'custom'; });
   const start = element('button', 'quiet test-sample', 'Test conversion');
   const banner = $('sample-banner');
-  const status = element('p', 'meta', sampleMessages.get(item) || 'Check up to 60 seconds of audio with copied video. The test saves no output and cannot verify the whole file.');
+  const status = element('p', 'meta', sampleMessages.get(item) || 'Optional check of up to 60 seconds. It saves no file. Convert processes and verifies the whole file.');
   status.setAttribute('role', 'status');
   start.addEventListener('click', async () => {
     if (position.value === 'custom' && (!seconds.value || !seconds.reportValidity())) return;
@@ -179,6 +179,15 @@ function audioPlanSummary(tracks = []) {
   const kept = tracks.filter(track => !track.blocked && (track.action === 'copy' || track.keepOriginal)).length;
   return [cores && `Extract ${cores} DTS ${cores === 1 ? 'core' : 'cores'}`, encodes && `Convert ${encodes} audio ${encodes === 1 ? 'track' : 'tracks'}`, kept && `Keep ${kept} original ${kept === 1 ? 'track' : 'tracks'}`].filter(Boolean).join(' · ');
 }
+// Plan elements: receives an output preview. Returns the plain-language plan shown before Start.
+function planElements({ blocked, summary }) {
+  const { steps, notes, addedAudioBytes } = summary;
+  const size = addedAudioBytes > 0 ? `About ${gb(addedAudioBytes)} of new audio. Copied video and kept originals take space too.`
+    : addedAudioBytes === null ? 'Added size unknown because the file has no duration.' : '';
+  return [steps.length && element('p', 'job-plan', steps.join(' ')),
+    ...notes.map(note => element('p', blocked ? 'warning-text' : 'meta plan-note', note)),
+    size && element('p', 'meta', size)].filter(Boolean);
+}
 // Create item card: receives item. See the return statements below for the result; async results are Promises.
 function createItemCard(item) {
     const card = element('article', 'item');
@@ -198,12 +207,8 @@ function patchCardState(card, item) {
     const head = element('div', 'item-head');
     const info = element('div'); const name = element('div', 'name', item.name); name.title = item.name; info.append(name);
     const plan = audioPlanSummary(item.tracks);
-    if (plan && !item.output) info.append(element('div', 'job-plan', plan));
-    if (!item.output && !item.outputPreview?.blocked) {
-      const changes = new Set((item.tracks || []).filter(t => t.action !== 'copy').map(t =>
-        [label(t.sourceFormat || t.sourceCodec), '→', label(t.codec), t.layout, t.keepOriginal ? '+ original' : ''].filter(Boolean).join(' ')));
-      if (changes.size) info.append(element('div', 'meta', [...changes].join(' · ')));
-    }
+    if (item.outputPreview) info.append(...planElements(item.outputPreview));
+    else if (plan && !item.output) info.append(element('div', 'job-plan', plan));
     head.append(info, element('span', 'status')); body.append(head);
     if (typeof selectedJobs !== 'undefined') {
       const selection = element('label', 'check select-job');
@@ -218,7 +223,6 @@ function patchCardState(card, item) {
     const details = element('details', 'job-details'); details.open = expandedTracks.has(item.id);
     details.append(element('summary', '', 'Details'));
     details.addEventListener('toggle', () => { if (!details.isConnected) return; if (details.open) expandedTracks.add(item.id); else expandedTracks.delete(item.id); });
-    if (item.addedAudioBytes > 0) details.append(element('p', 'meta', `Estimated new audio allocation ${gb(item.addedAudioBytes)}. Retained originals and copied video also occupy space.`));
     if (item.size) details.append(element('p', 'meta', `${(item.size / 1024 ** 3).toFixed(2)} GiB · ${remainingText(item.duration)} · ${item.tracks?.length || 0} audio track(s)`));
     if (item.output || item.relativeDirectory) details.append(element('p', 'meta', `Output: ${item.output || item.relativeDirectory}`));
     if (item.subtitleInfo?.ass) details.append(element('p', 'meta', `${item.subtitleInfo.ass} source ASS/SSA track(s) · ${item.subtitleInfo.fonts} embedded font(s). Retained subtitles and attachments are checked before publication; player rendering is not confirmed.`));
@@ -228,7 +232,6 @@ function patchCardState(card, item) {
       const preview = element('section', 'audio-output-preview');
       preview.setAttribute('aria-label', 'Planned audio output');
       if (!item.outputPreview.blocked) preview.append(element('p', 'meta', `Planned audio output: ${item.outputPreview.outputs.length} track(s).`));
-      if (!item.outputPreview.blocked) preview.append(element('p', 'meta', item.outputPreview.outputs.map(output => `${label(output.codec)} ${output.layout} ${output.role.toLowerCase()}${output.default ? ' (marked default)' : ''}`).join(' + ')));
       const extra = element('div', 'audio-output-extra');
       for (const output of item.outputPreview.outputs) {
         extra.append(element('p', 'meta', `${output.ordinal + 1}. ${output.role} · ${label(output.codec)} · ${output.layout}${output.channels ? ` (${output.channels} channels)` : ''} · ${output.language}${output.title ? ` · ${output.title}` : ''}${output.bitrate ? ` · ${Math.round(output.bitrate / 1000)} kbit/s` : ''}${output.default ? ' · DEFAULT flag' : ''}`));
@@ -238,7 +241,7 @@ function patchCardState(card, item) {
         if (!item.outputPreview.outputs.some(output => output.default)) preview.append(element('p', 'meta', 'No default audio flag is planned; player selection may vary.'));
         preview.append(element('p', 'meta', 'Planned flags are not a guarantee of player selection. Retained originals may have a different layout; playback-system handling may still be required.'));
       }
-      if (item.outputPreview.blocked) body.append(element('p', 'warning-text', 'Output blocked: resolve the conversion plan before starting.'));
+      if (item.outputPreview.blocked) body.append(element('p', 'warning-text', item.outputPreview.summary.notes.length ? 'This file is blocked until you change the profile or its track choices in Details.' : 'Output blocked: resolve the conversion plan before starting.'));
       details.append(preview);
     }
     for (const [index, track] of (item.tracks || []).entries()) {
@@ -327,8 +330,11 @@ function patchCardState(card, item) {
     }
     forget.disabled = busy;
   } else forget?.remove();
-  const visibleWarnings = (item.warnings || []).filter(warning => !profileWarningSet.has(warning));
-  const messages = JSON.stringify([item.status, item.error, item.hasDiagnostic, item.failureReports, item.inspectionFailed, item.normalizationRetry, item.conversionReport, visibleWarnings, item.persistenceWarning, item.tracks?.some(t => t.compatibility === 'unresolved')]);
+  // The plan already explains blocked and unconverted tracks.
+  const planned = new Set(item.outputPreview ? (item.tracks || []).filter(t => t.blocked || t.warning && t.action === 'copy').map(t => t.reason) : []);
+  const visibleWarnings = (item.warnings || []).filter(warning => !profileWarningSet.has(warning) && !planned.has(warning));
+  const unresolvedTracks = !item.outputPreview?.blocked && !!item.tracks?.some(t => t.compatibility === 'unresolved');
+  const messages = JSON.stringify([item.status, item.error, item.hasDiagnostic, item.failureReports, item.inspectionFailed, item.normalizationRetry, item.conversionReport, visibleWarnings, item.persistenceWarning, unresolvedTracks]);
   if (messages !== previous.messages) {
     let region = card.querySelector('.item-messages');
     if (!region) { region = element('div', 'item-messages'); card.append(region); }
@@ -359,7 +365,7 @@ function patchCardState(card, item) {
     }
     if (item.persistenceWarning) region.append(element('p', 'warning-text', item.persistenceWarning));
     for (const warning of visibleWarnings) region.append(element('p', 'warning-text', warning));
-    if (item.tracks?.some(t => t.compatibility === 'unresolved')) region.append(element('p', 'warning-text', 'Some tracks remain incompatible or unconfirmed. Converting this file does not resolve those tracks.'));
+    if (unresolvedTracks) region.append(element('p', 'warning-text', 'Some tracks remain incompatible or unconfirmed. Converting this file does not resolve those tracks.'));
   }
   const normalizationRetry = card.querySelector('.retry-normalization');
   if (normalizationRetry) normalizationRetry.disabled = running || importing || recoveryBusy || (typeof managingProfiles !== 'undefined' && managingProfiles);

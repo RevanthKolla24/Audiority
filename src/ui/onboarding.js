@@ -252,9 +252,8 @@ async function previewProfile() {
       if (file) {
         const result = await api.previewProfileTracks(settings, file); if (version !== previewVersion) return;
         region.append(element('h3', '', 'Planned audio output'));
-        if (result.addedAudioBytes > 0) region.append(element('p', 'meta', `Estimated new audio allocation ${gb(result.addedAudioBytes)}. Video and retained originals add to this size.`));
         if (result.outputPreview.blocked) region.append(element('p', 'warning-text', 'Conversion is blocked. Review the track warnings.'));
-        else if (!result.needsConversion) region.append(element('p', 'meta', 'No matching conversion is needed. Original media stays unchanged.'));
+        region.append(...planElements(result.outputPreview));
         for (const output of result.outputPreview.outputs) region.append(element('p', 'meta', `${output.ordinal + 1}. ${output.role} · ${formatNames[output.codec] || (output.codec.startsWith('pcm_') ? `PCM ${output.codec.includes('24') ? '24-bit' : output.codec.includes('16') ? '16-bit' : output.codec.slice(4)}` : output.codec.toUpperCase())} · ${output.layout} · ${output.language}${output.title ? ` · ${output.title}` : ''}${output.bitrate ? ` · ${Math.round(output.bitrate / 1000)} kbit/s` : ''}${output.default ? ' · Default' : ''}`));
         for (const warning of result.warnings || []) if (!profile.warnings.includes(warning) && !result.tracks.some(track => track.reason === warning)) region.append(element('p', 'warning-text', warning));
         for (const track of result.tracks) region.append(element('p', track.blocked ? 'warning-text' : 'meta', `${formatNames[track.sourceFormat] || label(track.sourceFormat)} · ${track.language} · ${track.reason}`));
@@ -330,10 +329,12 @@ function enterWorkspace(profile) {
   render();
 }
 // Open setup: receives newProfile = false. Updates state or visible controls; callers use the side effect.
+let setupOpener = 'change-setup';
 function openSetup(newProfile = false) {
   if ($('advanced-rules-dialog').open) $('advanced-rules-dialog').close();
   if (running || importing || recoveryBusy || managingProfiles || profileEditing || !setupData) return;
   if (typeof showPage === 'function') showPage('queue');
+  setupOpener = newProfile ? 'new-profile' : 'change-setup';
   editingId = newProfile ? null : setupData.library.activeId;
   profileEditing = true;
   const record = setupData.library.profiles.find(p => p.id === editingId);
@@ -392,7 +393,7 @@ $('setup-save').addEventListener('click', () => safe(async () => {
   finally { $('setup-save').disabled = false; }
 }));
 $('change-setup').addEventListener('click', () => openSetup());
-$('setup-cancel').addEventListener('click', () => enterWorkspace(setupData.profile));
+$('setup-cancel').addEventListener('click', () => { enterWorkspace(setupData.profile); $(setupOpener).focus(); });
 safe(async () => {
   setupData = await api.getSetup(); sourceNames = setupData.inputFormats || sourceNames; savedSettings = setupData.settings;
   renderProfiles();
@@ -447,7 +448,7 @@ function openProfileDialog(type) {
   $('dialog-error').textContent = ''; $('dialog-confirm').textContent = type === 'delete' ? 'Delete profile' : 'Save';
   $('profile-dialog').showModal();
 }
-$('new-profile').addEventListener('click', () => { $('profile-actions-menu').open = false; openSetup(true); });
+$('new-profile').addEventListener('click', () => openSetup(true));
 $('profile-picker').addEventListener('change', () => {
   const picker = $('profile-picker');
   if (!picker.disabled && picker.value !== setupData.library.activeId) safe(() => performProfile({ type: 'switch', id: picker.value }));
