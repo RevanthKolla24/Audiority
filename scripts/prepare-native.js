@@ -61,9 +61,12 @@ function prepareNative(target = process.platform === 'darwin' ? 'mac' : process.
       const vswhere = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
       const installation = execFileSync(vswhere, ['-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'], { encoding: 'utf8' }).trim();
       const vcvars = path.join(installation, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
+      if (!installation || !fs.existsSync(vcvars)) throw new Error('Visual Studio C++ x64 build tools were not found. Install them or use a Visual Studio developer shell.');
       // All operands are fixed repository/toolchain paths, quoted for cmd.exe.
       for (const value of [vcvars, ...args]) if (/[\r\n"%&|<>^!]/.test(value)) throw new Error('Unsupported build-tool path. Run from a simple path or a Visual Studio developer shell.');
-      execFileSync('cmd.exe', ['/d', '/s', '/c', `""${vcvars}" >nul && cl.exe ${args.map(value => `"${value}"`).join(' ')}"`], { stdio: 'inherit' });
+      // The command is already quoted for cmd.exe. Node's default Windows argv
+      // escaping would add backslashes that cmd.exe treats as path characters.
+      execFileSync('cmd.exe', ['/d', '/s', '/c', `""${vcvars}" >nul && cl.exe ${args.map(value => `"${value}"`).join(' ')}"`], { stdio: 'inherit', windowsVerbatimArguments: true });
     } else if (direct.error || direct.status !== 0) throw direct.error || new Error('Publication helper compilation failed.');
   }
   const manifest = { protocol: 1, target, arch: target === 'mac' ? 'arm64' : 'x64', sourceSha256: sourceSha256(), recipeSha256: recipeSha256(), binarySha256: crypto.createHash('sha256').update(fs.readFileSync(files.binary)).digest('hex') };
