@@ -623,11 +623,12 @@ app.on('browser-window-created', (_event, window) => {
       releaseConversion();
       Engine.prototype.convert = originalConvert;
       await waitFor(`[...items.values()].some(item => item.status === 'Complete')`);
-      assert.equal(await execute(`(() => {
+      // Queue events update state before the next animation frame renders it.
+      await waitFor(`(() => {
         const item = [...items.values()].find(item => item.status === 'Complete');
         const report = [...document.querySelectorAll('textarea')].find(node => node.getAttribute('aria-label') === 'Verified audio mapping');
         return Number.isFinite(item.timings?.total) && report?.readOnly && report.value === item.conversionReport && report.value.includes('Output audio ordinal');
-      })()`), true);
+      })()`);
       // A paused final job must finish the run without requiring Resume or Cancel.
       await waitFor(`!running && !queuePaused && $('pause').hidden`);
       // Native resolution expands Windows 8.3 aliases consistently on both sides.
