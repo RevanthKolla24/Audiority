@@ -11,7 +11,7 @@ if (process.platform === 'win32') app.setAppUserModelId('app.audiority.desktop')
 const ownsInstance = app.requestSingleInstanceLock();
 const { runsFromDiskImage, offerInstall } = require('./mac-install');
 if (!ownsInstance && process.platform !== 'darwin') app.exit(0);
-if (!ownsInstance) app.whenReady().then(async () => {
+if (!ownsInstance) app.once('ready', async () => {
   // Opening a new version while the old one runs needs a word; otherwise just show the open window.
   if (await runsFromDiskImage(app)) await dialog.showMessageBox({ type: 'info', message: 'Audiority is already open.', detail: 'To install this version, quit Audiority first, then open this one again.' });
   app.exit(0);

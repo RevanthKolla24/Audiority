@@ -48,7 +48,7 @@ test('invalid output recovery clears stale unavailable and persistence flags', a
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-stale-recovery-'));
   try {
     const source = await fs.readFile(path.join(__dirname, '../src/main.js'), 'utf8');
-    const block = source.slice(source.indexOf('  if (restore) for'), source.indexOf('  if (!recovered.warning)'));
+    const block = source.slice(source.indexOf('      for (const saved of recovered.state.items) {'), source.indexOf('  if (!recovered.warning)'));
     for (const available of [true, false]) {
       const saved = { id: 'job', file: path.join(dir, 'source.mkv'), output: path.join(dir, 'missing.mkv'),
         status: 'Needs attention', outputUnavailable: true, publicationPending: true, persistencePending: true, persistenceWarning: 'Old save failure' };
@@ -81,7 +81,7 @@ test('output checks distinguish inaccessible storage from missing or invalid fil
 
 test('recovery retains unavailable outputs and reports interrupted subtitle processing without probing sources', async () => {
   const source = await fs.readFile(path.join(__dirname, '../src/main.js'), 'utf8');
-  const block = source.slice(source.indexOf('  if (restore) for'), source.indexOf('  if (!recovered.warning)'));
+  const block = source.slice(source.indexOf('      for (const saved of recovered.state.items) {'), source.indexOf('  if (!recovered.warning)'));
   const items = new Map();
   const saved = { id: 'published', file: '/source.mkv', output: '/offline/output.mkv', publicationPending: true, status: 'Converting' };
   const context = vm.createContext({ restore: true, recovered: { state: { items: [saved] } }, items, path,
@@ -98,7 +98,7 @@ test('both recovery branches reject missing, empty, directory, symlink and repla
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-recovery-'));
   try {
     const source = await fs.readFile(path.join(__dirname, '../src/main.js'), 'utf8');
-    const block = source.slice(source.indexOf('  if (restore) for'), source.indexOf('  if (!recovered.warning)'));
+    const block = source.slice(source.indexOf('      for (const saved of recovered.state.items) {'), source.indexOf('  if (!recovered.warning)'));
     const output = path.join(dir, 'output.mkv'); await fs.writeFile(output, 'verified output');
     const snapshot = await sourceIdentity(output);
     const empty = path.join(dir, 'empty.mkv'); await fs.writeFile(empty, '');
