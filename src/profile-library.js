@@ -30,15 +30,26 @@ function validateLibrary(value) {
 function mutateLibrary(library, action) {
   const next = structuredClone(validateLibrary(library));
   const find = id => { const p = next.profiles.find(p => p.id === id); if (!p) throw new Error('Profile not found.'); return p; };
+  // Two profiles with one name look identical in the menu. Older libraries may already hold some; those still load.
+  const freeName = (value, id) => {
+    const name = validateName(value), same = other => other.toLowerCase() === name.toLowerCase();
+    if (next.profiles.some(p => p.id !== id && same(p.name)) && !(id && same(find(id).name))) throw new Error(`You already have a profile called “${name}”. Choose another name.`);
+    return name;
+  };
+  const copyName = name => {
+    const base = `${name.slice(0, 90)} copy`; let result = base;
+    for (let n = 2; next.profiles.some(p => p.name.toLowerCase() === result.toLowerCase()); n++) result = `${base} ${n}`;
+    return result;
+  };
   if (action.type === 'save') {
-    const p = { id: action.id || crypto.randomUUID(), name: validateName(action.name), settings: validateSettings(action.settings) };
+    const p = { id: action.id || crypto.randomUUID(), name: freeName(action.name, action.id), settings: validateSettings(action.settings) };
     if (action.id) Object.assign(find(action.id), p); else next.profiles.push(p);
     next.activeId = p.id;
   } else if (action.type === 'switch') { find(action.id); next.activeId = action.id; }
-  else if (action.type === 'rename') find(action.id).name = validateName(action.name);
+  else if (action.type === 'rename') find(action.id).name = freeName(action.name, action.id);
   else if (action.type === 'duplicate') {
     const p = { ...structuredClone(find(action.id)), id: crypto.randomUUID() };
-    p.name = validateName(action.name || `${p.name.slice(0, 90)} copy`);
+    p.name = freeName(action.name || copyName(p.name));
     next.profiles.push(p); next.activeId = p.id;
   } else if (action.type === 'delete') {
     find(action.id); next.profiles = next.profiles.filter(p => p.id !== action.id);

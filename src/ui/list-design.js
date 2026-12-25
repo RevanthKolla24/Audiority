@@ -63,6 +63,7 @@ function audioNow(item) {
   return shortList((changing.length ? changing : tracks).map(sourceAudio));
 }
 function newAudio(item) {
+  if (item.inspectionFailed) return '';
   if (isBlocked(item)) return 'Needs a choice';
   const changing = (item.tracks || []).filter(track => track.action !== 'copy');
   return changing.length ? shortList(changing.map(targetAudio)) : item.needsConversion ? 'Removes tracks' : 'None needed';

@@ -73,4 +73,15 @@ test('legacy migration, persistence, backup and corrupt-library protection', asy
     await saveLibrary(directory, next);
     assert.deepEqual((await loadLibrary(directory)).library, next);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
+});test('profile names stay unique, while older libraries with repeats still load and edit', () => {
+  let library = mutateLibrary(emptyLibrary(), { type: 'save', name: 'Living room', settings: settings() });
+  const first = library.activeId;
+  for (const action of [{ type: 'save', name: ' living ROOM ', settings: settings() }, { type: 'duplicate', id: first, name: 'Living room' }]) assert.throws(() => mutateLibrary(library, action), /already have a profile called/);
+  library = mutateLibrary(library, { type: 'duplicate', id: first });
+  library = mutateLibrary(library, { type: 'duplicate', id: first });
+  assert.deepEqual(library.profiles.map(p => p.name), ['Living room', 'Living room copy', 'Living room copy 2']);
+  assert.throws(() => mutateLibrary(library, { type: 'rename', id: library.activeId, name: 'Living room' }), /already have/);
+  assert.equal(mutateLibrary(library, { type: 'rename', id: first, name: 'LIVING ROOM' }).profiles[0].name, 'LIVING ROOM');
+  const repeated = validateLibrary({ ...library, profiles: library.profiles.map(p => ({ ...p, name: 'TV' })) });
+  assert.equal(mutateLibrary(repeated, { type: 'save', id: first, name: 'TV', settings: { ...settings(), pcmBits: 16 } }).profiles[0].settings.pcmBits, 16);
 });

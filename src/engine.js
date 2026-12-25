@@ -236,7 +236,9 @@ function run(binary, args, { signal, onLine, onProgressLine, outputFd, outputTra
       else if (progressStalled) rejectWithExit(new Error(`Verification stalled: no advancing tool progress for ${progressTimeoutMs / 1000} seconds. Check that the media drive is connected and readable.${stderr.trim() ? ` ${stderr.trim()}` : ''}`));
       else if (timedOut) rejectWithExit(new Error(`Verification stalled: no tool activity for ${idleTimeoutMs / 1000} seconds. Check that the media drive is connected and readable.${stderr.trim() ? ` ${stderr.trim()}` : ''}`));
       else if (code !== 0) {
-        const error = new Error(`Tool ${path.basename(binary)} exited with ${code}. ${stderr.trim() || 'No diagnostic output.'}`);
+        // Say what a damaged file means first; the tool's own words stay for the failure report.
+        const damaged = /^ffprobe/i.test(path.basename(binary)) && /Invalid data found|moov atom not found|EBML header parsing failed/i.test(stderr);
+        const error = new Error(`${damaged ? 'This file can’t be read. It may be damaged or still downloading. ' : ''}Tool ${path.basename(binary)} exited with ${code}. ${stderr.trim() || 'No diagnostic output.'}`);
         // FFmpeg reports filesystem errors through stderr rather than the child exit code.
         // Only classify explicit disk-full diagnostics; do not guess from other I/O failures.
         if (/\bNo space left on device\b|\bThere is not enough space on the disk\b|\bDisk full\b/i.test(stderr)) error.code = 'ENOSPC';

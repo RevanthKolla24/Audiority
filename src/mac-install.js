@@ -10,7 +10,7 @@ const path = require('node:path');
 // Disk images, and the hidden copy macOS runs for a downloaded app, cannot be written to.
 async function runsFromDiskImage(app, { platform = process.platform, access = fs.access } = {}) {
   if (platform !== 'darwin' || !app.isPackaged || app.isInApplicationsFolder()) return false;
-  try { await access(path.resolve(app.getPath('exe'), '../../../..'), fs.constants.W_OK); return false; }
+  try { await access(path.posix.resolve(app.getPath('exe'), '../../../..'), fs.constants.W_OK); return false; }
   catch (error) { return error.code === 'EROFS'; }
 }
 // Returns true when the installed copy is about to open and this one must stop.
