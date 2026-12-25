@@ -63,6 +63,18 @@ test('a rejected background download reports once and leaves the Windows updater
   }
 });
 
+test('Install explains why it has to wait, and errors stay readable', async () => {
+  let busy = false;
+  const f = fixture({ isBusy: () => busy, dialog: { showMessageBox: async () => ({ response: 1 }) } });
+  try {
+    await flush(); f.updater.emit('update-downloaded', { version: '2.0.0' }); await flush(); busy = true;
+    await assert.rejects(f.stop.install(), /current work to finish/); assert.equal(f.calls.installs, 0);
+    f.updater.emit('error', new Error('net::ERR_INTERNET_DISCONNECTED')); assert.match(f.stop.getState().error, /^GitHub could not be reached/);
+    f.updater.emit('error', new Error(`404 Not Found.\n${'header '.repeat(400)}`)); assert.equal(f.stop.getState().error, '404 Not Found');
+    assert.equal(f.calls.warnings.length, 2);
+  } finally { f.stop(); }
+});
+
 test('installer exceptions and emitted errors roll back shutdown locks and allow retry', async () => {
   for (const emitted of [false, true]) {
     let locked = false, rollbacks = 0;

@@ -268,7 +268,7 @@ function runPhase() {
           answer = 1; await press('#stats-reset'); await until(`$('stats-cards').querySelector('strong').textContent === '0'`);
         });
         await feature('Auto-Trash asks first, then moves only the original', async () => {
-          await empty(); await settings('files'); answer = 0; await set('pref-trashOriginals', true); await press('#settings-save'); await until(`/not enabled/.test($('message').textContent)`); await press('#dismiss-message');
+          await empty(); await settings('files'); answer = 0; await set('pref-trashOriginals', true); await press('#settings-save'); await until(`/^Auto-Trash was not enabled/.test($('message').textContent)`); await press('#dismiss-message');
           answer = 1; await save(); await queue(); await until(`!$('trash-warning').hidden`);
           await run(`performProfile({ type: 'save', id: setupData.library.activeId, name: 'Walk', settings: { ...setupData.newProfileDefaults, rules: [{ source: 'dts', scope: 'any', target: 'ac3' }] } })`);
           const file = movie(path.join(media, 'Trash me.mkv'), [6, 'dca', 'eng']); await add(file); await convert();
@@ -279,7 +279,8 @@ function runPhase() {
         });
         await feature('Watch folder adds a finished download by itself', async () => {
           await settings('files'); picked = [watched]; await press('#settings-pick-watch'); await until(`$('settings-watch-folder').textContent === ${JSON.stringify(watched)}`); await set('pref-watchEnabled', true); await save();
-          movie(path.join(watched, 'Arrived.mkv'), [6, 'dca', 'eng']); await until(`!!${job('Arrived.mkv')}`, 'the watched file'); await idle();
+          movie(path.join(watched, 'Show', 'Arrived.mkv'), [6, 'dca', 'eng']); await until(`!!${job('Arrived.mkv')}`, 'the watched file'); await idle();
+          assert.equal(await run(`${job('Arrived.mkv')}.relativeDirectory`), 'Show');
           assert.equal(await run(`${job('Arrived.mkv')}.output || ''`), ''); await settings('files'); await press('#settings-clear-watch'); await save(); assert.equal(await get('pref-watchEnabled'), false); await empty();
         });
         await feature('Every theme can be picked', async () => {
@@ -307,8 +308,9 @@ function runPhase() {
         });
         await feature('Edit the active profile from Settings', async () => { await press('[data-settings=audio]'); await press('#settings-edit-profile'); await until(`!$('setup').hidden && $('profile-name').value === 'Walk'`); await press('#setup-cancel'); await until(`!$('workspace').hidden`); });
         // Left for the second launch: two movies on a drive that gets unplugged and one whose new file is deleted.
-        await feature('Leave three finished movies for the next launch', async () => {
-          await settings('files'); await set('pref-clearCompletedOnRestart', false); await save(); await add(movie(path.join(media, 'Deleted.mkv'), [6, 'dca', 'eng'])); await convert(); const file = await run(`${job('Deleted.mkv')}.output`);
+        await feature('Leave three finished movies and a used watch folder for the next launch', async () => {
+          await settings('files'); picked = [watched]; await press('#settings-pick-watch'); await until(`$('settings-watch-folder').textContent === ${JSON.stringify(watched)}`); await set('pref-watchEnabled', true); await save();
+          await until(`!!${job('Arrived.mkv')}`, 'the watched file'); await idle(); await empty(); await settings('files'); await set('pref-clearCompletedOnRestart', false); await save(); await add(movie(path.join(media, 'Deleted.mkv'), [6, 'dca', 'eng'])); await convert(); const file = await run(`${job('Deleted.mkv')}.output`);
           picked = [folder('drive')]; await press('#folder'); await until(`output === ${JSON.stringify(picked[0])}`); await add(loose, path.join(media, 'Dropped.mkv')); await convert();
           fs.writeFileSync(path.join(root, 'left.json'), JSON.stringify(file));
         });
@@ -316,6 +318,10 @@ function runPhase() {
       async reopened() {
         await feature('Everything is still there after quitting', async () => {
           await until('items.size === 3', `all finished movies (saved: ${fs.readFileSync(path.join(root, 'state', 'queue.json'), 'utf8').slice(0, 600)})`); assert.deepEqual(await run(`[output, $('profile-picker').selectedOptions[0].textContent, document.documentElement.dataset.design, preferencesData.preferences.outputSuffix, !!${job('Loose.mkv')}.output]`), [path.join(root, 'drive'), 'Walk', design, '.walk', true]);
+        });
+        await feature('The watch folder adds new downloads but not ones it added before', async () => {
+          movie(path.join(watched, 'New.mkv'), [6, 'dca', 'eng']); await until(`!!${job('New.mkv')}`, 'the new download'); await idle(); assert.equal(await run('items.size'), 4);
+          await settings('files'); await press('#settings-clear-watch'); await save(); await queue();
         });
         await feature('A movie whose new file was deleted can be converted again', () => until(`!${job('Deleted.mkv')}.output && ${job('Deleted.mkv')}.status === 'Ready'`));
         await feature('An unplugged drive is reported, and one of its files can be forgotten', async () => {

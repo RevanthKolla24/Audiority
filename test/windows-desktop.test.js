@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { windowsMenu } = require('../src/windows-menu');
+const { appMenu } = require('../src/app-menu');
 const root = path.join(__dirname, '..');
 
 test('Windows native menus route actions without reload/devtools or bypassing conversion guards', () => {
-  const calls = [], menu = windowsMenu(value => calls.push(value));
+  const calls = [], menu = appMenu(value => calls.push(value), 'win32');
   const entries = menu.flatMap(item => item.submenu);
   assert.equal(entries.find(item => item.accelerator === 'Ctrl+1').label, '&Convert');
   for (const entry of entries) entry.click?.();
@@ -14,6 +14,15 @@ test('Windows native menus route actions without reload/devtools or bypassing co
   assert.equal(new Set(entries.filter(item => item.accelerator).map(item => item.accelerator)).size, 6);
   assert.ok(!entries.some(item => ['reload', 'forceReload', 'toggleDevTools'].includes(item.role)));
   assert.ok(entries.some(item => item.role === 'quit'));
+});
+
+test('the Mac menu offers the same commands with Mac shortcuts and no Reload', () => {
+  const calls = [], menu = appMenu(value => calls.push(value), 'darwin'), entries = menu.flatMap(item => item.submenu || []);
+  for (const entry of entries) entry.click?.();
+  assert.deepEqual(calls.toSorted(), ['add-files', 'add-folder', 'new-profile', 'queue', 'settings', 'statistics']);
+  assert.equal(entries.find(item => item.accelerator === 'Cmd+,').label, 'Settings…');
+  assert.ok(!entries.some(item => item.label?.includes('&') || ['reload', 'forceReload', 'toggleDevTools'].includes(item.role)));
+  for (const role of ['quit', 'close', 'hide']) assert.ok(entries.some(item => item.role === role), role);
 });
 
 test('Windows packaging preserves updater configuration and includes explicit installer DPI settings', () => {

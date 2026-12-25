@@ -47,7 +47,8 @@
     "playwright-core": "1.65.2"
   },
   "overrides": {
-    "tar": "8.0.2"
+    "tar": "8.0.2",
+    "semver@^7.0.0": "7.8.6"
   },
   "build": {
     "appId": "app.audiority.desktop",
