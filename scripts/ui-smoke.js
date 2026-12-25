@@ -882,8 +882,8 @@ app.on('browser-window-created', (_event, window) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [gapFile] });
       try { await execute(`api.pickFiles()`); } finally { dialog.showOpenDialog = dtsDialog; }
       await execute(`$('start').click()`);
-      await waitFor(`!running && [...items.values()][0].status === 'Error' && !!$('queue').querySelector('.retry-normalization')`);
-      await execute(`$('queue').querySelector('.retry-normalization').click()`);
+      await waitFor(`!running && [...items.values()][0].status === 'Error' && !!$('queue').querySelector('.file-choice')`);
+      await execute(`$('queue').querySelector('.file-choice').click()`);
       await waitFor(`!running && [...items.values()][0].status === 'Complete'`);
       assert.equal(await execute(`savedSettings.normalizeVolume && [...items.values()][0].tracks[0].skipNormalization`), true);
       await execute(`window.confirm = () => true; $('clear').click()`);

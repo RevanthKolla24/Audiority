@@ -11,6 +11,9 @@ html:root[data-design=list][data-platform] body {
   display: grid; grid-template-columns: 208px minmax(0, 1fr); height: 100vh; overflow: hidden; font-size: 14px;
 
   button, select, input:not([type=checkbox], [type=color]) { min-height: 32px; font-size: 14px; border-radius: 7px; }
+  /* Windows controls are taller than Mac ones throughout the app. */
+  &:is([data-platform=win32] body) :is(button, select, input:not([type=checkbox], [type=color])) { min-height: 36px; border-radius: 4px; }
+  &:is([data-platform=win32] body) #list-menu > summary { padding-block: 7px; border-radius: 4px; }
   button { padding: 5px 13px; }
   select, input:not([type=checkbox], [type=color]) { padding: 5px 9px; margin-top: 0; background: var(--theme-surface); }
   summary { color: var(--theme-text); font-weight: 400; font-size: 14px; }

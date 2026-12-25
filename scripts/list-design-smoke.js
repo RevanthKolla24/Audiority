@@ -137,6 +137,12 @@ app.on('browser-window-created', (_event, window) => {
       await check(`$('inspector').textContent.includes('damaged or incomplete') && !$('inspector').textContent.includes('Tool ffmpeg')`);
       await run(`[...$('inspector').querySelectorAll('.file-choice')].find(button => button.textContent === 'Convert what can be read').click()`);
       await waitFor(`!running && [...items.values()].some(item => item.name === 'Cut Short.mkv' && item.output && item.warnings.some(text => /may skip or glitch/.test(text)))`);
+      // A file that cannot be read is listed, explains itself and offers its report in the panel.
+      const broken = path.join(media, 'Broken.mkv'); fs.writeFileSync(broken, 'not media');
+      picked = [broken]; await run('api.pickFiles()');
+      await waitFor(`!importing && [...items.values()].some(item => item.inspectionFailed)`);
+      await run(`document.querySelector('[data-view=queue]').click(); ${row('Broken')}.click()`);
+      await check(`!!$('inspector').querySelector('.export-failure-report') && !!$('inspector').querySelector('.retry-inspection')`);
       assert.deepEqual(errors, []);
       console.log('List design smoke test passed: rows, keyboard, track choices, search, menu, zoom, Classic switch, conversion, removal and a damaged file.');
       clearTimeout(timeout); app.exit(0);

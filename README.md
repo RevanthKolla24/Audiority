@@ -14,7 +14,7 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 ## ✨ Key features
 
 - **Efficient DTS / Dolby Digital conversion** — profile-aware decisions, compatible DTS-core extraction and PCM stereo output.
-- **DTS → Dolby Digital mode** — add AC-3 versions of DTS/DTS-HD audio without receiver setup, retain original DTS, and move a default DTS track’s default flag to its AC-3 version. Approve downmix rules explicitly for 7.1 sources; unsupported layouts block conversion. Other audio is copied and language filtering still applies.
+- **DTS → Dolby Digital mode** — add AC-3 versions of DTS/DTS-HD audio without receiver setup, retain original DTS, and move a default DTS track’s default flag to its AC-3 version. Bigger layouts such as 7.1 get a 5.1 version, and the original always stays. Other audio is copied and language filtering still applies.
 - **Custom playback profiles** — save named receiver, player and connection setups with custom rules.
 - **Two designs** — a compact list with a side panel for the selected movie, or the Classic cards. Switch any time in Settings → Appearance.
 - **Custom themes** — 13 presets, custom palettes and theme-matched runtime window/Dock icons.
@@ -203,9 +203,13 @@ excluded and default protection is disabled, an output can intentionally contain
 audio. Original media is never modified. Re-importing or replanning uses current
 language settings; already completed outputs are not retroactively edited.
 
-### Optional text subtitle conversion
+### MP4 text subtitles and hidden streams
 
-**Settings → Privacy & updates → Processing → Convert text subtitles to SRT** defaults off. Embedded MP4 `mov_text` cannot be copied directly to MKV. With this option enabled, retained text tracks become SubRip; dialogue payloads and every cue’s timing are verified against a bounded streaming reference, and language/default/forced flags are preserved. Styling may be lost, so the source media is always retained. Without opt-in, the plan blocks with an explanation. ASS, SSA, bitmap subtitles and fonts keep their existing preservation checks.
+MKV cannot hold MP4 `mov_text` subtitles, so they become SubRip whenever a new file is made. Dialogue and every cue's timing are verified; styling may be lost. Subtitles alone never start a conversion. Hidden data streams, such as MP4 chapter text and timecodes, are left out with a note; the chapters themselves are kept. Subtitle formats MKV cannot hold wait for your choice in the queue. Auto-Trash keeps the original in all these cases.
+
+### Damaged files
+
+If the source has read errors, the job stops and says so. **Convert what can be read** makes a new file from the readable part. That file cannot be compared with its damaged source, so only its own structure and new audio are checked, the finished job says how much was recovered, and Auto-Trash keeps the original.
 
 ### Queue priority
 
@@ -304,13 +308,14 @@ Unconvertible tracks remain original with **unresolved compatibility** warnings 
 
 Create or edit a profile and choose **DTS → Dolby Digital (AC-3)** under **Conversion mode**. Save directly from this screen; receiver and playback-path setup are not required. Select an AC-3 bitrate ceiling and review the effective policy. Every DTS/DTS-HD track selected by the language policy receives an AC-3 version alongside its retained original. Other audio is copied. If the default source audio is DTS, its AC-3 counterpart becomes default; an existing non-DTS default is preserved. Files without DTS follow the existing skip/language-filter behavior.
 
-New profiles leave downmixing off. Approve explicit layout rules for 7.1 → 5.1 before converting 7.1 audio; unknown or unsupported layouts block the job. This mode never substitutes a DTS core for Dolby Digital. Manual format rules, exclusions and replacement preferences are inactive here and preserved for other modes. Original audio increases output size, and AC-3 encoding is lossy. Video and subtitle preservation and source-file/Auto-Trash safeguards remain unchanged. Actual playback still needs testing on the target device.
+Surround fitting (below) covers 7.1 and other layouts AC-3 cannot hold. With it turned off, approve explicit layout rules first; unknown or unsupported layouts then block the job. This mode never substitutes a DTS core for Dolby Digital. Manual format rules, exclusions and replacement preferences are inactive here and preserved for other modes. Original audio increases output size, and AC-3 encoding is lossy. Video and subtitle preservation and source-file/Auto-Trash safeguards remain unchanged. Actual playback still needs testing on the target device.
 
 #### Legacy compatibility settings (per profile)
 
 Open **Edit playback setup → Edit Advanced Audio Rules → Conversion Matrix**.
 
 - **Extract compatible DTS core** is enabled by default. Inspection runs `dca_core` on a short sample of extended DTS audio and probes the result. When the profile allows ordinary DTS, a suitable existing core is copied through that filter without another lossy encode. Output verification checks the actual codec profile, sample rate, channels and layout, compares the complete extracted payload with the source core, and decodes changed audio across its full duration before publication. A requested core with no usable inspection result remains unresolved rather than silently substituting a lossy encode; explicit DTS-core mode blocks that job. Extraction never invents a 5.1 core. Supported sources are still preserved when preservation is enabled in playback mode.
+- **Make surround sound fit the chosen format** is on by default, including for profiles saved by older versions. It applies to From → To rules and DTS → Dolby Digital mode. Rear speakers of 5.1, 5.0 and quad move to the side positions with every channel separate. Bigger layouts (6.0 to 7.1.4) are mixed to 5.1, and the original track is always kept, even in profiles that replace originals. 6.1(front) has no center speaker and is not mixed. PCM targets are not affected. Turn it off to stop and ask instead.
 - **Allow downmixing** is opt-in; the initial rule is `7.1 → 5.1(side)`. Add/edit rules for known 7.1, 6.1 and 5.1 variants to 5.1(side), 3.1 or stereo. An explicit smaller output takes priority over accepting a larger DTS core. Mixing uses FFmpeg's layout-aware resampler with matrix normalization, then an allowed encoder. DTS in the bundled build does not encode 3.1: automatic selection can fall back to AC-3, but an explicit DTS-only conversion remains unresolved. Stereo PCM remains the only PCM target. Unlisted/unknown layouts are unchanged.
 - **Never convert these formats** overrides core extraction, downmixing and per-source conversion rules. DTS and extended DTS have separate selections. Excluding E-AC-3 preserves it at any channel count, even if the receiver profile does not confirm playback; the warning remains visible.
 
@@ -360,14 +365,14 @@ In the application, the selected playback profile takes precedence over the lega
 
 Mono never becomes two-channel PCM. Stereo PCM is larger than lossy stereo, and cannot recover prior losses. DTS/AC-3 both introduce losses; this is a compatibility policy, not a perceptual quality optimizer. Source bitrates across codecs cannot determine the least-lossy result. WavPack is treated as ambiguous because it may be hybrid. No DTS-HD/Atmos encoder is included; re-encoding object-based sources may discard object metadata. DTS uses FFmpeg's experimental `dca` encoder.
 
-Capabilities are queried from the actual bundled encoders. Sample rate is preserved when supported; otherwise the plan explicitly shows resampling. In the current development build, DTS supports `5.1(side)` but not `5.1` (back-surround). Those back-surround tracks remain original rather than changing speaker positions. 7.1+ stays original. Consequently, not every output is restricted to target codecs.
+Capabilities are queried from the actual bundled encoders. Sample rate is preserved when supported; otherwise the plan explicitly shows resampling. In the current development build, DTS supports `5.1(side)` but not `5.1` (back-surround). Surround fitting handles these in DTS → Dolby Digital mode and From → To rules. In playback mode, back-surround and 7.1+ tracks stay original unless a downmix rule covers them. Consequently, not every output is restricted to target codecs.
 
 AC-3 can accept some back-surround inputs but signals side-surround on decode; those tracks are also retained to preserve exact speaker positions. AAC with an unreadable/unspecified layout is retained too. This strict safety choice means not every AAC 5.1 source will convert automatically.
 
 ### Safety and limitations
 
 - One conversion at a time, streaming via local FFmpeg processes; no whole-file loading and no uploads. CPU encoding; no GPU acceleration claim.
-- MKV output. Streams, global metadata, chapters, and compatible attachments/subtitles are mapped. Known incompatible MKV streams block the plan before conversion; other unsupported streams fail safely rather than being silently discarded. MP4 text subtitles require the explicit SRT option below.
+- MKV output. Streams, global metadata, chapters, and compatible attachments/subtitles are mapped. Known incompatible MKV streams block the plan before conversion; other unsupported streams fail safely rather than being silently discarded. MP4 text subtitles become SRT.
 - Free-space preflight is conservative, not an exact size prediction. Filesystem size limits, damaged/encrypted/DRM media, and FFmpeg decoder support still apply.
 - Output verification checks stream counts, audio codec/layout/rate, requested AC-3 bitrate, copied payload hashes and relative timing. Changed audio receives full decoding and interval coverage checks. Copied subtitles receive individual timestamp/duration checks. Lossy re-encoding changes audio samples, and playback rendering still needs checking in the intended player.
 - Embedded JPEG/PNG covers remain Matroska attachments with verified image bytes and metadata. Verification uses bounded memory and small temporary timing records, with cleanup after the checks.
@@ -462,7 +467,7 @@ A shared native Windows acceptance action tests fresh current-user installation 
 
 ### Conversion audit and normalization recovery
 
-Manual profiles also offer additional input formats such as MP2, WavPack, TTA, MLP and Windows Media Audio. An available rule still requires a decoder, a known speaker layout and safe MKV preservation. Unknown layouts block explicit requests. Preview shows the requested bitrate and estimated new audio allocation.
+Manual profiles also offer additional input formats such as MP2, WavPack, TTA, MLP and Windows Media Audio. An available rule still requires a decoder, a known speaker layout and safe MKV preservation. A 6- or 8-channel track that states no layout is read as ordinary 5.1 or 7.1, with a note and with the original kept; other unknown layouts block explicit requests. Preview shows the requested bitrate and estimated new audio allocation.
 
 If normalization changes internal audio timing, the job fails before publication and offers **Retry without normalization**. That action retries only the affected file, retains its source-bound override across restart and leaves the saved profile intact. Converted and retained streams still receive full verification.
 
