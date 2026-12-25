@@ -189,7 +189,7 @@ function fixture(overrides = {}) {
   const updater = new EventEmitter();
   const calls = { checks: 0, installs: 0, prepared: 0, dialogs: [], pages: [], warnings: [] };
   updater.checkForUpdates = async () => { calls.checks++; };
-  updater.quitAndInstall = (silent, restart) => { assert.equal(silent, false); assert.equal(restart, true); calls.installs++; };
+  updater.quitAndInstall = (silent, restart) => { assert.equal(silent, true); assert.equal(restart, true); calls.installs++; };
   const options = {
     startupDelayMs: 0, app: { isPackaged: true }, updater, platform: 'win32',
     dialog: { showMessageBox: async value => { calls.dialogs.push(value); return { response: 0 }; } },

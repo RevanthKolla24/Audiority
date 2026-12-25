@@ -68,7 +68,7 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
       const result = await dialog.showMessageBox({
         type: 'info', title: 'Audiority update',
         message: `Audiority ${info.version} ${mac ? 'is available' : 'is ready to install'}.`,
-        detail: mac ? 'This macOS build is unsigned. Download and install the new version manually from the official release page.' : 'Installation will close Audiority. Your queue will be saved. Windows may request administrator permission.',
+        detail: mac ? 'This macOS build is unsigned. Download the new version from the release page, open the file and choose Install.' : 'Audiority closes, installs the update and opens again by itself. Your queue will be saved. Windows may ask for permission.',
         buttons: [mac ? 'Open release page' : 'Install and restart', 'Later'],
         defaultId: 1, cancelId: 1
       });
@@ -77,7 +77,7 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
       if (mac) { dismissed = true; await shell.openExternal(releasesPage); }
       // A newer version may have replaced this one while the question was open.
       else if (pending?.version !== info.version || isBusy()) return;
-      else if (await prepareInstall()) { publish({ status: 'installing', error: '', canInstall: false }); updater.quitAndInstall(false, true); }
+      else if (await prepareInstall()) { publish({ status: 'installing', error: '', canInstall: false }); updater.quitAndInstall(true, true); }
     } catch (error) { dismissed = true; report(error); }
     finally { prompting = false; }
   };

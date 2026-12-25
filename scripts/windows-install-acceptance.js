@@ -13,10 +13,21 @@ async function installationState() {
   const result = await execute(powershell(), [...scriptArgs, path.join(__dirname, 'windows-install-state.ps1')], { windowsHide: true, timeout: 30000 });
   return JSON.parse(result.stdout.trim() || '[]');
 }
-async function nsis(installer, { scope = 'default', directory } = {}) {
+async function nsis(installer, { scope = 'default', directory, update = false } = {}) {
   const args = [...scriptArgs, path.join(__dirname, 'invoke-nsis.ps1'), '-Installer', installer, '-Scope', scope];
   if (directory) args.push('-Directory', directory);
+  if (update) args.push('-Update');
   await execute(powershell(), args, { windowsHide: true, timeout: 150000, maxBuffer: 1024 * 1024 });
+}
+// The updater promises to reopen Audiority without a click.
+async function assertReopened(executable) {
+  const query = `Get-CimInstance Win32_Process -Filter "Name='Audiority.exe'" | Where-Object { $_.ExecutablePath -eq '${executable.replaceAll("'", "''")}' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.ProcessId }`;
+  const find = async () => (await execute(powershell(), ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true, timeout: 30000 })).stdout.trim().split(/\s+/).filter(Boolean);
+  let ids = [];
+  for (const end = Date.now() + 60000; !ids.length && Date.now() < end;) { ids = await find(); if (!ids.length) await sleep(500); }
+  assert.equal(ids.length, 1, 'The updated app must open again by itself.');
+  await sleep(3000);
+  await execute(path.join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/PID', ids[0], '/T', '/F'], { windowsHide: true });
 }
 async function uninstall(directory) {
   const files = (await fs.readdir(directory)).filter(name => /^Uninstall .*\.exe$/i.test(name));
@@ -66,7 +77,8 @@ async function windowsInstallAcceptance({ installer, baselineUser, baselineMachi
       report.tests.push({ scope, updater: await windowsUpdateAcceptance(executable, profile, path.dirname(installer), version) });
       // No scope or /D override: the new per-user-default installer must detect
       // the existing scope and preserve its chosen installation directory.
-      await nsis(installer);
+      await nsis(installer, { update: true });
+      await assertReopened(executable);
       await assertScope(installed, registry, version);
       await packagedAcceptance(executable, profile, { verifyExisting: true, expectedVersion: version });
       report.tests.push(`${scope} upgrade preserved installation scope/location and application data`);

@@ -490,7 +490,6 @@ $('pause').addEventListener('click', () => safe(async () => {
   finally { pauseRequestPending = false; render(); }
 }));
 api.onUpdate(update => {
-  if (update.type === 'queue-reset') { items.clear(); expandedTracks.clear(); if (typeof selectedJobs !== 'undefined') selectedJobs.clear(); if (typeof invalidateDiagnosticPreview === 'function') invalidateDiagnosticPreview(); render(); return; }
   if (update.type === 'startup-state') { renderStartupState(update.state); return; }
   if (update.type === 'recovery-busy') {
     recoveryBusy = update.value;
