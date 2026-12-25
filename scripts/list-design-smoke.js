@@ -33,7 +33,10 @@ app.on('browser-window-created', (_event, window) => {
   };
   const row = name => `[...$('list').tBodies[0].rows].find(row => row.cells[0].textContent.includes('${name}'))`;
   const key = (name, extra = '') => run(`void document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true, cancelable: true${extra} }))`);
-  const contained = `(() => { const wide = document.documentElement.scrollWidth <= innerWidth + 1; return wide && [...document.querySelectorAll('#list-tools button, #list-menu > summary, #start, #folder, #inspector select')].filter(node => node.offsetParent).every(node => { const box = node.getBoundingClientRect(); return box.left >= -1 && box.right <= innerWidth + 1; }); })()`;
+  // Names every control outside the window, so a failure on another system explains itself.
+  const outside = `[...(document.documentElement.scrollWidth > innerWidth + 1 ? ['page is ' + document.documentElement.scrollWidth + ' wide in ' + innerWidth] : []),
+    ...[...document.querySelectorAll('#list-tools button, #list-menu > summary, #start, #folder, #inspector select')].filter(node => node.checkVisibility({ contentVisibilityAuto: true })).map(node => [node.id || node.textContent.slice(0, 20), node.getBoundingClientRect()])
+      .filter(([, box]) => box.left < -1 || box.right > innerWidth + 1).map(([name, box]) => name + ' ' + Math.round(box.left) + '–' + Math.round(box.right) + ' in ' + innerWidth)]`;
   window.webContents.once('did-finish-load', async () => {
     try {
       const files = [movie('Harbor Lights S01E01.mkv', [6, 'dca', 'eng']), movie('Harbor Lights S01E02.mkv', [6, 'dca', 'eng'], [2, 'aac', 'eng']),
@@ -83,11 +86,18 @@ app.on('browser-window-created', (_event, window) => {
       await run(`$('list-menu').open = true`);
       await check(`$('clear-completed').offsetParent !== null && $('refresh-preview').closest('details').offsetParent !== null`);
       await run(`document.body.click()`); await check(`!$('list-menu').open`);
+      // The smallest allowed window is the hardest case, and smaller displays start there.
+      const size = window.getSize(); window.setSize(960, 680);
+      await check(`$('import-folder').offsetParent !== null`);
       for (const zoom of [1, 1.5, 2, 3]) {
         window.webContents.setZoomFactor(zoom); await new Promise(resolve => setTimeout(resolve, 150));
-        assert.equal(await run(contained), true, `Controls leave the window at ${zoom * 100}% zoom`);
+        for (const open of [false, true]) {
+          await run(`$('list-menu').open = ${open}`);
+          assert.deepEqual(await run(outside), [], `Controls leave the window at ${zoom * 100}% zoom, menu ${open ? 'open' : 'closed'}`);
+        }
       }
       window.webContents.setZoomFactor(1);
+      await run(`$('list-menu').open = false`); window.setSize(...size);
 
       // Classic and back: same queue, shared controls return to their places.
       await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);

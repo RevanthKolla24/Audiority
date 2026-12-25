@@ -148,8 +148,10 @@ html:root[data-design=list][data-platform].compact body #list tbody > tr > * { p
     grid-template-columns: 176px minmax(0, 1fr);
     main.with-inspector { padding-right: 256px; }
     #inspector { width: 256px; padding: 16px 14px; }
-    #list :is(th, td):nth-child(4), #import-folder { display: none; }
-    #list-search { flex-basis: 110px; }
+    #list :is(th, td):nth-child(4) { display: none; }
+    #list-search { flex: 0 1 96px; min-width: 60px; }
+    #list-tools, .import-controls { gap: 6px; }
+    #list-tools button, #list-menu > summary { padding-inline: 9px; }
   }
 }
 /* Large text or browser zoom: stack the panel under the list and let the page scroll. */
@@ -160,7 +162,10 @@ html:root[data-design=list][data-platform].compact body #list tbody > tr > * { p
     main { height: auto; overflow: visible; }
     main.with-inspector { padding-right: 0; }
     main > header, #list-tools, .import-controls, .convert-bar { flex-wrap: wrap; padding-block: 8px; }
-    #import-folder { display: inline-block; }
+    /* The menu spans the window here, so it cannot start past the left edge. */
+    main > header { position: relative; }
+    #list-tools, #list-menu { position: static; }
+    #list-menu > :not(summary) { left: 8px; right: 8px; width: auto; max-width: none; min-width: 0; }
     #workspace:not([hidden]) { display: block; }
     #inspector { position: static; width: auto; border-left: 0; border-top: 1px solid var(--theme-border); }
     #list :is(th, td):nth-child(2) { display: none; }
