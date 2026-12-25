@@ -19,13 +19,35 @@ static int failure(DWORD error) {
   fprintf(stderr, "{\"code\":\"%s\",\"nativeCode\":%lu}\n", code, (unsigned long)error);
   return 1;
 }
+static int file_id(HANDLE file, unsigned long long *id) {
+  BY_HANDLE_FILE_INFORMATION info;
+  if (file == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(file, &info)) return 0;
+  *id = ((unsigned long long)info.nFileIndexHigh << 32) | info.nFileIndexLow; return 1;
+}
+static HANDLE open_attributes(const wchar_t *file) {
+  return CreateFileW(file, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+}
 int wmain(int argc, wchar_t **argv) {
   if (argc == 2 && wcscmp(argv[1], L"--version") == 0) {
     puts("{\"protocol\":1,\"target\":\"" TARGET "\",\"arch\":\"" ARCH "\"}"); return 0;
   }
   if (argc != 4 || wcscmp(argv[1], L"rename-exclusive") != 0) return failure(ERROR_INVALID_PARAMETER);
+  /* exFAT and FAT derive a file's ID from its directory entry, so a rename can
+   * change it. One handle held across the move proves which file moved. */
+  HANDLE moved = open_attributes(argv[2]), named;
+  unsigned long long from = 0, to = 0, destination = 0;
+  int known = file_id(moved, &from);
   if (!MoveFileExW(argv[2], argv[3], 0)) return failure(GetLastError());
-  puts("{\"ok\":true}"); return 0;
+  if (known) {
+    named = open_attributes(argv[3]);
+    known = file_id(moved, &to) && file_id(named, &destination) && to == destination;
+    if (named != INVALID_HANDLE_VALUE) CloseHandle(named);
+  }
+  if (moved != INVALID_HANDLE_VALUE) CloseHandle(moved);
+  if (known) printf("{\"ok\":true,\"from\":\"%llu\",\"to\":\"%llu\"}\n", from, to);
+  else puts("{\"ok\":true}");
+  return 0;
 }
 #else
 #include <sys/stdio.h>

@@ -26,7 +26,7 @@ function invokeHelper(binary, args, signal) {
       let details; try { details = JSON.parse(stderr); } catch { /* Keep a useful startup error. */ }
       reject(Object.assign(new Error(`Safe publication failed: ${details?.code || error.message}`, { cause: error }), { code: details?.code || error.code, nativeCode: details?.nativeCode }));
     } else {
-      try { const result = JSON.parse(stdout); if (result.ok !== true) throw new Error('Invalid publication helper response.'); resolve(); }
+      try { const result = JSON.parse(stdout); if (result.ok !== true) throw new Error('Invalid publication helper response.'); resolve(result); }
       catch (error) { reject(error); }
     }
   }));
@@ -34,7 +34,7 @@ function invokeHelper(binary, args, signal) {
 async function renameExclusive(source, destination, { helperPath = publicationHelperPath(), signal } = {}) {
   if (path.resolve(path.dirname(source)) !== path.resolve(path.dirname(destination))) throw Object.assign(new Error('Publication requires staging in the destination directory.'), { code: 'EXDEV' });
   const names = [source, destination].map(file => process.platform === 'win32' ? path.toNamespacedPath(file) : file);
-  await invokeHelper(helperPath, ['rename-exclusive', ...names], signal);
+  return invokeHelper(helperPath, ['rename-exclusive', ...names], signal);
 }
 function stableIdentity(expected, current) {
   return !!expected && current?.isFile() && !current.isSymbolicLink() && ['dev', 'ino', 'size', 'mtimeMs'].every(key => current[key] === expected[key]);
@@ -82,26 +82,33 @@ async function recoverPublicationIntents(items, io = fs) {
   }
   return warnings;
 }
+// Windows changes a file's ID when renaming it on exFAT or FAT. Accept a new ID
+// only when the helper held our recorded file open across that rename.
+function movedIdentity(expected, moved) {
+  if (moved?.from !== expected.fileId.ino || !/^\d{1,20}$/.test(moved.to)) return expected;
+  return { identity: { ...expected.identity, ino: Number(moved.to) }, fileId: { ...expected.fileId, ino: moved.to } };
+}
+// Returns the destination and the identity that proves it is the verified file.
 async function publishOutput(temp, directory, basename, { io = fs, signal, suffix = '.mkv', maxNames = MAX_NAMES, helperPath, rename = renameExclusive, onIntent = async () => {}, allowEmpty = false, expected } = {}) {
   if (expected) await assertSnapshot(temp, expected, io);
   const source = await io.lstat(temp);
   if (!source.isFile() || source.isSymbolicLink()) throw new Error('Publication staging must be a regular file.');
   const identity = publicationSnapshot(source, allowEmpty);
   const fileId = await fileIdentity(temp, io);
-  let renameOnly = false;
+  let renameOnly = false, published = expected || { identity, fileId };
   for (let i = 0; i < maxNames; i++) {
     if (signal?.aborted) throw Object.assign(new Error('Cancelled'), { publicationUnpublished: true });
     const destination = path.join(directory, outputName(basename, i, suffix));
     const intent = { temporaryOutput: temp, destination, identity, fileId, ...(allowEmpty ? { allowEmpty: true } : {}) };
-    try { await onIntent(intent); await assertSnapshot(temp, expected || { identity, fileId }, io); }
+    try { await onIntent(intent); await assertSnapshot(temp, published, io); }
     catch (error) { error.publicationUnpublished = true; throw error; }
     try {
       if (!renameOnly) {
         try {
           if (signal?.aborted) throw new Error('Cancelled');
           await io.link(temp, destination);
-          await assertSnapshot(destination, expected || { identity, fileId }, io, { publication: true });
-          return { destination, copied: false, method: 'link' };
+          await assertSnapshot(destination, published, io, { publication: true });
+          return { destination, published, copied: false, method: 'link' };
         }
         catch (error) {
           if (error.code === 'EEXIST') continue;
@@ -118,7 +125,7 @@ async function publishOutput(temp, directory, basename, { io = fs, signal, suffi
           if (state.state !== 'unpublished') throw Object.assign(new Error('Publication identity changed during retry.'), { publicationAmbiguous: true });
         }
         if (signal?.aborted) throw new Error('Cancelled');
-        try { await rename(temp, destination, { helperPath, signal }); }
+        try { published = movedIdentity(published, await rename(temp, destination, { helperPath, signal })); }
         catch (error) {
           if (error.code === 'EEXIST') throw error;
           const state = await inspectPublicationIntent(intent, io);
@@ -126,13 +133,13 @@ async function publishOutput(temp, directory, basename, { io = fs, signal, suffi
           error.publicationAmbiguous = state.state !== 'unpublished'; throw error;
         }
       }, { signal, retryable: error => !error.publicationAmbiguous && ['EPERM', 'EACCES', 'EBUSY'].includes(error.code) });
-      await assertSnapshot(destination, expected || { identity, fileId }, io, { publication: true });
-      return { destination, copied: false, method: 'rename', ...(recovered ? { recovered: true } : {}) };
+      await assertSnapshot(destination, published, io, { publication: true });
+      return { destination, published, copied: false, method: 'rename', ...(recovered ? { recovered: true } : {}) };
     } catch (error) {
       if (error.code === 'EEXIST') continue;
       // Cancellation/pipe failure can arrive after the filesystem committed the move.
       const result = await inspectPublicationIntent(intent, io);
-      if (result.state === 'published' && error.code !== 'EOUTPUT_CHANGED') return { destination, copied: false, method: 'rename', recovered: true };
+      if (result.state === 'published' && error.code !== 'EOUTPUT_CHANGED') return { destination, published, copied: false, method: 'rename', recovered: true };
       throw Object.assign(new Error(`Cannot safely publish output: ${error.message}`, { cause: error }), { code: error.code, publicationUnpublished: result.state === 'unpublished' });
     }
   }
@@ -146,7 +153,8 @@ async function checkPublicationSupport(directory, { helperPath, signal } = {}) {
     await fs.writeFile(source, 'publication probe', { flag: 'wx', mode: 0o600 });
     identity = validateIdentity(await fs.lstat(source));
     fileId = await fileIdentity(source);
-    await publishOutput(source, directory, path.basename(destination), { suffix: '', maxNames: 1, helperPath, signal, expected: { identity, fileId } });
+    const { published } = await publishOutput(source, directory, path.basename(destination), { suffix: '', maxNames: 1, helperPath, signal, expected: { identity, fileId } });
+    ({ identity, fileId } = published);
   } catch (error) {
     throw Object.assign(new Error(`Output folder cannot safely publish files: ${error.message}. Prepare the native publication helper or choose another destination.`, { cause: error }), { code: error.code });
   } finally {

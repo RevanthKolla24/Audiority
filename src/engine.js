@@ -64,8 +64,8 @@ async function publishSidecar(sidecar, target, { signal, io = fs, hash = hashFil
     if (digest !== await hash(temp, signal)) throw new Error(`Subtitle copy verification failed: ${target}`);
     if (!sameSource(before, await sourceIdentity(sidecar.file))) throw new Error('Subtitle source changed during copying.');
     await assertSnapshot(temp, expected, io);
-    await publishOutput(temp, path.dirname(target), path.basename(target), { io, signal, helperPath, suffix: '', maxNames: 1, allowEmpty: true, expected });
-    await assertSnapshot(target, expected, io, { publication: true });
+    const { published } = await publishOutput(temp, path.dirname(target), path.basename(target), { io, signal, helperPath, suffix: '', maxNames: 1, allowEmpty: true, expected });
+    await assertSnapshot(target, published, io, { publication: true });
     record = { file: sidecar.file, output: target, identity: before, hash: digest };
     return record;
   } finally {
@@ -690,7 +690,7 @@ class Engine {
       onStage('Publishing', 'Publishing verified output…');
       activity.start('publication');
       const publicationStarted = performance.now();
-      const { destination } = await publishOutput(temp, directory, basename, { signal, helperPath: this.helperPath, onIntent: onPublicationIntent, expected });
+      const { destination, published } = await publishOutput(temp, directory, basename, { signal, helperPath: this.helperPath, onIntent: onPublicationIntent, expected });
       // NTFS can defer the change time from removing a hard link until the
       // last reader of the private name closes. Keep the handle through
       // cleanup, then recheck the verified file before saving its identity.
@@ -702,7 +702,7 @@ class Engine {
       }
       await reader.close();
       reader = undefined;
-      await assertSnapshot(destination, expected, fs, { publication: true });
+      await assertSnapshot(destination, published, fs, { publication: true });
       const outputSnapshot = await sourceIdentity(destination);
       // Cleanup trouble must not prevent the published destination being recorded.
       const temporaryOutputSnapshot = cleanupWarning ? await sourceIdentity(temp).catch(() => undefined) : undefined;
@@ -731,7 +731,7 @@ class Engine {
       timings.publication = (performance.now() - publicationStarted) / 1000;
       timings.total = (performance.now() - started) / 1000;
       onProgress(1);
-      await assertSnapshot(destination, { identity: outputSnapshot, fileId: expected.fileId });
+      await assertSnapshot(destination, { identity: outputSnapshot, fileId: published.fileId });
       conversionResult = { protectSource: unconfirmedPcmLayout, output: destination, warnings, sidecars, verifiedSidecars, sourceSnapshot, outputSnapshot, outputBytes: outputSnapshot.size, timings, verificationMetrics: { packetScans: coverage.packetScans }, conversionReport };
       return conversionResult;
     } catch (error) {

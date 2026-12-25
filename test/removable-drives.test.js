@@ -23,11 +23,13 @@ async function mountDrive(root, format) {
     return { mount, detach: () => run('/usr/bin/hdiutil', ['detach', '-force', '-quiet', mount]) };
   }
   const image = path.join(root, 'drive.vhd'), script = path.join(root, 'diskpart.txt');
-  const letter = [...'RSTUVWXY'].find(value => !existsSync(`${value}:\\`));
-  const diskpart = async lines => { await fs.writeFile(script, lines.join('\r\n')); await run('diskpart.exe', ['/s', script]); };
-  await diskpart([`create vdisk file="${image}" maximum=300 type=expandable`, `select vdisk file="${image}"`, 'attach vdisk',
-    'create partition primary', `format fs=${format.toLowerCase()} label=AUDTEST quick`, `assign letter=${letter}`]);
-  return { mount: `${letter}:\\`, detach: () => diskpart([`select vdisk file="${image}"`, 'detach vdisk']) };
+  const powershell = command => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${command}`]);
+  await fs.writeFile(script, `create vdisk file="${image}" maximum=300 type=expandable\r\n`);
+  await run('diskpart.exe', ['/s', script]);
+  const { stdout } = await powershell(`$disk = Mount-DiskImage -ImagePath '${image}' -NoDriveLetter -PassThru | Get-DiskImage | Get-Disk; Initialize-Disk -Number $disk.Number -PartitionStyle MBR; $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter; $null = $part | Format-Volume -FileSystem ${format} -NewFileSystemLabel AUDTEST -Confirm:$false; $part.DriveLetter`);
+  const letter = stdout.trim();
+  if (!/^[A-Z]$/.test(letter)) throw new Error(`Test drive has no letter: ${letter}`);
+  return { mount: `${letter}:\\`, detach: () => powershell(`$null = Dismount-DiskImage -ImagePath '${image}'`) };
 }
 
 for (const format of ['exFAT', 'FAT32']) test(`${format} drives receive verified conversions without replacing files or leaving partial output`, { skip, timeout: 120000 }, async () => {
