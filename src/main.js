@@ -400,7 +400,9 @@ app.whenReady().then(async () => {
         if (confirmation.response !== 1) throw new Error('Auto-Trash was not enabled. Settings were not saved.');
         if (queueQuitPending) throw new Error('Application shutdown is in progress.');
       }
-      if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled || next.outputSuffix !== preferences.outputSuffix) { watcher.reset(); savedWatchMemory = ''; }
+      if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled) { watcher.reset(); savedWatchMemory = ''; }
+      // One last look under the old name, so files converted a moment ago are remembered too.
+      if (next.watchEnabled && next.outputSuffix !== preferences.outputSuffix) await watcher.scan(next.watchFolder, { outputSuffix: preferences.outputSuffix }).catch(() => {});
       const purgeFilenames = preferences.storeFilenames && !next.storeFilenames;
       const planningChanged = ['allowedLanguages', 'keepDefaultTrack', 'keepOriginal'].some(key => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
       preferences = await saveState(app.getPath('userData'), 'app-settings.json', next, validatePreferences);

@@ -33,6 +33,8 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 Packaged applications check GitHub Releases at startup. Windows downloads newer
 installers in the background and offers **Install and restart** once work is idle.
 Installation saves the queue first. Current-user installs normally update without administrator permission; existing all-users installs retain their scope and may request elevation.
+Checks continue every four hours, so a newer version replaces one that is waiting.
+A download that receives nothing for three minutes is cancelled and can be retried.
 Choose **Later** to continue without installing; ordinary quits do not install updates.
 
 Unsigned macOS builds check for new versions but do not download or install them
@@ -129,7 +131,8 @@ can still appear stable: this is not a guarantee that copying has finished.
 Generated outputs are skipped. Input symlinks are followed and canonical targets
 are deduplicated; the watch root itself must remain a real directory. Files that were
 added once are remembered between launches, so converted and cleared movies do not
-come back; a file that changes counts as new. Changing the watch folder or turning
+come back; a file that changes counts as new. Converted files stay
+recognized after the output suffix changes. Changing the watch folder or turning
 it off and on resets that memory. Show and season folders inside the watch folder
 are kept when that setting is on. Imports use the active profile and the usual inspection
 pipeline. Conversions are **not automatically started**. Watching only runs while

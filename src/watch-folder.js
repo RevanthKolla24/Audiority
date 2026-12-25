@@ -16,8 +16,8 @@ class WatchFolder {
     try { stat = await fs.lstat(folder); }
     catch (error) { throw new Error('The folder can’t be opened. Reconnect its drive, or choose another folder in Settings.', { cause: error }); }
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Watch folder must be a real directory.');
-    const current = new Map(), ready = [];
-    for await (const candidate of discoverMedia([folder], options)) {
+    const current = new Map(), ready = [], outputs = [];
+    for await (const candidate of discoverMedia([folder], { ...options, onGenerated: file => outputs.push(file) })) {
       if (!/\.mkv$/i.test(candidate.file)) continue;
       let info;
       // Downloads are renamed or removed at any moment; the next scan sees the result.
@@ -27,6 +27,11 @@ class WatchFolder {
       current.set(key, stamp);
       // Show and season folders are kept, but not the name of the watched folder itself.
       if (info.size > 0 && this.previous.get(key) === stamp && this.added.get(key) !== stamp) ready.push({ file: candidate.file, relativeDirectory: candidate.relativeDirectory.split(path.sep).slice(1).join(path.sep) });
+    }
+    // Converted files are recognized by their name, so remember them before that name setting changes.
+    for (const file of outputs) {
+      if (!/\.mkv$/i.test(file)) continue;
+      try { const info = await fs.stat(file), key = fileKey(file), stamp = `${info.size}:${info.mtimeMs}`; if (info.isFile()) { current.set(key, stamp); this.added.set(key, stamp); } } catch { /* Moved away since. */ }
     }
     this.previous = current;
     // Forget removed files after a successful scan; a failed scan keeps history.

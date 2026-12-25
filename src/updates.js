@@ -7,7 +7,7 @@
 const releasesPage = 'https://github.com/RevanthKolla24/Audiority/releases/latest';
 
 // Receives OS services and queue guards; returns a shutdown cleanup function.
-function startUpdates({ app, updater, dialog, shell, platform = process.platform, isBusy, prepareInstall, rollbackInstall = () => {}, onState = () => {}, warn = console.warn, startupDelayMs = 1000 }) {
+function startUpdates({ app, updater, dialog, shell, platform = process.platform, isBusy, prepareInstall, rollbackInstall = () => {}, onState = () => {}, warn = console.warn, startupDelayMs = 1000, stallMs = 3 * 60 * 1000 }) {
   const supported = app.isPackaged && ['darwin', 'win32'].includes(platform);
   let state = { status: supported ? 'idle' : 'disabled', version: '', percent: 0, error: '' };
   const publish = change => { state = { ...state, ...change }; onState(state); };
@@ -18,13 +18,27 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
     return disabled;
   }
   let stopped = false, pending = null, prompting = false, dismissed = false, checking = null, lastCheck = 0;
-  let timer;
+  let timer, stallTimer, cancelDownload, offered = '';
+  // The updater's own time limit never fires inside Electron, so a silent server would hang it.
+  const watchDownload = () => {
+    clearTimeout(stallTimer);
+    if (stopped || state.status !== 'downloading') return;
+    stallTimer = setTimeout(() => {
+      if (stopped || state.status !== 'downloading') return;
+      const cancel = cancelDownload; cancelDownload = null;
+      report(new Error('The download stopped responding'));
+      cancel?.();
+    }, stallMs);
+    stallTimer.unref?.();
+  };
+  // Each version is offered once; Later stays Later until a newer one arrives.
+  const wait = info => { if (info.version !== offered) dismissed = false; offered = info.version; pending = info; };
   const schedule = delay => { clearTimeout(timer); if (!stopped) { timer = setTimeout(tick, delay); timer.unref?.(); } };
   const tick = async () => {
     if (stopped) return;
     if (isBusy()) { schedule(30000); return; }
     await offer();
-    if (!pending && Date.now() - lastCheck >= 4 * 60 * 60 * 1000) await check();
+    if (Date.now() - lastCheck >= 4 * 60 * 60 * 1000) await check();
     schedule(pending ? 30000 : Math.max(1000, lastCheck + 4 * 60 * 60 * 1000 - Date.now()));
   };
   updater.autoDownload = platform === 'win32';
@@ -61,16 +75,23 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
       if (stopped) return;
       if (result.response !== 0) { dismissed = true; return; }
       if (mac) { dismissed = true; await shell.openExternal(releasesPage); }
-      else if (isBusy()) pending = info;
+      // A newer version may have replaced this one while the question was open.
+      else if (pending?.version !== info.version || isBusy()) return;
       else if (await prepareInstall()) { publish({ status: 'installing', error: '', canInstall: false }); updater.quitAndInstall(false, true); }
-      else pending = info;
     } catch (error) { dismissed = true; report(error); }
     finally { prompting = false; }
   };
-  const available = info => { publish({ status: platform === 'win32' ? 'downloading' : 'available', version: info.version, error: '', percent: 0 }); if (platform === 'darwin') { pending = info; dismissed = false; void offer(); schedule(30000); } };
-  const downloaded = info => { if (platform === 'win32') { pending = info; dismissed = false; publish({ status: 'ready', version: info.version, percent: 100, error: '' }); void offer(); schedule(30000); } };
-  const progress = info => publish({ status: 'downloading', percent: Math.max(0, Math.min(100, Number(info.percent) || 0)) });
-  const notAvailable = () => publish({ status: 'current', error: '' });
+  const available = info => {
+    // Windows downloads first. Until that finishes, nothing older can be installed.
+    if (platform === 'win32') { pending = null; publish({ status: 'downloading', version: info.version, error: '', percent: 0, canInstall: false }); watchDownload(); return; }
+    wait(info); publish({ status: 'available', version: info.version, error: '', percent: 0 }); void offer(); schedule(30000);
+  };
+  const downloaded = info => {
+    if (platform !== 'win32') return;
+    clearTimeout(stallTimer); wait(info); publish({ status: 'ready', version: info.version, percent: 100, error: '' }); void offer(); schedule(30000);
+  };
+  const progress = info => { publish({ status: 'downloading', percent: Math.max(0, Math.min(100, Number(info.percent) || 0)) }); watchDownload(); };
+  const notAvailable = () => { pending = null; publish({ status: 'current', error: '', canInstall: false }); };
   updater.on('error', report);
   updater.on('update-available', available);
   updater.on('update-downloaded', downloaded);
@@ -78,14 +99,16 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
   updater.on('update-not-available', notAvailable);
   const check = async () => {
     if (stopped || checking || state.status === 'downloading' || state.status === 'installing') return state;
-    if (pending) { publish({ status: platform === 'win32' ? 'ready' : 'available', error: '' }); return state; }
     lastCheck = Date.now(); publish({ status: 'checking', error: '' });
     // The check resolves before the Windows download. Handle both promises
     // directly and let offer() prompt only when the queue is idle.
     checking = Promise.resolve().then(async () => {
       if (stopped) return;
       const result = await updater.checkForUpdates();
-      result?.downloadPromise?.catch(report);
+      const cancel = () => result.cancellationToken?.cancel();
+      cancelDownload = cancel;
+      // A download cancelled for going silent has already been reported.
+      result?.downloadPromise?.catch(error => { if (cancelDownload === cancel) report(error); });
     }).catch(report);
     try { await checking; } finally { checking = null; }
     return state;
@@ -94,7 +117,7 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
   // Let queue recovery and the first paint finish before background networking.
   schedule(startupDelayMs);
   const stop = () => {
-    stopped = true; clearTimeout(timer);
+    stopped = true; clearTimeout(timer); clearTimeout(stallTimer);
     // Keep the quiet error listener: an in-flight network request may fail on quit.
     updater.removeListener('update-available', available);
     updater.removeListener('update-downloaded', downloaded);

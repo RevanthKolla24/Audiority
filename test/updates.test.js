@@ -75,6 +75,57 @@ test('Install explains why it has to wait, and errors stay readable', async () =
   } finally { f.stop(); }
 });
 
+test('a newer version replaces one that is waiting, and Later is asked once per version', async () => {
+  for (const platform of ['win32', 'darwin']) {
+    const asked = [];
+    const f = fixture({ platform, dialog: { showMessageBox: async value => { asked.push(value.message.match(/[\d.]+\d/)[0]); return { response: 1 }; } } });
+    const publish = version => { f.updater.checkForUpdates = async () => {
+      f.calls.checks++; if (!version) return void f.updater.emit('update-not-available');
+      f.updater.emit('update-available', { version }); if (platform === 'win32') f.updater.emit('update-downloaded', { version });
+    }; };
+    try {
+      await flush();
+      for (const version of ['2.0.0', '2.0.0', '2.1.0']) { publish(version); await f.stop.check(); await flush(); assert.equal(f.stop.getState().version, version); }
+      assert.deepEqual(asked, ['2.0.0', '2.1.0']); assert.equal(f.calls.checks, 4);
+      // Going offline keeps the waiting version usable; a withdrawn release does not stay installable.
+      f.updater.checkForUpdates = async () => { throw new Error('net::ERR_FAILED'); };
+      assert.equal((await f.stop.check()).canInstall, true);
+      publish(''); assert.equal((await f.stop.check()).status, 'current'); await f.stop.install(); assert.equal(asked.length, 2);
+    } finally { f.stop(); }
+  }
+});
+
+test('installing an older version is abandoned once a newer one starts downloading', async () => {
+  let answer;
+  const f = fixture({ dialog: { showMessageBox: () => new Promise(resolve => { answer = resolve; }) } });
+  try {
+    await flush(); f.updater.emit('update-downloaded', { version: '2.0.0' }); await flush();
+    f.updater.emit('update-available', { version: '2.1.0' }); answer({ response: 0 }); await flush();
+    assert.equal(f.calls.installs, 0); assert.equal(f.stop.getState().status, 'downloading');
+  } finally { f.stop(); }
+});
+
+test('a download that goes silent is cancelled and can be retried', async () => {
+  const f = fixture({ startupDelayMs: 60000, stallMs: 60 });
+  try {
+    let cancelled = 0;
+    f.updater.checkForUpdates = async () => {
+      f.calls.checks++; f.updater.emit('update-available', { version: '2.0.0' });
+      let fail; const downloadPromise = new Promise((_, reject) => { fail = reject; });
+      return { downloadPromise, cancellationToken: { cancel() { cancelled++; fail(new Error('cancelled')); } } };
+    };
+    await f.stop.check();
+    // Progress keeps a slow download alive.
+    for (let i = 1; i < 5; i++) { await new Promise(resolve => setTimeout(resolve, 25)); f.updater.emit('download-progress', { percent: i }); }
+    assert.equal(cancelled, 0); assert.equal(f.stop.getState().status, 'downloading');
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.equal(cancelled, 1); assert.equal(f.stop.getState().status, 'error'); assert.match(f.stop.getState().error, /stopped responding/);
+    await f.stop.check(); assert.equal(f.calls.checks, 2); assert.equal(f.stop.getState().status, 'downloading');
+    f.updater.emit('update-downloaded', { version: '2.0.0' }); await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(cancelled, 1);
+  } finally { f.stop(); }
+});
+
 test('installer exceptions and emitted errors roll back shutdown locks and allow retry', async () => {
   for (const emitted of [false, true]) {
     let locked = false, rollbacks = 0;

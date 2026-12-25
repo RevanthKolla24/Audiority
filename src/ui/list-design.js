@@ -320,5 +320,6 @@ $('list-menu').addEventListener('keydown', event => {
   if (event.key !== 'Escape' || !$('list-menu').open) return;
   $('list-menu').open = false; $('list-menu').querySelector('summary').focus();
 });
-applyDesign(document.documentElement.dataset.design === 'classic' ? 'classic' : 'list');
+// A reloaded window still carries the design it was launched with; the saved one wins if it has arrived.
+applyDesign((appearanceData?.state.design || document.documentElement.dataset.design) === 'classic' ? 'classic' : 'list');
 syncOutputFolder(); render(); syncListNavigation();

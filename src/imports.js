@@ -48,7 +48,7 @@ function indexSidecars(directory, entries, platform = process.platform) {
   }
   return stems;
 }
-async function* discoverMedia(paths, { outputDirectory = '', outputSuffix = '.audiority', signal, onProgress = () => {}, onWarning = () => {} } = {}) {
+async function* discoverMedia(paths, { outputDirectory = '', outputSuffix = '.audiority', signal, onProgress = () => {}, onWarning = () => {}, onGenerated = () => {} } = {}) {
   const seen = new Set();
   let visited = 0, found = 0, skipped = 0;
   const progress = () => onProgress({ visited, found, skipped });
@@ -66,7 +66,7 @@ async function* discoverMedia(paths, { outputDirectory = '', outputSuffix = '.au
     catch (error) { skipped++; onWarning(`Cannot resolve ${file}: ${error.message}`); return; }
     if (seen.has(key(real))) { skipped++; return; }
     seen.add(key(real));
-    if (generated(file) || generated(real)) { skipped++; return; }
+    if (generated(file) || generated(real)) { skipped++; onGenerated(real); return; }
     if (stat.isDirectory()) {
       let entries;
       try { entries = await fs.readdir(file, { withFileTypes: true }); }

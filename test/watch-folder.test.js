@@ -24,18 +24,20 @@ test('watch scans wait for stable MKVs, skip outputs, deduplicate and reset', as
     await fs.writeFile(file, 'first');
     const found = { file, relativeDirectory: 'Season' };
     const watch = new WatchFolder(), options = { outputSuffix: '.fixed' };
+    // Converted files are remembered as well; count only the download here.
+    const added = () => [...watch.added.keys()].filter(key => path.basename(key) === 'episode.mkv').length;
     assert.deepEqual(await watch.scan(folder, options), []);
     await fs.appendFile(file, 'more');
     assert.deepEqual(await watch.scan(folder, options), []);
     assert.deepEqual(await watch.scan(folder, options), [found]);
     watch.mark([file]);
     assert.deepEqual(await watch.scan(folder, options), []);
-    assert.equal(watch.added.size, 1);
+    assert.equal(added(), 1);
     await assert.rejects(watch.scan(path.join(folder, 'missing')));
-    assert.equal(watch.added.size, 1);
+    assert.equal(added(), 1);
     await fs.unlink(file);
     assert.deepEqual(await watch.scan(folder, options), []);
-    assert.equal(watch.added.size, 0);
+    assert.equal(added(), 0);
     await fs.writeFile(file, 'returned');
     assert.deepEqual(await watch.scan(folder, options), []);
     assert.deepEqual(await watch.scan(folder, options), [found]);
@@ -46,6 +48,19 @@ test('watch scans wait for stable MKVs, skip outputs, deduplicate and reset', as
     await fs.utimes(file, new Date(), new Date(Date.now() + 10000));
     assert.deepEqual(await watch.scan(folder, options), []);
     await assert.rejects(watch.scan(path.join(folder, 'missing')));
+  } finally { await fs.rm(folder, { recursive: true, force: true }); }
+});
+
+test('changing the output suffix does not bring older converted files back as new movies', async () => {
+  const folder = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-watch-')));
+  try {
+    const converted = path.join(folder, 'Movie.old.mkv'); await fs.writeFile(converted, 'converted');
+    const watch = new WatchFolder(); assert.deepEqual(await watch.scan(folder, { outputSuffix: '.old' }), []);
+    // The memory survives a restart, and a real download with the same ending still counts.
+    const after = new WatchFolder(); after.restore(validateMemory(JSON.parse(JSON.stringify(watch.memory(folder)))), folder);
+    const fresh = path.join(folder, 'Download.old.mkv'); await fs.writeFile(fresh, 'new');
+    assert.deepEqual(await after.scan(folder, { outputSuffix: '.new' }), []);
+    assert.deepEqual(await after.scan(folder, { outputSuffix: '.new' }), [{ file: fresh, relativeDirectory: '' }]);
   } finally { await fs.rm(folder, { recursive: true, force: true }); }
 });
 
