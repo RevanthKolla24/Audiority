@@ -189,7 +189,7 @@ for (const [layout, channels] of [['mono', 1], ['stereo', 2], ['5.1(side)', 6]])
       assert.equal(audio[2].channels, channels); assert.equal(audio[2].channel_layout, layout);
       assert.equal(audio[2].tags.language, 'jpn'); assert.equal(audio[2].tags.title, 'DTS main · Compatibility (AC3)');
       assert.equal(audio[1].tags.title, 'Commentary');
-      assert.ok(output.streams.some(stream => stream.codec_type === 'subtitle'));
+      assert.deepEqual(output.streams.map(stream => stream.codec_type), ['video', 'audio', 'audio', 'audio', 'subtitle', 'attachment']);
       assert.ok(output.streams.some(stream => stream.codec_type === 'attachment' && stream.tags.filename === 'font.ttf'));
       const packets = async (file, selector) => JSON.parse((await run(tools.ffprobe, ['-v', 'error', '-select_streams', selector, '-show_packets', '-show_data_hash', 'sha256', '-show_entries', 'packet=data_hash', '-of', 'json', file])).stdout).packets;
       for (const selector of ['v:0', 'a:0', 'a:1', 's:0']) assert.deepEqual(await packets(result.output, selector), await packets(input, selector));
@@ -197,6 +197,30 @@ for (const [layout, channels] of [['mono', 1], ['stereo', 2], ['5.1(side)', 6]])
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
   });
 }
+
+test('added audio stays with the other audio when source subtitles come first', { timeout: 60000 }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-track-order-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const tools = toolPaths(), engine = new Engine(tools), source = path.join(dir, 'Mixed order.mkv');
+  const captions = await Promise.all(['Signs', 'Dialogue', 'Notes'].map(async (text, index) => {
+    const file = path.join(dir, `${index}.srt`);
+    await fs.writeFile(file, `1\n00:00:00,${index}00 --> 00:00:01,000\n${text}\n`);
+    return file;
+  }));
+  await run(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=96x64:r=5:d=2', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=5.1(side)',
+    ...captions.flatMap(file => ['-i', file]), '-map', '2:s', '-map', '0:v', '-map', '1:a', '-map', '3:s', '-map', '1:a', '-map', '4:s',
+    '-t', '2', '-c:v', 'mpeg4', '-c:a:0', 'dca', '-strict', 'experimental', '-c:a:1', 'ac3', '-c:s:0', 'ass', '-c:s:1', 'srt', '-c:s:2', 'srt',
+    '-metadata:s:s:0', 'title=Signs', '-metadata:s:s:0', 'language=eng', '-disposition:s:0', 'forced',
+    '-metadata:s:s:1', 'title=Dialogue', '-metadata:s:s:1', 'language=jpn', '-disposition:s:1', 'default',
+    '-metadata:s:s:2', 'title=Notes', '-metadata:s:s:2', 'language=fra', '-disposition:s:2', '0', source]);
+  engine.setProfile(resolveProfile(settings({ languageMode: 'all' })));
+  const item = await engine.inspect(source), result = await engine.convert(item, dir), output = await engine.probe(result.output);
+  assert.deepEqual(output.streams.map(stream => stream.codec_type), ['video', 'audio', 'audio', 'audio', 'subtitle', 'subtitle', 'subtitle']);
+  const subtitles = streams => streams.filter(stream => stream.codec_type === 'subtitle')
+    .map(stream => [stream.codec_name, stream.tags.title, stream.tags.language, stream.disposition.forced, stream.disposition.default]);
+  assert.deepEqual(subtitles(output.streams), subtitles(item.probe.streams));
+  assert.deepEqual(subtitles(output.streams), [['ass', 'Signs', 'eng', 1, 0], ['subrip', 'Dialogue', 'jpn', 0, 1], ['subrip', 'Notes', 'fra', 0, 0]]);
+});
 
 test('four retained DTS tracks plus four AC-3 tracks preserve subtitles, cover art and font attachments', { timeout: 60000 }, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-four-dts-'));
