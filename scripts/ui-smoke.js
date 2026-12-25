@@ -620,7 +620,7 @@ app.on('browser-window-created', (_event, window) => {
       await execute(`$('nav-queue').click()`);
       await execute(`$('pause').click()`);
       await waitFor(`queuePaused && !pauseRequestPending && $('pause').textContent === 'Resume'`);
-      assert.equal(await execute(`$('summary').textContent === 'Queue Paused. The active conversion will finish safely.'`), true);
+      assert.equal(await execute(`$('summary').textContent === 'Queue Paused. Movies already converting will finish.'`), true);
       // Repeated pause requests must not replace the resolver and strand the runner.
       await execute(`window.audiority.pause()`);
       await execute(`$('pause').click()`);

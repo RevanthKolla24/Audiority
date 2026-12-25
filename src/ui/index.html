@@ -119,6 +119,8 @@
           <label class="check"><input id="pref-watchConvert" type="checkbox">Convert new movies from the watch folder automatically</label>
           <p class="meta">Uses the active profile and your output folder. Movies that need a decision wait for you. Auto-Trash also applies if it is on.</p>
           <h2>When the queue finishes</h2><label class="check"><input id="pref-notifyFinished" type="checkbox">Notify me if I’m using another app</label>
+          <h2>When you close the window</h2><label class="check"><input id="pref-background" type="checkbox">Keep converting in the background</label>
+          <p class="meta">Audiority stays in the menu bar or system tray while it converts or watches a folder. With nothing to do, it quits.</p>
         </section>
         <section class="setup-card" data-settings-panel="audio" hidden>
           <h2>Languages</h2><label>Permitted Languages<input id="pref-allowedLanguages" placeholder="eng, jpn" aria-label="Permitted languages"></label>
@@ -133,9 +135,11 @@
         </section>
         <section class="setup-card" data-settings-panel="appearance" hidden><h2>Design</h2><p class="meta">Both designs use the same queue, profiles and settings.</p><div id="design-choice" role="group" aria-label="Design"><button type="button" data-design="list">New</button><button type="button" data-design="classic">Classic</button></div><h2>Display</h2><div id="theme-presets" class="theme-presets"></div><label class="check"><input id="pref-compact" type="checkbox">Compact queue</label><label class="check"><input id="pref-reducedMotion" type="checkbox">Reduce animations and motion</label></section>
         <section class="setup-card" data-settings-panel="performance" hidden>
+          <h2>Speed</h2><label>Movies at once<select id="pref-parallelJobs"><option value="0">Automatic</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+          <p class="meta">Automatic uses more on faster computers. Hard disks and network drives convert one movie at a time, because several at once would slow them down.</p>
           <h2>Processing</h2><p id="threading-support" class="meta"></p><div class="form-grid"><label>Verification resource mode<select id="pref-performanceMode"><option value="balanced">Balanced</option><option value="adaptive">Adaptive (experimental)</option></select></label><label>Audio encoder thread limit<select id="pref-threads"><option value="0">Automatic</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option></select></label><label>Concurrent inspections<select id="pref-inspectionConcurrency"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div>
           <label class="check"><input id="pref-preventSleep" type="checkbox">Prevent idle sleep during conversion</label>
-          <details><summary>Performance notes</summary><p class="meta">One conversion at a time. Adaptive verification uses CPU and memory headroom; it does not change encoding speed. Thread limits are not CPU caps. Extra inspections can slow mechanical disks.</p></details>
+          <details><summary>Performance notes</summary><p class="meta">Adaptive verification uses CPU and memory headroom; it does not change encoding speed. Thread limits are not CPU caps. Extra inspections can slow mechanical disks.</p></details>
         </section>
         <div data-settings-panel="privacy" hidden>
         <section class="setup-card"><h2>Statistics & privacy</h2><label class="check"><input id="pref-statsEnabled" type="checkbox">Record local conversion statistics</label><label class="check"><input id="pref-storeFilenames" type="checkbox">Include media filenames in recent-job history</label><p class="meta">Paths are never recorded. Turning off filenames removes previously saved names from statistics. Profile names are retained. No telemetry or uploads.</p></section>

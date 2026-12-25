@@ -27,17 +27,22 @@ function windowGeometry(state, displays) {
   return { x, y, width, height, minWidth, minHeight, maximized: !!state?.maximized };
 }
 
+function jobProgress(active) {
+  let value;
+  if (active.status === 'Converting' && active.duration > 0 && active.activity?.durationKnown !== false && !(active.activity?.lastActivitySecondsAgo >= 30) && active.progress < .99) value = active.progress;
+  if (active.status === 'Verifying') value = active.verification?.fraction > 0 ? active.verification.fraction : undefined;
+  if (active.status === 'Publishing' && active.activity?.totalBytes > 0) value = active.activity.bytesDone / active.activity.totalBytes;
+  return value;
+}
 function taskbarProgress(items, { running, paused, importing, initializing } = {}) {
   const jobs = [...items];
   if (initializing || importing) return { value: 2, mode: 'indeterminate' };
   if (!running) return { value: -1, mode: 'none' };
-  const active = jobs.find(item => ['Converting', 'Verifying', 'Publishing'].includes(item.status));
-  if (active) {
-    let value;
-    if (active.status === 'Converting' && active.duration > 0 && active.activity?.durationKnown !== false && !(active.activity?.lastActivitySecondsAgo >= 30) && active.progress < .99) value = active.progress;
-    if (active.status === 'Verifying') value = active.verification?.fraction > 0 ? active.verification.fraction : undefined;
-    if (active.status === 'Publishing' && active.activity?.totalBytes > 0) value = active.activity.bytesDone / active.activity.totalBytes;
-    return Number.isFinite(value) ? { value: Math.min(.99, Math.max(0, value)), mode: 'normal' } : { value: 2, mode: 'indeterminate' };
+  const active = jobs.filter(item => ['Converting', 'Verifying', 'Publishing'].includes(item.status));
+  if (active.length) {
+    // Several movies share one bar, so it shows their average.
+    const values = active.map(jobProgress).filter(Number.isFinite);
+    return values.length ? { value: Math.min(.99, Math.max(0, values.reduce((sum, value) => sum + value, 0) / values.length)), mode: 'normal' } : { value: 2, mode: 'indeterminate' };
   }
   if (paused) return { value: jobs.length ? jobs.filter(item => item.status === 'Complete').length / jobs.length : 0, mode: 'paused' };
   if (jobs.some(item => item.status === 'Error' || item.status === 'Needs attention')) return { value: 1, mode: 'error' };

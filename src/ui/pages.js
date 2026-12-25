@@ -27,7 +27,7 @@ $('update-check').addEventListener('click', () => safe(async () => renderUpdateS
 $('update-install').addEventListener('click', () => safe(async () => renderUpdateState(await api.installUpdate())));
 api.onUpdate(update => { if (update.type === 'app-update') renderUpdateState(update.state); });
 safe(async () => renderUpdateState(await api.getUpdateState()));
-const preferenceBooleans = ['watchConvert', 'notifyFinished', 'trashOriginals', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'clearCompletedOnRestart', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames'];
+const preferenceBooleans = ['watchConvert', 'notifyFinished', 'background', 'trashOriginals', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'clearCompletedOnRestart', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames'];
 // Apply preferences: receives value. Updates state or visible controls; callers use the side effect.
 function applyPreferences(value) {
   document.documentElement.classList.toggle('compact', value.compact);
@@ -42,7 +42,7 @@ function fillPreferences(data) {
   $('settings-watch-folder').textContent = data.preferences.watchFolder || 'No watch folder selected';
   $('pref-allowedLanguages').value = (data.preferences.allowedLanguages || []).join(', ');
   for (const key of preferenceBooleans) $(`pref-${key}`).checked = data.preferences[key];
-  for (const key of ['threads', 'inspectionConcurrency', 'outputSuffix']) $(`pref-${key}`).value = data.preferences[key];
+  for (const key of ['parallelJobs', 'threads', 'inspectionConcurrency', 'outputSuffix']) $(`pref-${key}`).value = data.preferences[key];
   $('pref-performanceMode').value = data.preferences.performanceMode || 'balanced';
   renderThreadingCapabilities(data.encoderThreading);
   $('settings-output').textContent = data.outputDirectory || 'No output folder selected';
@@ -130,7 +130,7 @@ $('app-settings-form').addEventListener('submit', event => { event.preventDefaul
   const value = { ...preferencesData.preferences };
   value.watchEnabled = $('pref-watchEnabled').checked;
   for (const key of preferenceBooleans) value[key] = $(`pref-${key}`).checked;
-  for (const key of ['threads', 'inspectionConcurrency']) value[key] = Number($(`pref-${key}`).value);
+  for (const key of ['parallelJobs', 'threads', 'inspectionConcurrency']) value[key] = Number($(`pref-${key}`).value);
   value.allowedLanguages = $('pref-allowedLanguages').value.split(',').map(s => s.trim()).filter(Boolean);
   value.outputSuffix = $('pref-outputSuffix').value;
   value.performanceMode = $('pref-performanceMode').value;

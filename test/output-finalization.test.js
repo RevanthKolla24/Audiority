@@ -24,7 +24,7 @@ async function fixture(t, { save = async () => {}, state = outputState, trash = 
     settings: {}, outputDirectory: root, isQueuePaused: false, resumeQueue() {}, AbortController, performance,
     preferences: { ...preferencesDefaults(), preventSleep: false, statsEnabled: true, trashOriginals: true }, library: { profiles: [] }, stats: {},
     app: { getPath: () => root }, validateStats: value => value, saveState: async (_root, _name, value) => value,
-    recordJob: (value, event) => { records.push(event.status); return value; }, nextQueueItem, outputState: state,
+    recordJob: (value, event) => { records.push(event.status); return value; }, nextQueueItem, path: require('node:path'), parallelLimit: async () => 1, hasRoom: async () => true, outputState: state,
     reconcileTemporary: async () => {}, captureFailure, recoverPublicationIntents,
     handle: (name, handler) => { handlers[name] = handler; },
     persistQueue: async required => { await save(required, item, saves); saves.push(structuredClone(item)); },
