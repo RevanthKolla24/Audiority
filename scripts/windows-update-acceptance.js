@@ -47,6 +47,7 @@ async function windowsUpdateAcceptance(executable, root, directory, version) {
     assert.equal(hash.digest('hex'), expected.digest('hex'));
     await app.electron.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
     await app.page.evaluate(() => window.audiority.installUpdate());
+    // This is the public 1.8.0's own updater, which still shows the wizard. Unit tests cover the current one.
     assert.deepEqual(await app.electron.evaluate(() => globalThis.acceptanceInstallRequest), { silent: false, runAfter: true });
     assert.ok(JSON.parse(await fs.readFile(path.join(root, 'profile', 'queue.json'), 'utf8')).items.length > 0);
     await app.electron.evaluate(({ app }) => {

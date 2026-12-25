@@ -64,6 +64,7 @@ function runPhase() {
     window.webContents.setBackgroundThrottling(false);
     const errors = [];
     window.webContents.on('console-message', (_event, details) => { if (details.level === 'error') errors.push(details.message); });
+    const ready = `typeof setupData !== 'undefined' && !!setupData && !startupBusy && !!appearanceData && !!preferencesData`;
     const run = code => { step = code; return window.webContents.executeJavaScript(`(async () => (${code}))()`).catch(error => { throw new Error(`${error.message} in ${code}`); }); };
     const until = async (code, what = code) => {
       for (const end = Date.now() + (windows ? 60000 : 20000); Date.now() < end;) { if (await run(code)) return; await new Promise(resolve => setTimeout(resolve, 40)); }
@@ -232,6 +233,9 @@ function runPhase() {
         });
         await feature('Pause, resume and cancel', async () => {
           await add(loose, path.join(media, 'Dropped.mkv')); await press('#start'); await press('#pause'); await until(`$('pause').getAttribute('aria-pressed') === 'true'`);
+          // A window that reloads mid-conversion must come back with Pause and Cancel.
+          const loaded = new Promise(resolve => window.webContents.once('did-finish-load', resolve)); window.webContents.reload(); await loaded;
+          await until(ready, 'the reloaded window'); await run('void (window.confirm = () => true)'); await until(`running && items.size > 0 && $('cancel').checkVisibility() && $('pause').checkVisibility() && $('pause').getAttribute('aria-pressed') === 'true'`, 'Pause and Cancel after a reload');
           await press('#pause'); await until(`$('pause').getAttribute('aria-pressed') !== 'true'`); await press('#cancel'); await until('!running');
           assert.equal(fs.readdirSync(out, { recursive: true }).some(name => String(name).includes('partial')), false);
           await convert(); assert.equal(await run(`[...items.values()].every(item => item.output)`), true); await empty();
@@ -339,7 +343,7 @@ function runPhase() {
     };
     window.webContents.once('did-finish-load', async () => {
       try {
-        await until(`typeof setupData !== 'undefined' && !!setupData && !startupBusy && !!appearanceData && !!preferencesData`, 'the app to open');
+        await until(ready, 'the app to open');
         await run('void (window.confirm = () => true)');
         await steps[first ? 'first' : 'reopened']();
         console.log(`walk finished with ${failures} failed`);

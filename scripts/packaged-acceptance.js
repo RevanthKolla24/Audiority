@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const syncFs = require('node:fs');
 const path = require('node:path');
-const { spawn, execFileSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 const { _electron } = require('playwright-core');
 const { run, hashFile } = require('../src/engine');
 const { defaultSettings } = require('../src/profiles');
@@ -51,28 +51,12 @@ async function launchPackaged(executable, root) {
   const profile = path.join(root, 'profile'); await fs.mkdir(profile, { recursive: true });
   const canonicalProfile = await fs.realpath(profile), env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE; delete env.AUDIORITY_FFMPEG; delete env.AUDIORITY_FFPROBE;
-  let restore, restoreDone;
-  try {
-    const queue = JSON.parse(await fs.readFile(path.join(profile, 'queue.json'), 'utf8'));
-    if (process.platform === 'win32' && queue.items.some(item => !['Complete', 'Unchanged'].includes(item.status))) {
-      restore = spawn(powershell(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', path.join(__dirname, 'restore-windows-dialog.ps1'), '-Executable', executable, '-Profile', profile], { windowsHide: true });
-      restore.stdout.pipe(process.stdout, { end: false });
-      restore.stderr.pipe(process.stderr, { end: false });
-      restoreDone = new Promise(resolve => {
-        restore.once('error', resolve);
-        restore.once('close', code => resolve(code === 0 ? null : new Error(`Restore Queue automation exited with ${code}.`)));
-      });
-    }
-  } catch (error) { if (error.code !== 'ENOENT') throw error; }
   let electron;
   try {
     electron = await _electron.launch({ executablePath: executable, args: [`--user-data-dir=${profile}`, '--lang=en-US'], env, timeout: process.platform === 'win32' ? 60000 : 45000 });
     const log = syncFs.createWriteStream(path.join(root, 'electron.log'), { flags: 'a' });
     electron.process().stdout?.pipe(log, { end: false }); electron.process().stderr?.pipe(log, { end: false });
     electron.process().once('exit', () => log.end());
-    // The native modal can block the renderer before its first animation frame.
-    const restoreError = await restoreDone;
-    if (restoreError) throw restoreError;
     const page = await electron.firstWindow({ timeout: 30000 });
     await page.waitForFunction(() => !!window.audiority, undefined, { timeout: 30000, polling: 100 });
     const identity = await electron.evaluate(({ app }) => ({ packaged: app.isPackaged, version: app.getVersion(), profile: app.getPath('userData'), archive: app.getAppPath(), resources: process.resourcesPath, executable: process.execPath, platform: process.platform, arch: process.arch, versions: process.versions }));
@@ -88,7 +72,6 @@ async function launchPackaged(executable, root) {
     });
     return { electron, page, identity, profile };
   } catch (error) { if (electron) await closePackaged(electron).catch(() => {}); throw error; }
-  finally { restore?.kill(); }
 }
 
 async function choose(app, operation, files) {

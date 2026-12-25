@@ -1,10 +1,13 @@
 param(
   [Parameter(Mandatory=$true)][string]$Installer,
   [ValidateSet('default','currentuser','allusers')][string]$Scope = 'default',
-  [string]$Directory = ''
+  [string]$Directory = '',
+  [switch]$Update
 )
 $ErrorActionPreference = 'Stop'
 $arguments = '/S'
+# Exactly what the in-app updater passes: no pages, then open the app again.
+if ($Update) { $arguments = '--updated /S --force-run' }
 if ($Scope -ne 'default') { $arguments += ' /' + $Scope }
 # NSIS consumes everything after /D= as its destination; it must be last and
 # unquoted. No command interpreter is used to execute this argument string.

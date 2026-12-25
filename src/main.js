@@ -9,7 +9,13 @@ let stopUpdates = () => {};
 if (process.platform === 'win32') app.setAppUserModelId('app.audiority.desktop');
 // Only the owning instance may sweep temporary outputs or write queue state.
 const ownsInstance = app.requestSingleInstanceLock();
-if (!ownsInstance) app.exit(0);
+const { runsFromDiskImage, offerInstall } = require('./mac-install');
+if (!ownsInstance && process.platform !== 'darwin') app.exit(0);
+if (!ownsInstance) app.once('ready', async () => {
+  // Opening a new version while the old one runs needs a word; otherwise just show the open window.
+  if (await runsFromDiskImage(app)) await dialog.showMessageBox({ type: 'info', message: 'Audiority is already open.', detail: 'To install this version, quit Audiority first, then open this one again.' });
+  app.exit(0);
+});
 app.on('second-instance', () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
 // Electron's main process can access the OS; the renderer is a restricted web page.
 // app controls lifecycle, BrowserWindow hosts that page, and ipcMain receives bridge requests.
@@ -181,6 +187,8 @@ function publishItem(item, id = item.id) {
 
 app.whenReady().then(async () => {
   if (!ownsInstance) return;
+  if (await runsFromDiskImage(app) && await offerInstall({ app, dialog, beforeMove: () => { queueQuitReady = true; } })) return;
+  queueQuitReady = false;
   const appIcon = path.join(__dirname, 'assets', 'logo.png');
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(appIcon);
   engine = new Engine(toolPaths(app.isPackaged ? process.resourcesPath : null), { helperPath: publicationHelperPath(app.isPackaged ? process.resourcesPath : null) });
@@ -229,21 +237,9 @@ app.whenReady().then(async () => {
   async function restoreSavedQueue() {
     try {
       if (startupController.signal.aborted) return;
-      const unfinished = recovered.state.items.some(item => !['Complete', 'Unchanged'].includes(item.status));
-      let restore = !unfinished || (await dialog.showMessageBox(window, { type: 'question', buttons: ['Restore Queue', 'Discard'], defaultId: 0, cancelId: 0, message: 'You have an unfinished queue from your last session. Would you like to restore it?', detail: 'Interrupted jobs restart from the beginning. Recorded temporary outputs will be cleaned up.' })).response !== 1;
-      if (startupController.signal.aborted) return;
-      const interrupted = recovered.state.items;
-      if (!restore) {
-        for (const [id, item] of items) {
-          if (item.publicationIntent || item.publicationPending || item.persistencePending || item.outputUnavailable) continue;
-          items.delete(id);
-        }
-        recovered.state.items = recovered.state.items.filter(saved => items.has(saved.id));
-        restore = items.size > 0;
-        send('queue-reset', {});
-      }
-      recoveryWarnings.push(...await cleanupInterrupted(interrupted));
-      if (restore) for (const saved of recovered.state.items) {
+      // Unfinished work always comes back. Clear removes it, so there is nothing to ask at launch.
+      recoveryWarnings.push(...await cleanupInterrupted(recovered.state.items));
+      for (const saved of recovered.state.items) {
         if (typeof startupController !== 'undefined' && startupController.signal.aborted) break;
         try {
           if (saved.inspectionFailed || saved.publicationIntent) {
@@ -400,7 +396,9 @@ app.whenReady().then(async () => {
         if (confirmation.response !== 1) throw new Error('Auto-Trash was not enabled. Settings were not saved.');
         if (queueQuitPending) throw new Error('Application shutdown is in progress.');
       }
-      if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled || next.outputSuffix !== preferences.outputSuffix) { watcher.reset(); savedWatchMemory = ''; }
+      if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled) { watcher.reset(); savedWatchMemory = ''; }
+      // One last look under the old name, so files converted a moment ago are remembered too.
+      if (next.watchEnabled && next.outputSuffix !== preferences.outputSuffix) await watcher.scan(next.watchFolder, { outputSuffix: preferences.outputSuffix }).catch(() => {});
       const purgeFilenames = preferences.storeFilenames && !next.storeFilenames;
       const planningChanged = ['allowedLanguages', 'keepDefaultTrack', 'keepOriginal'].some(key => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
       preferences = await saveState(app.getPath('userData'), 'app-settings.json', next, validatePreferences);
@@ -931,7 +929,8 @@ app.whenReady().then(async () => {
     startupProgress({ busy: false, phase: 'Queue recovery stopped.' });
     send('queue-warning', { message: `Queue recovery stopped: ${error.message}. Your saved jobs have been retained.` });
   });
-  stopUpdates = startUpdates({ app, updater: autoUpdater, dialog, shell,
+  // Attached to the window: on macOS a free-standing question would freeze the whole app.
+  stopUpdates = startUpdates({ app, updater: autoUpdater, dialog: { showMessageBox: options => window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options) }, shell,
     onState: state => send('app-update', { state }),
     rollbackInstall: () => {
       queueQuitPending = false; queueQuitReady = false;

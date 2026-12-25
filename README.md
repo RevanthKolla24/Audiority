@@ -32,11 +32,17 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 
 Packaged applications check GitHub Releases at startup. Windows downloads newer
 installers in the background and offers **Install and restart** once work is idle.
-Installation saves the queue first. Current-user installs normally update without administrator permission; existing all-users installs retain their scope and may request elevation.
+Installation saves the queue first, runs without further questions and reopens the app.
+Running a newer installer yourself also upgrades in place, keeping your data and install folder. Current-user installs normally update without administrator permission; existing all-users installs retain their scope and may request elevation.
+Checks continue every four hours, so a newer version replaces one that is waiting.
+A download that receives nothing for three minutes is cancelled and can be retried.
 Choose **Later** to continue without installing; ordinary quits do not install updates.
 
-Unsigned macOS builds check for new versions but do not download or install them
-automatically. Their prompt opens the official release page for a manual download.
+Unsigned macOS builds check for new versions but cannot install them by themselves.
+Their prompt opens the official release page. Quit Audiority, open the downloaded
+disk image, then open Audiority inside it and choose **Install**. It replaces the old
+copy in Applications and opens again. Profiles, settings and the queue are kept, and
+nothing needs to be uninstalled first.
 Development runs (`npm start`) do not check for updates. Existing releases without
 this feature require one manual upgrade to a build that includes it.
 
@@ -129,7 +135,8 @@ can still appear stable: this is not a guarantee that copying has finished.
 Generated outputs are skipped. Input symlinks are followed and canonical targets
 are deduplicated; the watch root itself must remain a real directory. Files that were
 added once are remembered between launches, so converted and cleared movies do not
-come back; a file that changes counts as new. Changing the watch folder or turning
+come back; a file that changes counts as new. Converted files stay
+recognized after the output suffix changes. Changing the watch folder or turning
 it off and on resets that memory. Show and season folders inside the watch folder
 are kept when that setting is on. Imports use the active profile and the usual inspection
 pipeline. Conversions are **not automatically started**. Watching only runs while
@@ -378,7 +385,7 @@ AC-3 can accept some back-surround inputs but signals side-surround on decode; t
 - Embedded JPEG/PNG covers remain Matroska attachments with verified image bytes and metadata. Verification uses bounded memory and small temporary timing records, with cleanup after the checks.
 - Temporary media is exclusively reserved and FFmpeg writes through its owned descriptor. Cleanup removes only recorded matching identities, never a matching filename alone. Startup can remove an unfinished write only with trustworthy creation identity; uncertain legacy files are retained. Verified snapshots are checked before and after publication and before finalization. Symlinks and unrelated partial filenames remain untouched; unavailable or locked paths do not block startup.
 - Final publication prefers an atomic hard link and chooses a unique name. When links are unavailable, a bundled native helper performs an exclusive same-folder rename without replacing an existing destination. On macOS drives without exclusive rename, such as exFAT, the helper first claims the unused name with a one-byte placeholder and replaces only that placeholder; an interruption at that moment can leave the placeholder behind. On Windows, renaming on exFAT or FAT32 can change the file's ID, so the helper holds the file open and reports the new ID; an interruption at that moment leaves the job marked for review with its original retained. No media is copied directly into its final filename. A disposable preflight checks publication support before encoding; unsupported destinations fail with an actionable error. Publication intent is saved before exposing the name, and restart recovery reconciles matching file identities before cleanup. Ambiguous files are retained for review; recovery never triggers Auto-Trash. This covers process interruption, not a guarantee against power loss or every filesystem fault. FAT32 still has its per-file size limit. Actual external-drive and installed Windows acceptance remain required.
-- Queue records persist in local `queue.json` with atomic replacement and a previous-file backup. Startup asks Restore Queue / Discard for unfinished queues. Restored sources are re-inspected against the active profile; interrupted conversions restart from the beginning, never from a partial file. Missing sources are flagged. Completed outputs remain unless **Settings → Files & queue → Clear completed jobs on restart** is enabled (off by default). Discard clears the saved queue without deleting completed outputs or sources. Queue storage necessarily includes source, sidecar, output and temporary paths even when statistics filenames are disabled. Corrupt queue bytes are archived before replacement; existing valid backups are preserved and filesystem errors still block saves. Cancel leaves later jobs pending. Folder scanning is cancelable with no fixed file-count cap; memory, disk space and filesystem limits still apply.
+- Queue records persist in local `queue.json` with atomic replacement and a previous-file backup. Unfinished queues are restored at startup without asking; Clear removes them. Restored sources are re-inspected against the active profile; interrupted conversions restart from the beginning, never from a partial file. Missing sources are flagged. Completed outputs remain unless **Settings → Files & queue → Clear completed jobs on restart** is enabled (off by default). Queue storage necessarily includes source, sidecar, output and temporary paths even when statistics filenames are disabled. Corrupt queue bytes are archived before replacement; existing valid backups are preserved and filesystem errors still block saves. Cancel leaves later jobs pending. Folder scanning is cancelable with no fixed file-count cap; memory, disk space and filesystem limits still apply.
 - During a write pause of 30 seconds or longer, progress shows the last confirmed activity and suppresses the finish estimate. Finishing the MKV and verification remain separate steps. Private build identifiers appear in Settings and diagnostics.
 
 ### Package for macOS and Windows

@@ -16,7 +16,7 @@ test('closing during startup drains inspection and retains unprocessed saved job
     const started = new Promise(resolve => { entered = resolve; });
     const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, recovered: { state: { items: saved }, warning: '' }, items, startupController: controller,
       recoveringIds: new Set(saved.map(item => item.id)), startupState: { completed: 0 }, initializing: true, path,
-      send() {}, recoveryWarnings: [], window: {}, dialog: { showMessageBox: async (_, options) => ({ response: options.cancelId }) }, cleanupInterrupted: async () => [],
+      send() {}, recoveryWarnings: [], window: {}, dialog: { showMessageBox: () => assert.fail('Restoring must not ask a question that could block quitting') }, cleanupInterrupted: async () => [],
       publishItem() {}, startupProgress() {}, outputState: async () => 'invalid', validOutput: async () => false,
       persistQueue: () => assert.fail('Aborted startup must preserve, rather than rewrite, pending records'),
       engine: { inspect: async (_file, { signal }) => {

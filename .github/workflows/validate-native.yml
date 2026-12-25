@@ -40,3 +40,25 @@ jobs:
             build/native/${{ matrix.folder }}/audiority-publish*
             build/native/${{ matrix.folder }}/manifest.json
           if-no-files-found: error
+  # Installs the public 1.8.0, then upgrades it by opening the app inside a new disk image.
+  mac-upgrade:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          lfs: false
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/download-macos-tools.js
+      - run: npm run dist:mac -- --publish never --config.extraMetadata.version=1.8.1
+      - name: Upgrade the public release
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/baseline.zip" https://github.com/RevanthKolla24/Audiority/releases/download/v1.8.0/Audiority-1.8.0-arm64-mac.zip
+          node scripts/mac-install-acceptance.js dist/Audiority-1.8.1-arm64.dmg "$RUNNER_TEMP/baseline.zip" "$RUNNER_TEMP/mac-upgrade" 1.8.1

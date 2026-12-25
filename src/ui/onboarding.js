@@ -165,6 +165,7 @@ function updatePolicyControls() {
   const mode = $('conversion-mode').value;
   $('rules-editor').hidden = !['manual', 'playback'].includes(mode);
   $('manual-fallback-control').hidden = mode !== 'manual';
+  $('rules-empty').hidden = mode !== 'manual' || $('manual-fallback').value !== 'copy' || $('rule-list').children.length > 0;
   $('rules-help').textContent = mode === 'playback' ? 'Equipment rules require custom capabilities above. Receiver and connection limits apply. More specific channel rules take priority.' : 'Each format has its own rule. Specific channel rules take priority. DTS and Dolby Digital are lossy. PCM is stereo.';
   for (const control of $('rules-editor').querySelectorAll('select, button, input')) control.disabled = mode === 'playback' && !$('advanced-enabled').checked;
   $('legacy-retention-control').hidden = retention !== 'inherit';
@@ -384,10 +385,11 @@ $('device-search').addEventListener('input', () => {
 $('setup-save').addEventListener('click', () => safe(async () => {
   $('setup-save').disabled = true;
   try { await performProfile({ type: 'save', id: editingId, name: $('profile-name').value, settings: readDraft() }); }
+  catch (error) { if (/profile name|called “/.test(error.message)) $('profile-name').focus(); throw error; }
   finally { $('setup-save').disabled = false; }
 }));
 $('change-setup').addEventListener('click', () => openSetup());
-$('setup-cancel').addEventListener('click', () => { enterWorkspace(setupData.profile); $(setupOpener).focus(); });
+$('setup-cancel').addEventListener('click', () => { $('message').textContent = ''; enterWorkspace(setupData.profile); $(setupOpener).focus(); });
 safe(async () => {
   setupData = await api.getSetup(); sourceNames = setupData.inputFormats || sourceNames; savedSettings = setupData.settings;
   renderProfiles();
@@ -414,7 +416,7 @@ function renderProfiles() {
 }
 async function performProfile(action) {
   if (running || importing || managingProfiles) throw new Error('Wait until the current operation finishes.');
-  managingProfiles = true; render(); renderProfiles();
+  managingProfiles = true; $('message').textContent = ''; render(); renderProfiles();
   try {
     setupData = await api.profileOperation(action); savedSettings = setupData.settings;
     if (savedSettings) enterWorkspace(setupData.profile);
@@ -435,7 +437,9 @@ function openProfileDialog(type) {
   dialogAction = { type, id: record.id };
   $('dialog-title').textContent = type === 'delete' ? 'Delete this profile?' : type === 'duplicate' ? 'Duplicate profile' : 'Rename profile';
   $('dialog-description').textContent = type === 'delete' ? `Remove “${record.name}”? Generated media files will not be deleted.` : 'Use a name that identifies the room or playback setup.';
-  $('dialog-name').value = type === 'duplicate' ? `${record.name.slice(0, 90)} copy` : record.name;
+  let copy = `${record.name.slice(0, 90)} copy`;
+  for (let n = 2; setupData.library.profiles.some(p => p.name.toLowerCase() === copy.toLowerCase()); n++) copy = `${record.name.slice(0, 90)} copy ${n}`;
+  $('dialog-name').value = type === 'duplicate' ? copy : record.name;
   $('dialog-name').hidden = type === 'delete'; $('dialog-name-label').hidden = type === 'delete';
   $('dialog-name').required = type !== 'delete';
   $('dialog-error').textContent = ''; $('dialog-confirm').textContent = type === 'delete' ? 'Delete profile' : 'Save';

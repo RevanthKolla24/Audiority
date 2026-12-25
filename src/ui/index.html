@@ -130,7 +130,7 @@
         </section>
         <div data-settings-panel="privacy" hidden>
         <section class="setup-card"><h2>Statistics & privacy</h2><label class="check"><input id="pref-statsEnabled" type="checkbox">Record local conversion statistics</label><label class="check"><input id="pref-storeFilenames" type="checkbox">Include media filenames in recent-job history</label><p class="meta">Paths are never recorded. Turning off filenames removes previously saved names from statistics. Profile names are retained. No telemetry or uploads.</p></section>
-        <section class="setup-card"><h2>About & diagnostics</h2><p id="app-version"></p><p class="meta">MKV output only; CPU audio conversion, no video encoding. Compatibility does not guarantee direct play. FFmpeg redistribution obligations require separate review; see the bundled notices.</p><button id="settings-diagnostics" type="button">Export diagnostic information…</button></section>
+        <section class="setup-card"><h2>About & diagnostics</h2><p id="app-version"></p><p class="meta">MKV output only; CPU audio conversion, no video encoding. Compatibility does not guarantee direct play. FFmpeg is included under its own license; see the bundled notices.</p><button id="settings-diagnostics" type="button">Export diagnostic information…</button></section>
         <section class="setup-card"><h2>Updates</h2><p id="update-status" role="status">Checking update availability…</p><button id="update-check" type="button">Check for updates</button><button id="update-install" type="button" hidden>Install and restart</button></section>
         </div>
         <div class="settings-save-bar"><span id="settings-dirty" role="status"></span><p id="settings-result" role="status"></p><button id="settings-discard" type="button" class="quiet" hidden>Discard changes</button><button id="settings-save" type="submit" class="primary">Save settings</button></div>
@@ -158,6 +158,7 @@
           <label>Find an audio format<input id="audio-format-search" type="search" placeholder="Search names such as WMA, ADPCM or ATRAC" autocomplete="off"></label><p class="meta" id="audio-format-count" aria-live="polite"></p>
           <div class="rule-headings" aria-hidden="true"><span>From</span><span>Channels</span><span>To</span><span></span></div>
           <div id="rule-list"></div>
+          <p id="rules-empty" class="warning-text" role="status" hidden>No rules yet, so this profile copies all audio and converts nothing. Add a rule, or pick another conversion mode above.</p>
           <button id="add-rule" type="button" class="quiet">+ Add rule</button>
           <label id="manual-fallback-control">Other audio<select id="manual-fallback"><option value="copy">Copy unchanged</option><option value="auto">Use saved automatic preferences</option></select></label>
           <p id="rules-help" class="meta">Each format has its own rule. Stereo and mono/surround rules take priority over an all-channel rule for the same format. Dolby Digital and DTS are lossy. PCM output is stereo.</p>

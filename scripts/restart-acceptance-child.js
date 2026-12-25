@@ -11,11 +11,7 @@ fs.mkdirSync(data, { recursive: true });
 if (!fs.existsSync(path.join(data, 'appearance.json'))) fs.writeFileSync(path.join(data, 'appearance.json'), JSON.stringify({ version: 1, design: 'classic', activeId: 'warm-light', custom: [] }));
 let operation = 'startup';
 const timer = setTimeout(() => { console.error(`${phase} stalled: ${operation}`); app.exit(1); }, 40000);
-// Restore is accepted only inside this isolated acceptance process.
-dialog.showMessageBox = async (_window, options) => {
-  assert.match(options.message, /unfinished queue/);
-  return { response: 0 };
-};
+dialog.showMessageBox = async (_window, options) => { console.error(`Unexpected question: ${options.message}`); app.exit(1); };
 dialog.showOpenDialog = async (_window, options) => ({ canceled: false,
   filePaths: [options.properties.includes('openDirectory') ? path.join(root, 'output') : path.join(root, 'source.mkv')] });
 app.on('browser-window-created', (_event, window) => {

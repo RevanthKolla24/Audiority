@@ -63,6 +63,7 @@ function audioNow(item) {
   return shortList((changing.length ? changing : tracks).map(sourceAudio));
 }
 function newAudio(item) {
+  if (item.inspectionFailed) return '';
   if (isBlocked(item)) return 'Needs a choice';
   const changing = (item.tracks || []).filter(track => track.action !== 'copy');
   return changing.length ? shortList(changing.map(targetAudio)) : item.needsConversion ? 'Removes tracks' : 'None needed';
@@ -320,5 +321,6 @@ $('list-menu').addEventListener('keydown', event => {
   if (event.key !== 'Escape' || !$('list-menu').open) return;
   $('list-menu').open = false; $('list-menu').querySelector('summary').focus();
 });
-applyDesign(document.documentElement.dataset.design === 'classic' ? 'classic' : 'list');
+// A reloaded window still carries the design it was launched with; the saved one wins if it has arrived.
+applyDesign((appearanceData?.state.design || document.documentElement.dataset.design) === 'classic' ? 'classic' : 'list');
 syncOutputFolder(); render(); syncListNavigation();
