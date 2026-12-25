@@ -56,6 +56,9 @@ jobs:
       - name: Run desktop GUI smoke tests
         run: npm run test:ui
 
+      - name: Run new design smoke test
+        run: npm run test:ui:list
+
       - name: Run full-process restart acceptance
         run: npm run test:restart
 
@@ -118,6 +121,9 @@ jobs:
 
       - name: Run desktop GUI smoke tests
         run: npm run test:ui
+
+      - name: Run new design smoke test
+        run: npm run test:ui:list
 
       - name: Run full-process restart acceptance
         run: npm run test:restart

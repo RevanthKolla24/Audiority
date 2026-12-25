@@ -88,6 +88,7 @@ function showPage(page) {
   $('workspace').hidden = page !== 'queue' || !savedSettings;
   for (const name of ['queue', 'settings', 'statistics']) { if (page === name) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current'); }
   $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create a playback profile';
+  if (typeof syncListNavigation === 'function') syncListNavigation();
   if (page === 'queue') render();
 }
 // A slow page request must never override a newer navigation choice or profile draft.

@@ -300,7 +300,9 @@ app.whenReady().then(async () => {
   const savedWindow = process.platform === 'win32' ? await loadWindowState(app.getPath('userData')) : null;
   const geometry = process.platform === 'win32' ? windowGeometry(savedWindow, [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter(display => display.id !== screen.getPrimaryDisplay().id)]) : { width: 1240, height: 850, minWidth: 960, minHeight: 680 };
   const { maximized: _maximized, ...windowOptions } = geometry;
-  window = new BrowserWindow({ icon: appIcon, ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  // The window frame is fixed at creation; both designs lay out correctly in either frame.
+  const insetTitle = process.platform === 'darwin' && appearance.design === 'list';
+  window = new BrowserWindow({ icon: appIcon, ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 } } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   if (process.platform === 'win32') {
     Menu.setApplicationMenu(Menu.buildFromTemplate(require('./windows-menu').windowsMenu(command => send('desktop-command', { command }))));
     windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });

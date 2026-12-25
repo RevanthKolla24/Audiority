@@ -15,7 +15,10 @@ const builtins = [
   { id: 'midnight', name: 'Midnight', mode: 'dark', colors: palette(['#151c2b','#202b3e','#101724','#e9eef8','#a4b5cf','#9dbcf0','#152039','#3d4f6b','#2c3c56','#edc389','#3d3123','#ffb3b3','#412b35']) },
   { id: 'high-contrast', name: 'High Contrast', mode: 'dark', colors: palette(['#000000','#101010','#000000','#ffffff','#dddddd','#ffff66','#000000','#999999','#303030','#ffdd88','#221800','#ffbbaa','#221000']) }
 ];
+// Each design has its own default colors. Switching design swaps only these two.
+const designThemes = { list: 'clean-light', classic: 'warm-light' };
 const extras = [
+  ['clean-light', 'Clean Light', 'light', '#ffffff', '#ffffff', '#eceef1', '#1d1d1f', '#55565c', '#0a5fd1'],
   ['paper', 'Paper', 'light', '#f4f6f8', '#ffffff', '#e8edf1', '#24313a', '#53616c', '#31546b'],
   ['sandstone', 'Sandstone', 'light', '#f8f3eb', '#fffaf4', '#eee5d8', '#352d25', '#685a4d', '#765238'],
   ['ocean-light', 'Ocean Light', 'light', '#edf5fa', '#ffffff', '#deedf5', '#183344', '#486475', '#205a78'],
@@ -30,6 +33,7 @@ for (const [id, name, mode, background, surface, sidebar, text, muted, accent] o
   const base = builtins.find(t => t.id === (mode === 'light' ? 'warm-light' : 'graphite'));
   builtins.push({ id, name, mode, colors: { ...base.colors, background, surface, sidebar, text, muted, accent, accentText: mode === 'light' ? '#ffffff' : '#182019', border: mode === 'light' ? '#c4c7ca' : '#52605d', hover: sidebar } });
 }
+Object.assign(builtins.find(theme => theme.id === 'clean-light').colors, { border: '#d4d6db', hover: '#e3e5ea' });
 // Validate theme: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateTheme(value) {
   if (!value || value.version !== 1 || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 80 || !['light','dark'].includes(value.mode)) throw new Error('Invalid theme: use version 1, a name (1–80 characters), and light/dark mode.');
@@ -40,7 +44,7 @@ function validateTheme(value) {
   }
   return { version: 1, name: value.name.trim(), mode: value.mode, colors };
 }
-const defaults = () => ({ version: 1, activeId: 'warm-light', custom: [] });
+const defaults = () => ({ version: 1, design: 'list', activeId: designThemes.list, custom: [] });
 // Validate state: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateState(value) {
   if (!value || value.version !== 1 || !Array.isArray(value.custom)) throw new Error('Invalid appearance settings.');
@@ -50,11 +54,19 @@ function validateState(value) {
     ids.add(t.id); return { ...validateTheme(t), id: t.id };
   });
   if (!ids.has(value.activeId)) throw new Error('Active theme not found.');
-  return { version: 1, activeId: value.activeId, custom };
+  if (value.design !== undefined && !Object.hasOwn(designThemes, value.design)) throw new Error('Unknown design.');
+  // Files saved before there was a choice start in the new design with its colors.
+  const activeId = value.design === undefined && value.activeId === designThemes.classic ? designThemes.list : value.activeId;
+  return { version: 1, design: value.design ?? 'list', activeId, custom };
 }
 function mutateThemes(state, action) {
   const next = structuredClone(validateState(state));
   if (action.type === 'select') next.activeId = action.id;
+  else if (action.type === 'design') {
+    if (!Object.hasOwn(designThemes, action.design)) throw new Error('Unknown design.');
+    if (next.activeId === designThemes[next.design]) next.activeId = designThemes[action.design];
+    next.design = action.design;
+  }
   else if (action.type === 'save') {
     const theme = { ...validateTheme(action.theme), id: action.id || crypto.randomUUID() };
     if (action.id) {
@@ -66,14 +78,14 @@ function mutateThemes(state, action) {
   } else if (action.type === 'delete') {
     if (!next.custom.some(t => t.id === action.id)) throw new Error('Only custom themes can be deleted.');
     next.custom = next.custom.filter(t => t.id !== action.id);
-    if (next.activeId === action.id) next.activeId = 'warm-light';
+    if (next.activeId === action.id) next.activeId = designThemes[next.design];
   } else throw new Error('Unknown theme operation.');
   return validateState(next);
 }
 // Load themes: receives directory. Returns loaded state plus recovery/default information.
 async function loadThemes(directory) {
   try { return { state: validateState(JSON.parse(await fs.readFile(path.join(directory, 'appearance.json'), 'utf8'))), warning: '' }; }
-  catch (error) { return { state: defaults(), warning: error.code === 'ENOENT' ? '' : 'Appearance settings could not be read. Using Warm Light; the damaged file will not be overwritten.' }; }
+  catch (error) { return { state: defaults(), warning: error.code === 'ENOENT' ? '' : 'Appearance settings could not be read. Using the default colors; the damaged file will not be overwritten.' }; }
 }
 // Save themes: receives directory, state. Completes after validated data has been written; failures reject the Promise.
 async function saveThemes(directory, state) {

@@ -1,0 +1,125 @@
+// Drives the New design in the real app: list, side panel, conversion and switching to Classic.
+const { app, dialog } = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { toolPaths } = require('../src/tools');
+const { newProfileSettings } = require('../src/profiles');
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority-list-'));
+app.setPath('userData', userData);
+app.on('will-quit', () => fs.rmSync(userData, { recursive: true, force: true }));
+const windows = process.platform === 'win32';
+let step = 'starting';
+const timeout = setTimeout(() => { console.error(`List design smoke test timed out during: ${step}`); app.exit(1); }, windows ? 180000 : 60000);
+const media = path.join(userData, 'media'), output = path.join(userData, 'converted');
+fs.mkdirSync(media); fs.mkdirSync(output);
+function movie(name, ...audio) {
+  const inputs = audio.flatMap(([channels]) => ['-f', 'lavfi', '-i', `aevalsrc=${Array(channels).fill('0.05*sin(400*t)').join('|')}:s=48000:c=${{ 2: 'stereo', 6: '5.1', 8: '7.1' }[channels]}:d=2`]);
+  const file = path.join(media, name);
+  execFileSync(toolPaths().ffmpeg, ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=s=64x64:r=24:d=2', ...inputs, '-map', '0:v', ...audio.flatMap((_, i) => ['-map', `${i + 1}:a`]), '-c:v', 'mpeg4', ...audio.flatMap(([, codec, language], i) => [`-c:a:${i}`, codec, `-metadata:s:a:${i}`, `language=${language}`]), '-strict', '-2', file]);
+  return file;
+}
+app.on('browser-window-created', (_event, window) => {
+  window.webContents.setBackgroundThrottling(false);
+  const errors = [];
+  window.webContents.on('console-message', (_event, details) => { if (details.level === 'error') errors.push(details.message); });
+  const run = code => { step = code; return window.webContents.executeJavaScript(code).catch(error => { throw new Error(`${error.message}\nScript: ${code}`); }); };
+  const check = async code => assert.equal(await run(code), true, code);
+  const waitFor = async code => {
+    for (let i = 0; i < (windows ? 1200 : 400); i++) { if (await run(code)) return; await new Promise(resolve => setTimeout(resolve, 50)); }
+    throw new Error(`Timed out waiting for ${code}: ${JSON.stringify(await run(`({ running, importing, message: $('message').textContent, items: [...items.values()].map(i => [i.name, i.status, i.error]) })`))}`);
+  };
+  const row = name => `[...$('list').tBodies[0].rows].find(row => row.cells[0].textContent.includes('${name}'))`;
+  const key = (name, extra = '') => run(`void document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true, cancelable: true${extra} }))`);
+  const contained = `(() => { const wide = document.documentElement.scrollWidth <= innerWidth + 1; return wide && [...document.querySelectorAll('#list-tools button, #list-menu > summary, #start, #folder, #inspector select')].filter(node => node.offsetParent).every(node => { const box = node.getBoundingClientRect(); return box.left >= -1 && box.right <= innerWidth + 1; }); })()`;
+  window.webContents.once('did-finish-load', async () => {
+    try {
+      const files = [movie('Harbor Lights S01E01.mkv', [6, 'dca', 'eng']), movie('Harbor Lights S01E02.mkv', [6, 'dca', 'eng'], [2, 'aac', 'eng']),
+        movie('The Long Voyage (2019).mkv', [8, 'flac', 'eng'], [6, 'dca', 'fre'], ...Array(4).fill([2, 'aac', 'eng'])), movie('Simple Clip.mkv', [2, 'aac', 'eng'])];
+      let picked = files;
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: picked });
+      await waitFor(`typeof setupData !== 'undefined' && !!setupData && !startupBusy && !!appearanceData`);
+      await run('void (window.confirm = () => true)');
+      await check(`document.documentElement.dataset.design === 'list' && document.documentElement.dataset.theme === 'clean-light' && !$('setup').hidden && $('list-tools').hidden`);
+      await run(`performProfile({ type: 'save', name: 'Living room', settings: ${JSON.stringify({ ...newProfileSettings(), allowRearToSide51: true, retentionMode: 'keep', rules: [{ source: 'flac', scope: 'any', target: 'ac3' }, { source: 'dts', scope: 'any', target: 'ac3' }] })} })`);
+      await waitFor(`!$('workspace').hidden && !$('drop').hidden && $('list-view').hidden && $('inspector').hidden`);
+      await run('api.pickFiles()');
+      await waitFor(`!importing && items.size === 4 && $('list').tBodies[0].rows.length === 4`);
+
+      // Rows state the plan in a few words, and only one card's worth of detail is on screen.
+      assert.deepEqual(await run(`[...${row('S01E01')}.cells].slice(0, 3).map(cell => cell.textContent)`), ['Harbor Lights S01E01', 'DTS 5.1', 'Dolby Digital 5.1']);
+      await check(`${row('Simple Clip')}.cells[4].textContent === 'Skipped' && ${row('Voyage')}.cells[4].textContent === 'Can’t convert' && $('queue').childElementCount === 0`);
+      await check(`document.querySelector('[data-view=attention] span').textContent === '1'`);
+
+      // Keyboard movement, ranges and the panel stay in step.
+      await run(`$('list').tBodies[0].rows[0].click()`);
+      await key('ArrowDown');
+      await check(`listActiveId === $('list').tBodies[0].rows[1].dataset.id && document.activeElement === $('list').tBodies[0].rows[1] && $('inspector').querySelector('h2').textContent === $('list').tBodies[0].rows[1].cells[0].textContent`);
+      await key('ArrowDown', ', shiftKey: true');
+      await check(`selectedJobs.size === 2 && $('inspector').textContent.includes('2 movies selected')`);
+
+      // A track that cannot convert is fixed next to where the problem is shown.
+      await run(`${row('Voyage')}.click()`);
+      await check(`$('inspector').querySelectorAll('select[data-track]').length === 2 && $('inspector').textContent.includes('4 other tracks kept as they are') && !$('inspector').textContent.includes('Unresolved compatibility')`);
+      const choose = (index, value) => run(`(() => { const select = $('inspector').querySelectorAll('select[data-track]')[${index}]; select.value = '${value}'; select.dispatchEvent(new Event('change')); })()`);
+      await choose(0, 'keep');
+      await waitFor(`${row('Voyage')}.cells[4].textContent === 'Ready' && $('inspector').querySelector('select[data-track]').value === 'keep'`);
+      await choose(0, 'profile');
+      await waitFor(`${row('Voyage')}.cells[4].textContent === 'Can’t convert'`);
+      await choose(0, 'keep');
+      await waitFor(`${row('Voyage')}.cells[4].textContent === 'Ready' && !recoveryBusy`);
+
+      // Profile editing hides the queue tools and returns to the same list.
+      await run(`$('change-setup').click()`);
+      await check(`!$('setup').hidden && $('list-tools').hidden && !document.querySelector('main').classList.contains('with-inspector')`);
+      await run(`$('setup-cancel').click()`);
+      await check(`!$('workspace').hidden && !$('list-tools').hidden && $('view-title').textContent === 'Queue'`);
+
+      await run(`$('list-search').value = 'voyage'; $('list-search').dispatchEvent(new Event('input'))`);
+      await check(`$('list').tBodies[0].rows.length === 1`);
+      await run(`$('list-search').value = ''; $('list-search').dispatchEvent(new Event('input'))`);
+      await run(`$('list-menu').open = true`);
+      await check(`$('clear-completed').offsetParent !== null && $('refresh-preview').closest('details').offsetParent !== null`);
+      await run(`document.body.click()`); await check(`!$('list-menu').open`);
+      for (const zoom of [1, 1.5, 2, 3]) {
+        window.webContents.setZoomFactor(zoom); await new Promise(resolve => setTimeout(resolve, 150));
+        assert.equal(await run(contained), true, `Controls leave the window at ${zoom * 100}% zoom`);
+      }
+      window.webContents.setZoomFactor(1);
+
+      // Classic and back: same queue, shared controls return to their places.
+      await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
+      await run(`document.querySelector('#design-choice [data-design=classic]').click()`);
+      await waitFor(`document.documentElement.dataset.design === 'classic' && document.documentElement.dataset.theme === 'warm-light' && !themePending`);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'appearance.json'), 'utf8')).design, 'classic');
+      await run(`$('nav-queue').click()`);
+      await waitFor(`$('queue').querySelectorAll('.item').length === 4`);
+      await check(`!!$('workspace').querySelector('.workspace-profile') && !!$('workspace').querySelector('.import-controls') && !!$('queue-section').querySelector('.queue-tools') && $('list-view').offsetParent === null && $('view-title').textContent === 'Convert'`);
+      await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
+      await run(`document.querySelector('#design-choice [data-design=list]').click()`);
+      await waitFor(`document.documentElement.dataset.design === 'list' && !themePending`);
+      await run(`document.querySelector('[data-view=queue]').click()`);
+      await waitFor(`$('list').tBodies[0].rows.length === 4 && $('queue').childElementCount === 0`);
+
+      // Convert everything and look at the result the way a person would.
+      picked = [output]; await run(`$('folder').click()`);
+      await waitFor(`!!output && !$('start').hidden && $('start').textContent === 'Convert 3' && $('destination').textContent === 'Saving to converted'`);
+      await run(`$('start').click()`);
+      await waitFor(`!running && [...items.values()].filter(item => item.output).length === 3`);
+      await run(`document.querySelector('[data-view=finished]').click()`);
+      await waitFor(`$('list').tBodies[0].rows.length === 3 && [...$('list').tBodies[0].rows].every(row => row.cells[4].textContent === 'Done')`);
+      await run(`${row('S01E01')}.click()`);
+      await check(`$('inspector').textContent.includes('Kept, Dolby Digital 5.1 added') && $('inspector').textContent.includes('Show in folder')`);
+      await run(`${row('S01E01')}.focus()`); await key('Delete');
+      await waitFor(`items.size === 3 && $('list').tBodies[0].rows.length === 2`);
+      assert.equal(fs.readdirSync(output).length, 3);
+      assert.equal(files.every(file => fs.existsSync(file)), true);
+      assert.deepEqual(errors, []);
+      console.log('List design smoke test passed: rows, keyboard, track choices, search, menu, zoom, Classic switch, conversion and removal.');
+      clearTimeout(timeout); app.exit(0);
+    } catch (error) { console.error(error, errors); clearTimeout(timeout); app.exit(1); }
+  });
+});
+require('../src/main');

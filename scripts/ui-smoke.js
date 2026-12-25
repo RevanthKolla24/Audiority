@@ -6,6 +6,8 @@ const path = require('node:path');
 // Never alter a developer's actual playback settings during a smoke test.
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority-ui-'));
 app.setPath('userData', userData);
+// This suite covers the Classic design; list-design-smoke.js covers the new one.
+fs.writeFileSync(path.join(userData, 'appearance.json'), JSON.stringify({ version: 1, design: 'classic', activeId: 'warm-light', custom: [] }));
 app.on('will-quit', () => fs.rmSync(userData, { recursive: true, force: true }));
 const started = Date.now();
 let currentOperation = 'waiting for browser window';
@@ -384,7 +386,7 @@ app.on('browser-window-created', (_event, window) => {
       await execute(`document.getElementById('setup-cancel').click()`);
       assert.equal(await execute(`document.getElementById('workspace').hidden`), false);
       await waitFor(`!document.getElementById('advanced-rules-dialog').open`);
-      await waitFor(`document.getElementById('theme-select').options.length === 12`);
+      await waitFor(`document.getElementById('theme-select').options.length === 13`);
       await waitFor(`api.platform === 'win32' || paintedIconColors.length > 0`);
       const iconChecks = await execute(`(async () => {
         const originalExport = HTMLCanvasElement.prototype.toDataURL;
@@ -425,7 +427,7 @@ app.on('browser-window-created', (_event, window) => {
       await execute(`document.getElementById('theme-select').value='graphite'; document.getElementById('theme-select').dispatchEvent(new Event('change'))`);
       await waitFor(`document.documentElement.dataset.theme === 'graphite' && !document.getElementById('theme-create').disabled`);
       await execute(`document.getElementById('theme-create').click(); document.getElementById('theme-name').value='Custom smoke theme'; document.querySelector('#theme-colors input[data-token="accent"]').value='#77bbcc'; document.getElementById('theme-form').dispatchEvent(new Event('input')); document.getElementById('theme-form').requestSubmit()`);
-      await waitFor(`document.getElementById('theme-select').options.length === 13 && document.getElementById('theme-form').hidden`);
+      await waitFor(`document.getElementById('theme-select').options.length === 14 && document.getElementById('theme-form').hidden`);
       assert.equal(await execute(`document.documentElement.style.getPropertyValue('--theme-accent')`),'#77bbcc');
       await execute(`document.getElementById('theme-edit').click(); document.getElementById('theme-name').value='Edited smoke theme'; document.getElementById('theme-form').requestSubmit()`);
       await waitFor(`document.getElementById('theme-select').selectedOptions[0].textContent === 'Edited smoke theme'`);
@@ -535,7 +537,7 @@ app.on('browser-window-created', (_event, window) => {
       assert.ok(Object.values(pathLayout).every(Boolean), JSON.stringify(pathLayout));
       dialog.showOpenDialog = originalDialog;
       await execute(`document.getElementById('nav-settings').click()`);
-      await waitFor(`!document.getElementById('settings-page').hidden && document.querySelectorAll('#theme-presets button').length === 12`);
+      await waitFor(`!document.getElementById('settings-page').hidden && document.querySelectorAll('#theme-presets button').length === 13`);
       assert.equal(await execute(`$('pref-performanceMode').closest('.setup-card') === $('pref-threads').closest('.setup-card') && $('pref-performanceMode').selectedOptions[0].textContent === 'Balanced' && [...$('pref-performanceMode').options].some(option => option.textContent.includes('experimental'))`), true);
       await execute(`$('pref-outputSuffix').value='.unsaved-test'; $('pref-outputSuffix').dispatchEvent(new Event('input', { bubbles: true }))`);
       assert.equal(await execute(`$('settings-dirty').textContent === 'Unsaved changes' && !$('settings-discard').hidden`), true);

@@ -10,7 +10,7 @@ const collect = async generator => { const result = []; for await (const item of
 test('themes validate colors, strip code, persist edits and restore default on deletion', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-theme-'));
   try {
-    assert.equal((await loadThemes(directory)).state.activeId, 'warm-light');
+    assert.equal((await loadThemes(directory)).state.activeId, 'clean-light');
     const theme = { ...builtins[1], version: 1, name: 'My dark theme', css: 'url(evil)' };
     assert.equal(validateTheme(theme).css, undefined);
     assert.throws(() => validateTheme({ ...theme, colors: { ...theme.colors, text: 'url(evil)' } }), /color/);
@@ -19,7 +19,7 @@ test('themes validate colors, strip code, persist edits and restore default on d
     state = mutateThemes(state, { type: 'save', id, theme: { ...theme, name: 'Edited' } });
     await saveThemes(directory, state);
     assert.deepEqual((await loadThemes(directory)).state, state);
-    state = mutateThemes(state, { type: 'delete', id }); assert.equal(state.activeId, 'warm-light');
+    state = mutateThemes(state, { type: 'delete', id }); assert.equal(state.activeId, 'clean-light');
     assert.throws(() => mutateThemes(state, { type: 'delete', id: 'warm-light' }));
     assert.throws(() => mutateThemes(state, { type: 'select', id: 'unknown' }));
     assert.ok(contrast('#ffffff','#000000') > 20);
@@ -73,5 +73,28 @@ test('same-folder imports retain sources and skip generated outputs including cu
     assert.equal(direct.length, 1);
     const childOutput = await collect(discoverMedia([directory], { ...options, outputDirectory: nested }));
     assert.equal(childOutput.length, 2);
+  } finally { await fs.rm(directory, { recursive: true, force: true }); }
+});
+test('design choice keeps its own default colors, never replaces a chosen theme, and upgrades saved files', async () => {
+  const start = defaults();
+  assert.equal(start.design, 'list');
+  const classic = mutateThemes(start, { type: 'design', design: 'classic' });
+  assert.deepEqual([classic.design, classic.activeId], ['classic', 'warm-light']);
+  assert.deepEqual(mutateThemes(classic, { type: 'design', design: 'list' }), start);
+  const chosen = mutateThemes(start, { type: 'select', id: 'graphite' });
+  assert.equal(mutateThemes(chosen, { type: 'design', design: 'classic' }).activeId, 'graphite');
+  assert.throws(() => mutateThemes(start, { type: 'design', design: 'other' }), /design/);
+  assert.throws(() => mutateThemes(start, { type: 'design' }), /design/);
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-design-'));
+  try {
+    // Version 1.8 files have no design. The old default follows the new look; a picked theme stays.
+    for (const [saved, expected] of [['warm-light', 'clean-light'], ['graphite', 'graphite']]) {
+      await fs.writeFile(path.join(directory, 'appearance.json'), JSON.stringify({ version: 1, activeId: saved, custom: [] }));
+      const { state, warning } = await loadThemes(directory);
+      assert.deepEqual([state.design, state.activeId, warning], ['list', expected, '']);
+    }
+    // Picking Warm Light in the new design is a real choice and survives a restart.
+    await saveThemes(directory, mutateThemes(start, { type: 'select', id: 'warm-light' }));
+    assert.equal((await loadThemes(directory)).state.activeId, 'warm-light');
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });

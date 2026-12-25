@@ -16,7 +16,8 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 - **Efficient DTS / Dolby Digital conversion** — profile-aware decisions, compatible DTS-core extraction and PCM stereo output.
 - **DTS → Dolby Digital mode** — add AC-3 versions of DTS/DTS-HD audio without receiver setup, retain original DTS, and move a default DTS track’s default flag to its AC-3 version. Approve downmix rules explicitly for 7.1 sources; unsupported layouts block conversion. Other audio is copied and language filtering still applies.
 - **Custom playback profiles** — save named receiver, player and connection setups with custom rules.
-- **Custom themes** — 12 presets, custom palettes and theme-matched runtime window/Dock icons.
+- **Two designs** — a compact list with a side panel for the selected movie, or the Classic cards. Switch any time in Settings → Appearance.
+- **Custom themes** — 13 presets, custom palettes and theme-matched runtime window/Dock icons.
 - **Whole-show imports and watch folders** — recursive season discovery, deduplication and optional background MKV imports.
 - **Anime-friendly preservation** — preserve and verify ASS/SSA subtitles and embedded fonts; copy matching subtitle sidecars.
 - **Recoverable queues** — restore pending jobs after restart, prioritize files and pause between conversions.
@@ -261,7 +262,7 @@ Subsequent launches restore the active profile. Switching profiles or editing ac
 
 #### Themes
 
-Open **Settings → Appearance** for grouped palette previews of 12 presets: Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate and Plum Dark. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores Warm Light.
+Open **Settings → Appearance** for the **Design** choice and grouped palette previews of 13 presets: Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate and Plum Dark. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores the design's default colors: Clean Light for New, Warm Light for Classic. Switching design takes effect immediately and keeps the queue, profiles, settings and any theme you picked.
 
 #### Application settings and statistics
 
@@ -433,6 +434,7 @@ Unknown-duration conversion uses indeterminate progress with elapsed time and me
 - `src/preload.js`: narrow sandbox bridge.
 - `src/ui/`: offline user interface, with text-only file rendering and restrictive CSP.
 - `src/ui/onboarding.js`: searchable receiver selector, custom rules, playback setup and saved-profile navigation.
+- `src/ui/list-design.js`: the New design's list and side panel; Classic cards stay in `renderer.js`.
 - `src/ui/appearance.js`: theme selection, live editing and import/export controls.
 - `scripts/prepare-tools.js`: in-place target-specific tool validation and distribution gate.
 

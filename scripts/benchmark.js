@@ -7,6 +7,8 @@ const { inspectInOrder } = require('../src/app-state');
 const { matchSidecars, indexSidecars } = require('../src/imports');
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority-benchmark-'));
 app.setPath('userData', data);
+// These checks read Classic cards.
+if (!fs.existsSync(path.join(data, 'appearance.json'))) fs.writeFileSync(path.join(data, 'appearance.json'), JSON.stringify({ version: 1, design: 'classic', activeId: 'warm-light', custom: [] }));
 app.on('will-quit', () => fs.rmSync(data, { recursive: true, force: true }));
 const timeout = setTimeout(() => { console.error('Benchmark timed out'); app.exit(1); }, 60000);
 app.on('browser-window-created', (_event, window) => {
