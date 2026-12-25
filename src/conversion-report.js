@@ -15,7 +15,7 @@ function conversionReport(item, output, preferences = {}, profile) {
     const filters = retained ? [] : require('./audio-processing').audioFilters(entry.track, preferences, profile);
     const processing = filters.length ? filters.join(',') : 'none (no audio filters)';
     const mapping = entry.track.rearToSide && !retained ? '\n  Speaker mapping: rear-left/right to side-left/right. Every channel stays separate.' : '';
-    const policy = entry.track.downmix && !retained ? '\n  Mix policy: FFmpeg speaker-aware matrix; global coefficient headroom normalization; dedicated LFE omitted only when output has no LFE. Center gain is not speech isolation. No post-codec peak guarantee.' : '';
+    const policy = entry.track.placed && !retained ? '\n  Speaker placement: each speaker plays from the same or nearest one; unused speakers stay silent.' : entry.track.downmix && !retained ? '\n  Mix policy: FFmpeg speaker-aware matrix; global coefficient headroom normalization; dedicated LFE omitted only when output has no LFE. Center gain is not speech isolation. No post-codec peak guarantee.' : '';
     return `Source ${describe(entry.source)}\n  → Output audio ordinal ${entry.ordinal} (${retained ? 'retained original' : entry.track.action}${entry.compatibility ? ', compatibility' : ''}) ${describe(actual)}\n  Filters: ${processing}${policy}${mapping}`;
   });
   const { steps, notes } = require('./conversion-plan').conversionPlan(item);

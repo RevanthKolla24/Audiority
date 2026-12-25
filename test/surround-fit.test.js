@@ -50,8 +50,6 @@ test('larger layouts become 5.1 with every source speaker still heard', () => {
     assert.deepEqual([track.action, track.layout, track.channels, track.keepsOriginal], ['encode', '5.1(side)', 6, true], layout);
     assert.deepEqual(heardFrom(layout, speakers.length, audioFilters(track)), speakers, layout);
   }
-  // No center speaker exists here, so a 5.1 version would invent one.
-  assert.equal(plan(source('6.1(front)', 7)).blocked, true);
 });
 
 test('rear speakers move to the side without combining channels', () => {
@@ -69,5 +67,45 @@ test('a mixed or assumed version never replaces the original', () => {
   assert.equal(kept(source('7.1', 8)), true); assert.equal(kept(source(undefined, 6)), true); assert.equal(kept(source(undefined, 8)), true);
   assert.equal(kept(source('5.1', 6)), false); assert.equal(kept(source('stereo', 2)), false);
   // Uncommon channel counts have no usual meaning, so nothing is guessed.
-  assert.equal(plan(source(undefined, 7)).blocked, true);
+  assert.equal(plan(source(undefined, 10)).blocked, true);
+});
+
+// Speakers each source channel is heard from, in the order FFmpeg stores them.
+const placements = {
+  '2.1': ['FL', 'FR', 'LFE'], '3.0': ['FL', 'FR', 'FC'], '3.0(back)': ['FL', 'FR', 'SL SR'], '3.1': ['FL', 'FR', 'FC', 'LFE'],
+  '4.0': ['FL', 'FR', 'FC', 'SL SR'], '4.1': ['FL', 'FR', 'FC', 'LFE', 'SL SR'], '4 channels (FL+FR+LFE+BC)': ['FL', 'FR', 'LFE', 'SL SR'],
+  '3.1.2': ['FL', 'FR', 'FC', 'LFE', 'FL', 'FR'], '6.0(front)': ['FL', 'FR', 'FL', 'FR', 'SL', 'SR'], '6.1(front)': ['FL', 'FR', 'LFE', 'FL', 'FR', 'SL', 'SR'],
+  cube: ['FL', 'FR', 'SL', 'SR', 'FL', 'FR', 'SL', 'SR'], '5.1.2(back)': ['FL', 'FR', 'FC', 'LFE', 'SL', 'SR', 'FL', 'FR'],
+  '5.1.6': ['FL', 'FR', 'FC', 'LFE', 'SL', 'SR', 'SL SR', 'FL', 'FC', 'FR', 'SL', 'SR'], '7.1.6': ['FL', 'FR', 'FC', 'LFE', 'SL', 'SR', 'SL', 'SR', 'SL SR', 'FL', 'FC', 'FR', 'SL', 'SR'],
+  '7.2.3': ['FL', 'FR', 'FC', 'LFE', 'SL', 'SR', 'SL', 'SR', 'FL', 'FR', 'SL SR', 'LFE'],
+  '9.1.4': ['FL', 'FR', 'FC', 'LFE', 'SL', 'SR', 'FL', 'FR', 'SL', 'SR', 'FL', 'FR', 'SL', 'SR'],
+  '9.1.6': ['FL', 'FR', 'FC', 'LFE', 'SL', 'SR', 'FL', 'FR', 'SL', 'SR', 'FL', 'FR', 'SL', 'SR', 'SL', 'SR'],
+  hexadecagonal: ['FL', 'FR', 'FC', 'SL', 'SR', 'SL SR', 'SL', 'SR', 'FL', 'FC', 'FR', 'SL', 'SL SR', 'SR', 'SL', 'SR'],
+  '22.2': ['FL', 'FR', 'FC', 'LFE', 'SL', 'SR', 'FL', 'FR', 'SL SR', 'SL', 'SR', 'SL SR', 'FL', 'FC', 'FR', 'SL', 'SL SR', 'SR', 'LFE', 'SL', 'SR', 'FC', 'FL', 'FR']
+};
+test('layouts the format cannot hold keep every speaker, and only combined ones force the original to stay', () => {
+  const outputs = { 'quad(side)': 'FL FR SL SR', '5.0(side)': 'FL FR FC SL SR', '5.1(side)': 'FL FR FC LFE SL SR' };
+  for (const [layout, speakers] of Object.entries(placements)) {
+    const track = plan(source(layout, speakers.length), 'dts');
+    assert.equal(track.action, 'encode', layout);
+    const names = outputs[track.layout].split(' ');
+    assert.deepEqual(heardFrom(layout.replace(/^.*\((.*\+.*)\)$/, '$1'), speakers.length, audioFilters(track)).map(heard => heard.map(index => names[index]).join(' ')), speakers, layout);
+    // Silent speakers are only ever added, never used to hide a combined channel.
+    const combined = new Set(speakers.flatMap(speaker => speaker.split(' '))).size < speakers.flatMap(speaker => speaker.split(' ')).length;
+    assert.equal(track.keepsOriginal, combined, layout);
+  }
+  assert.equal(plan(source('3 channels (FL+FR+XYZ)', 3), 'dts').blocked, true);
+});
+
+test('channel order alone is enough up to eight channels', () => {
+  for (const target of ['ac3', 'dts']) for (const channels of [3, 4, 5, 6, 7, 8]) {
+    const track = plan(source(undefined, channels), target);
+    assert.deepEqual([track.action, track.assumedLayout, track.keepsOriginal], ['encode', true, true], `${target} ${channels}`);
+    assert.equal(heardFrom(`${channels}c`, channels, audioFilters(track)).every(heard => heard.length > 0), true, `${target} ${channels}`);
+  }
+  for (const target of ['ac3', 'dts', 'pcm']) for (const layout of ['downmix', 'binaural']) {
+    const track = plan(source(layout, 2), target);
+    assert.deepEqual([track.action, track.layout], ['encode', 'stereo']);
+    assert.deepEqual(heardFrom(layout, 2, audioFilters(track)), [[0], [1]]);
+  }
 });

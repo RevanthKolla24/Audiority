@@ -7,6 +7,7 @@ const LOSSY = new Set(['aac', 'mp3', 'mp2', 'mp1', 'opus', 'vorbis', 'musepack7'
 const { audioLayout } = require('./audio-formats');
 const { audioPrecision } = require('./audio-properties');
 const { sourceFormat } = require('./profiles');
+const { fitLayout } = require('./speaker-layouts');
 
 function classify(stream) {
   const codec = stream.codec_name || '';
@@ -78,12 +79,12 @@ function planTrackAction(stream, capabilities, profile) {
 }
 
 // Layouts FFmpeg mixes to 5.1(side) with every source speaker still audible (test/surround-fit.test.js).
-// 6.1(front) is absent: it has no center speaker, so a 5.1 version would have a silent one.
+// Other layouts go through speaker-layouts.js.
 const MIXES_TO_51 = new Set(['6.0', 'hexagonal', '6.1', '6.1(back)', '7.0', '7.0(front)', '7.1', '7.1(wide)', '7.1(wide-side)', 'octagonal', '5.1.2', '5.1.4', '7.1.2', '7.1.4']);
 // Dolby Digital and DTS name the two rear speakers "side". Every channel stays separate.
 const REAR_TO_SIDE = { '5.1': '5.1(side)', '5.0': '5.0(side)', quad: 'quad(side)' };
 // The usual meaning of a track that states only its channel count.
-const USUAL_LAYOUTS = { 6: '5.1', 8: '7.1' };
+const USUAL_LAYOUTS = { 3: '3.0', 4: '4.0', 5: '5.0', 6: '5.1', 7: '6.1', 8: '7.1' };
 
 // Accepts source/capabilities/profile; applies exclusions, explicit rules, core preference and approved downmixing to return an action.
 function planProfileTrack(stream, capabilities, profile) {
@@ -127,9 +128,15 @@ function planProfileTrack(stream, capabilities, profile) {
   const canFit = profile.fitSurround && !downmix && ['ac3', 'dts'].includes(forced) && ['manual', 'dts-ac3'].includes(profile.conversionMode);
   const assumedLayout = canFit && !layout && Object.hasOwn(USUAL_LAYOUTS, channels);
   if (assumedLayout) layout = USUAL_LAYOUTS[channels];
-  const sourceLayout = layout, fit = canFit && MIXES_TO_51.has(layout);
+  // Two channels made for headphones or a matrix decoder still play as ordinary left and right.
+  const plainStereo = profile.fitSurround && forced && ['manual', 'dts-ac3'].includes(profile.conversionMode) && ['binaural', 'downmix'].includes(layout);
+  const sourceLayout = layout, mixes = canFit && MIXES_TO_51.has(layout);
+  if (plainStereo) { layout = 'stereo'; isStereo = true; }
+  const held = canFit && (mixes || Object.hasOwn(REAR_TO_SIDE, layout) || capabilities[forced === 'dts' ? 'dca' : 'ac3']?.layouts.includes(layout));
+  const placed = canFit && layout && !held ? fitLayout(layout, channels) : null;
+  const fit = mixes || !!placed?.combines;
   if (!Number.isInteger(channels) || channels < 1 || !layout) return unresolved('unknown channel layout; no downmix or layout guessing allowed.');
-  if (profile.conversionMode === 'dts-ac3' && channels > 6 && !downmix && !fit) return unresolved(`Dolby Digital supports up to 5.1. Enable an explicit downmix rule for ${layout} before converting; the original DTS track will also be retained.`);
+  if (profile.conversionMode === 'dts-ac3' && channels > 6 && !downmix && !fit && !placed) return unresolved(`Dolby Digital supports up to 5.1. Enable an explicit downmix rule for ${layout} before converting; the original DTS track will also be retained.`);
   const core = stream.audiorityCore;
   if (format === 'dtshd' && profile.extractDtsCore && (profile.allowed.includes('dts') || forced === 'dts' && profile.conversionMode === 'manual') && (!forced || forced === 'dts') && core && core.channels > 0 && core.channels <= 6 && core.sampleRate > 0 && core.sampleRate <= 48000 && core.layout && (!downmix || downmix.target === core.layout)) {
     return { ...base, action: 'extract', codec: 'dts', channels: core.channels, layout: core.layout, sourceChannels: channels, sourceLayout: layout, sampleRate: core.sampleRate, compatibility: 'target-supported', reason: `Extract existing DTS core (${core.layout}); no additional lossy encoding. HD/immersive extensions are removed.` };
@@ -137,13 +144,14 @@ function planProfileTrack(stream, capabilities, profile) {
   if (format === 'dtshd' && profile.extractDtsCore && (profile.allowed.includes('dts') || forced === 'dts' && profile.conversionMode === 'manual') && (!forced || forced === 'dts') && !downmix) {
     return unresolved('DTS core extraction was requested, but no suitable core was verified; refusing to substitute a new lossy encode.');
   }
-  if (downmix || fit) {
+  if (placed) ({ layout, channels } = placed);
+  else if (downmix || fit) {
     layout = fit ? '5.1(side)' : downmix.target; channels = { '5.1(side)': 6, '3.1': 4, stereo: 2 }[layout]; isStereo = layout === 'stereo';
   }
-  const rearToSide = !downmix && !fit && forced !== 'pcm' && Object.hasOwn(REAR_TO_SIDE, layout) && (canFit || profile.allowRearToSide51 && layout === '5.1');
+  const rearToSide = !downmix && !fit && !placed && forced !== 'pcm' && Object.hasOwn(REAR_TO_SIDE, layout) && (canFit || profile.allowRearToSide51 && layout === '5.1');
   if (rearToSide) layout = REAR_TO_SIDE[layout];
-  const outputBase = downmix || fit || rearToSide ? { ...base, sourceChannels: base.channels, sourceLayout, channels, layout, downmix: !!downmix || fit, rearToSide, keepsOriginal: fit || assumedLayout, assumedLayout } : base;
-  const mixReason = (assumedLayout ? `The file does not state its speaker layout, so the usual ${sourceLayout} order is assumed. ` : '') + (fit ? `${sourceLayout} is mixed to 5.1 because the requested format cannot hold it; the original track is kept. ` : downmix ? `Approved downmix ${base.layout} → ${layout}; channels combined, discrete positions reduced. ` : rearToSide ? 'Rear-left/right move to side-left/right; every channel stays separate. ' : '');
+  const outputBase = downmix || fit || rearToSide || placed || assumedLayout || plainStereo ? { ...base, sourceChannels: base.channels, sourceLayout, channels, layout, downmix: !!downmix || fit, rearToSide, keepsOriginal: fit || assumedLayout, assumedLayout, placed: !!placed, plainStereo } : base;
+  const mixReason = (assumedLayout ? `The file does not state its speaker layout, so the usual ${sourceLayout} order is assumed. ` : '') + (placed && !fit ? `The requested format has no ${sourceLayout} layout, so it is stored as ${layout}. Unused speakers stay silent. ` : fit ? `${sourceLayout} is mixed to ${layout.replace('(side)', '')} because the requested format cannot hold it; the original track is kept. ` : downmix ? `Approved downmix ${base.layout} → ${layout}; channels combined, discrete positions reduced. ` : rearToSide ? 'Rear-left/right move to side-left/right; every channel stays separate. ' : '');
   const type = classify(stream);
   if (type === 'unknown' && !forced) return unresolved('unknown or ambiguous compression type; add an explicit custom rule if you know this source.');
   const preference = forced || (isStereo ? profile.stereo : type === 'lossless' ? profile.lossless : profile.lossy);

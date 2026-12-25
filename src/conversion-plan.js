@@ -58,6 +58,7 @@ function conversionPlan(item) {
     }
     if (track.assumedLayout) notes.push(`${name} doesn’t say which speakers it uses, so the usual ${layoutName(track.sourceLayout)} order is assumed.`);
     if (track.rearToSide) notes.push(`Speaker change: the rear channels of ${name} move to the side positions in the ${codecName(track.codec)} track. All ${track.channels} channels stay separate.`);
+    else if (track.placed && !track.downmix) notes.push(`Speaker change: ${codecName(track.codec)} has no ${layoutName(track.sourceLayout)} layout, so ${name} is stored as ${layoutName(track.layout)}. Unused speakers stay silent.`);
     else if (track.downmix) notes.push(`Speaker change: ${name} is mixed down from ${layoutName(track.sourceLayout)} to ${layoutName(track.layout)} in the ${codecName(track.codec)} track.`);
     else if (track.monoToStereo) notes.push(`Speaker change: mono ${name} plays equally from left and right in the ${codecName(track.codec)} track.`);
     if (track.copyOnly) notes.push(`Skipped for this file: ${name} is copied unchanged.`);
