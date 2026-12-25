@@ -29,7 +29,7 @@ test('preferences validate, whitelist values, remember folders and survive stora
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(directory, 'app-settings.json'), 'utf8')), preferences);
     assert.equal(await fs.readFile(path.join(directory, 'app-settings.json.bak'), 'utf8'), backup);
     await fs.writeFile(path.join(directory, 'app-settings.json'), 'broken');
-    await saveState(directory, 'app-settings.json', preferences, validatePreferences, { reset: true });
+    await saveState(directory, 'app-settings.json', preferences, validatePreferences);
     assert.equal(await fs.readFile(path.join(directory, 'app-settings.json.bak'), 'utf8'), backup);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });

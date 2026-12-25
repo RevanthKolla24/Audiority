@@ -27,7 +27,6 @@ function validateLibrary(value) {
   if ((value.activeId !== null && !ids.has(value.activeId)) || (profiles.length && value.activeId === null)) throw new Error('Invalid active profile.');
   return { version: 2, activeId: value.activeId, profiles };
 }
-// Mutate library: receives library, action. See the return statements below for the result; async results are Promises.
 function mutateLibrary(library, action) {
   const next = structuredClone(validateLibrary(library));
   const find = id => { const p = next.profiles.find(p => p.id === id); if (!p) throw new Error('Profile not found.'); return p; };

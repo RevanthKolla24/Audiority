@@ -13,7 +13,7 @@ test('application snapshot saves and reloads timings and reports without later e
     const item = { id: 'job', file: path.join(directory, 'source.mkv'), status: 'Complete', timings, conversionReport: 'Verified audio report' };
     const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, items: new Map([[item.id, item]]), structuredClone, createQueueWriter: require('../src/queue-writer').createQueueWriter, snapshotQueue: require('../src/queue-writer').snapshotQueue, saveQueue,
       app: { getPath: () => directory }, send() { assert.fail('Save should succeed'); } });
-    vm.runInContext(`const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: data => saveQueue(app.getPath('userData'), data) });\n${source.slice(source.indexOf('function persistQueue('), source.indexOf('// Send:'))}`, context);
+    vm.runInContext(`const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: data => saveQueue(app.getPath('userData'), data) });\n${source.slice(source.indexOf('function persistQueue('), source.indexOf('function send('))}`, context);
     const write = vm.runInContext('persistQueue(true)', context);
     item.timings.audio = 99; item.conversionReport = 'Newer edit';
     await write;

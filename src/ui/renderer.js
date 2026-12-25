@@ -26,16 +26,13 @@ function renderStartupState(state) {
 }
 let firstRunnableId = '', runnableCount = 0;
 const queuePageSize = 50;
-// Schedule render: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 function scheduleRender() { if (renderScheduled) return; renderScheduled = true; requestAnimationFrame(() => { renderScheduled = false; render(); }); }
-// Sync output folder: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 function syncOutputFolder() {
   $('destination').textContent = output || 'Choose output folder…';
   $('folder').setAttribute('aria-label', output ? `Change output folder: ${output}` : 'Choose output folder');
   $('folder').title = output || 'Choose output folder';
   $('settings-output').textContent = output || 'No output folder selected';
 }
-// Choose output folder: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 async function chooseOutputFolder() {
   const selected = await api.pickOutput();
   if (selected) output = selected;
@@ -43,17 +40,13 @@ async function chooseOutputFolder() {
   if (typeof invalidateBatchPreview === 'function') invalidateBatchPreview();
 }
 const label = codec => !codec ? 'Unknown' : codec === 'dtshd' ? 'DTS-HD' : codec === 'dca' || codec === 'dts' ? 'DTS' : codec === 'ac3' ? 'Dolby Digital' : codec === 'eac3' ? 'Dolby Digital Plus' : codec.startsWith('pcm_') ? 'PCM' : codec.toUpperCase();
-// Element: receives tag, className, text. See the return statements below for the result; async results are Promises.
 function element(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
-// Progress value: receives item. Returns the calculated value for the caller.
 function progressValue(item) { return Number.isFinite(item.progress) ? Math.min(1, Math.max(0, item.progress)) : 0; }
-// Remaining text: receives seconds. Returns the calculated value for the caller.
 function remainingText(seconds) {
   const rounded = Math.max(0, Math.ceil(seconds));
   const hours = Math.floor(rounded / 3600), minutes = Math.floor(rounded % 3600 / 60);
   return `${hours ? `${hours}h ` : ''}${hours || minutes ? `${minutes}m ` : ''}${rounded % 60}s`;
 }
-// Progress text: receives item. Returns the calculated value for the caller.
 function progressText(item) {
   if (item.status === 'Complete') return 'Complete';
   if (item.status === 'Verifying') {
@@ -97,7 +90,6 @@ function updateProgressNode(wrap, item) {
   bar.setAttribute('aria-valuetext', text);
   wrap.querySelector('.progress-text').textContent = text;
 }
-// Create progress: receives item. See the return statements below for the result; async results are Promises.
 function createProgress(item) {
   if (item.status === 'Converting' && !item.progressStart && progressValue(item) > 0) item.progressStart = Date.now();
   const wrap = element('div', 'progress-wrap');
@@ -107,7 +99,6 @@ function createProgress(item) {
   updateProgressNode(wrap, item);
   return wrap;
 }
-// Patch progress: receives update. See the return statements below for the result; async results are Promises.
 function patchProgress(update) {
   const item = items.get(update.id);
   if (!item) return;
@@ -188,7 +179,6 @@ function planElements({ blocked, summary }) {
     ...notes.map(note => element('p', blocked ? 'warning-text' : 'meta plan-note', note)),
     size && element('p', 'meta', size)].filter(Boolean);
 }
-// Create item card: receives item. See the return statements below for the result; async results are Promises.
 function createItemCard(item) {
     const card = element('article', 'item');
     card.dataset.id = item.id;
@@ -459,10 +449,8 @@ function updateControls() {
   if (typeof renderProfiles === 'function') renderProfiles();
   $('summary').textContent = running && queuePaused ? 'Queue Paused. The active conversion will finish safely.' : running ? 'Processing locally' : blocked ? 'Some jobs are blocked. Review their warnings.' : '';
 }
-// Safe: receives action. See the return statements below for the result; async results are Promises.
 $('dismiss-message').addEventListener('click', () => { $('message').textContent = ''; });
 async function safe(action) { try { await action(); } catch (error) { $('message').textContent = error.message; } }
-// Import files: receives action. See the return statements below for the result; async results are Promises.
 async function importFiles(action) { if (running || importing || recoveryBusy || $('workspace').hidden || $('import-folder').disabled) return; importing = true; render(); await safe(action); importing = false; render(); }
 $('import-files').addEventListener('click', () => importFiles(() => api.pickFiles()));
 $('import-folder').addEventListener('click', () => importFiles(() => api.pickImportFolder()));

@@ -48,8 +48,8 @@ test('blocked, copy-only and completed plans are not runnable; retries remain el
   const items = new Map([['blocked', blocked]]);
   const context = vm.createContext({ $, items, output: '/out', running: false, importing: false,
     recoveryBusy: false, queuePaused: false, pauseRequestPending: false });
-  vm.runInContext(source.slice(source.indexOf('function isRunnable('), source.indexOf('// Create item card:')), context);
-  vm.runInContext(source.slice(source.indexOf('function updateControls()'), source.indexOf('// Safe:')), context);
+  vm.runInContext(source.slice(source.indexOf('function isRunnable('), source.indexOf('function createItemCard(')), context);
+  vm.runInContext(source.slice(source.indexOf('function updateControls()'), source.indexOf("$('dismiss-message').addEventListener")), context);
   vm.runInContext('updateControls()', context);
   assert.equal($('start').disabled, true);
   assert.equal($('start').textContent, 'Convert');
@@ -74,7 +74,7 @@ test('blocked, copy-only and completed plans are not runnable; retries remain el
 test('job summary counts extracted, encoded and retained audio without counting blocked tracks', () => {
   const source = read('src/ui/renderer.js');
   const context = vm.createContext({});
-  vm.runInContext(source.slice(source.indexOf('function audioPlanSummary('), source.indexOf('// Create item card:')), context);
+  vm.runInContext(source.slice(source.indexOf('function audioPlanSummary('), source.indexOf('function createItemCard(')), context);
   assert.equal(context.audioPlanSummary([]), '');
   assert.equal(context.audioPlanSummary([
     { action: 'extract' }, { action: 'extract', keepOriginal: true },

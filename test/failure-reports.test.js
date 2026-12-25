@@ -17,7 +17,7 @@ test('failure history survives queue snapshots, renderer reload and retry withou
     const items = new Map([[item.id, item]]);
     let published;
     const context = vm.createContext({ require: name => require(name.replace("./", "../src/")), failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, items, structuredClone, createQueueWriter: require('../src/queue-writer').createQueueWriter, snapshotQueue: require('../src/queue-writer').snapshotQueue, saveQueue, app: { getPath: () => root }, send: (_type, data) => { published = data.item; }, audioOutputPreview: () => ({ blocked: false, outputs: [] }) });
-    vm.runInContext(`const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: data => saveQueue(app.getPath('userData'), data) });\n${main.slice(main.indexOf('function persistQueue('), main.indexOf('// Send:'))}`, context);
+    vm.runInContext(`const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: data => saveQueue(app.getPath('userData'), data) });\n${main.slice(main.indexOf('function persistQueue('), main.indexOf('function send('))}`, context);
     const saving = vm.runInContext('persistQueue(true)', context);
     item.failureReports[1].message = 'later edit'; await saving;
     const saved = (await loadQueue(root)).state.items[0];

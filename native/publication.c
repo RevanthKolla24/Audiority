@@ -29,6 +29,9 @@ int wmain(int argc, wchar_t **argv) {
 }
 #else
 #include <sys/stdio.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 #define TARGET "mac"
 #define ARCH "arm64"
 static int failure(int error) {
@@ -41,12 +44,36 @@ static int failure(int error) {
   else if (error == ENOTSUP || error == EINVAL || error == ENOSYS) code = "ENOTSUP";
   fprintf(stderr, "{\"code\":\"%s\",\"nativeCode\":%d}\n", code, error); return 1;
 }
+static int same_file(const struct stat *a, const struct stat *b) {
+  return S_ISREG(b->st_mode) && a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_size == b->st_size;
+}
+/* exFAT and some network drives lack RENAME_EXCL. Claim the name exclusively,
+ * then replace only our own one-byte placeholder. An existing file always wins. */
+static int rename_over_placeholder(const char *from, const char *to) {
+  struct stat ours, now;
+  int fd = open(to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600), error;
+  if (fd < 0) return errno;
+  if (write(fd, "", 1) != 1 || fstat(fd, &ours) != 0) {
+    error = errno ? errno : EIO; close(fd); unlink(to); return error;
+  }
+  if (close(fd) != 0) return errno;
+  if (lstat(to, &now) != 0) return errno;
+  if (!same_file(&ours, &now)) return EEXIST;
+  if (rename(from, to) == 0) return 0;
+  error = errno;
+  if (lstat(to, &now) == 0 && same_file(&ours, &now)) unlink(to);
+  return error;
+}
 int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], "--version") == 0) {
     puts("{\"protocol\":1,\"target\":\"" TARGET "\",\"arch\":\"" ARCH "\"}"); return 0;
   }
   if (argc != 4 || strcmp(argv[1], "rename-exclusive") != 0) return failure(EINVAL);
-  if (renamex_np(argv[2], argv[3], RENAME_EXCL) != 0) return failure(errno);
+  if (renamex_np(argv[2], argv[3], RENAME_EXCL) != 0) {
+    int error = errno;
+    if (error == ENOTSUP) error = rename_over_placeholder(argv[2], argv[3]);
+    if (error != 0) return failure(error);
+  }
   puts("{\"ok\":true}"); return 0;
 }
 #endif

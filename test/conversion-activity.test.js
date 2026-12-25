@@ -23,7 +23,7 @@ test('activity measures elapsed time independently of known duration and ignores
 test('unknown-duration UI is indeterminate and publication byte progress remains separate from completion', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/ui/renderer.js'), 'utf8');
   const context = vm.createContext({ Date });
-  vm.runInContext(source.slice(source.indexOf('function progressValue('), source.indexOf('// Create progress:')), context);
+  vm.runInContext(source.slice(source.indexOf('function progressValue('), source.indexOf('function createProgress(')), context);
   const bar = { value: 0, removed: false, setAttribute(name, value) { this[name] = value; }, removeAttribute() { this.removed = true; } }, text = {};
   const wrap = { querySelector: selector => selector === 'progress' ? bar : text };
   const item = { status: 'Converting', progress: 0, duration: 0, activity: { durationKnown: false, elapsedSeconds: 12, mediaTimeSeconds: 8, lastActivitySecondsAgo: 2 } };
@@ -44,7 +44,7 @@ test('unknown-duration UI is indeterminate and publication byte progress remains
 
 test('long writes and trailer finalization display last activity without a misleading finish estimate', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/ui/renderer.js'), 'utf8'), context = vm.createContext({ Date });
-  vm.runInContext(source.slice(source.indexOf('function progressValue('), source.indexOf('// Create progress:')), context);
+  vm.runInContext(source.slice(source.indexOf('function progressValue('), source.indexOf('function createProgress(')), context);
   const item = { status: 'Converting', progress: .97, duration: 900, activity: { durationKnown: true, elapsedSeconds: 1754, lastActivitySecondsAgo: 950 } };
   assert.match(context.progressText(item), /Waiting for FFmpeg or storage/);
   assert.match(context.progressText(item), /last progress/);

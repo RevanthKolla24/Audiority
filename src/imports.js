@@ -10,23 +10,19 @@ const path = require('node:path');
 const mediaExtensions = new Set([...'.mkv .mp4 .m4v .mov .avi .webm .ts .mts .m2ts .mpg .mpeg .vob .ogv .wmv .flv .mxf'.split(' '), ...require('./audio-formats').audioExtensions]);
 const subtitleExtensions = new Set(['.ass', '.ssa', '.srt']);
 const key = file => process.platform === 'win32' ? file.toLowerCase() : file;
-// Is inside: receives parent, file. Returns the calculated value for the caller.
 function isInside(parent, file) {
   const relative = path.relative(parent, file);
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
 }
-// Output relative directory: receives root, directory. See the return statements below for the result; async results are Promises.
 function outputRelativeDirectory(root, directory) {
   const result = path.join(path.basename(root), path.relative(root, directory));
   if (path.isAbsolute(result) || result.split(path.sep).some(p => p === '..')) throw new Error('Unsafe relative folder.');
   return result;
 }
-// Match sidecars: receives file, entries, index = null. See the return statements below for the result; async results are Promises.
 function matchSidecars(file, entries, index = null, platform = process.platform) {
   const stem = path.parse(file).name;
   return (index || indexSidecars(path.dirname(file), entries, platform)).get(platform === 'win32' ? stem.toLowerCase() : stem) || { sidecars: [], warnings: [] };
 }
-// Index sidecars: receives directory, entries. See the return statements below for the result; async results are Promises.
 function indexSidecars(directory, entries, platform = process.platform) {
   const stems = new Map();
   const normalize = value => platform === 'win32' ? value.toLowerCase() : value;
@@ -52,7 +48,6 @@ function indexSidecars(directory, entries, platform = process.platform) {
   }
   return stems;
 }
-// Discover media: receives paths, { outputDirectory = '', outputSuffix = '.audiority', signal, onProgress = (. See the return statements below for the result; async results are Promises.
 async function* discoverMedia(paths, { outputDirectory = '', outputSuffix = '.audiority', signal, onProgress = () => {}, onWarning = () => {} } = {}) {
   const seen = new Set();
   let visited = 0, found = 0, skipped = 0;
@@ -61,7 +56,6 @@ async function* discoverMedia(paths, { outputDirectory = '', outputSuffix = '.au
   const escapedSuffix = outputSuffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const outputPattern = new RegExp(`${escapedSuffix}(?: \\(\\d+\\))?\\.mkv$`, 'i');
   const generated = file => outputPattern.test(file) || /\.audiority(?: \(\d+\))?\.mkv$/i.test(file) || /\.partial\.mkv$/i.test(file);
-  // Visit: receives file, root, explicit = false, siblings = null, sidecarIndex = null. See the return statements below for the result; async results are Promises.
   async function* visit(file, root, explicit = false, siblings = null, sidecarIndex = null) {
     cancelled(); visited++; progress();
     let stat;
@@ -108,7 +102,6 @@ function outputFolderParts(relative) {
   if (parts.includes('..')) throw new Error('Unsafe output folder path.');
   return parts;
 }
-// Resolve output directory: receives base, relative = ''. See the return statements below for the result; async results are Promises.
 async function resolveOutputDirectory(base, relative = '') {
   const parts = outputFolderParts(relative);
   const root = await fs.realpath(base);

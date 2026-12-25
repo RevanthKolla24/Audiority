@@ -2,19 +2,15 @@
 function audioCoverage(indices, onInterval = () => {}) {
   const states = new Map(indices.map(index => [index, { packets: 0, first: Infinity, end: -Infinity, complete: true, run: null }]));
   return {
-    packet(line) {
-      if (!line.trim()) return;
-      const fields = Object.fromEntries(line.split('|').map(field => { const at = field.indexOf('='); return [field.slice(0, at), field.slice(at + 1)]; }));
-      const state = states.get(Number(fields.stream_index));
+    packet({ index, pts, duration }) {
+      const state = states.get(index);
       if (!state) return;
       state.packets++;
-      const pts = fields.pts_time === undefined ? NaN : Number(fields.pts_time);
-      const duration = Number(fields.duration_time);
       if (!Number.isFinite(pts) || !Number.isFinite(duration) || duration <= 0) { state.complete = false; return; }
       state.first = Math.min(state.first, pts); state.end = Math.max(state.end, pts + duration);
       let written;
       if (state.run && pts > state.run[1] + .002001) {
-        written = onInterval(Number(fields.stream_index), state.run);
+        written = onInterval(index, state.run);
         state.run = null;
       }
       if (!state.run) state.run = [pts, pts + duration];

@@ -2,11 +2,9 @@
  * queue-priority.js
  * Orders jobs without interrupting the current conversion. Main.js selects the next eligible job. Guide: newest-priority comparison; attempted-job filtering.
  */
-// Compare priority: receives a, b. Returns the calculated value for the caller.
 function comparePriority(a, b) {
   return (b.priority || 0) - (a.priority || 0);
 }
-// Next queue item: receives items, attempted. Returns the calculated value for the caller.
 function nextQueueItem(items, attempted) {
   let next;
   for (const item of items.values()) {

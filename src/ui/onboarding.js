@@ -7,13 +7,11 @@ let setupData, savedSettings, draft, selectedReceiver = '', previewVersion = 0, 
 const defaultDownmixHelp = $('downmix-help').textContent;
 const formatNames = { dca: 'DTS', dts: 'DTS', ac3: 'Dolby Digital (AC-3)', pcm: 'PCM stereo', eac3: 'Dolby Digital Plus', dtshd: 'DTS-HD', truehd: 'Dolby TrueHD' };
 let sourceNames = ['ac3', 'eac3', 'dts', 'dtshd', 'truehd', 'pcm', 'flac', 'alac', 'aac', 'mp3', 'opus', 'vorbis'];
-// Select options: receives node, options, value. See the return statements below for the result; async results are Promises.
 function selectOptions(node, options, value) {
   node.replaceChildren();
   for (const [id, text] of options) { const option = element('option', '', text); option.value = id; node.append(option); }
   node.value = value;
 }
-// Checkboxes: receives id, formats, selected. See the return statements below for the result; async results are Promises.
 function checkboxes(id, formats, selected) {
   const parent = $(id); parent.replaceChildren();
   for (const format of formats) {
@@ -21,7 +19,6 @@ function checkboxes(id, formats, selected) {
     label.append(input, document.createTextNode(formatNames[format] || format.toUpperCase())); parent.append(label);
   }
 }
-// Checked: receives id. Returns the calculated value for the caller.
 function checked(id) { return [...$(id).querySelectorAll('input:checked')].map(input => input.value); }
 // Show sources: receives parent, sources. Updates state or visible controls; callers use the side effect.
 function showSources(parent, sources) {
@@ -33,7 +30,6 @@ function showSources(parent, sources) {
     parent.append(button);
   }
 }
-// Receiver detail: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 function receiverDetail() {
   const receiver = setupData.receivers.find(r => r.id === selectedReceiver);
   const detail = $('avr-detail'); detail.replaceChildren();
@@ -48,7 +44,6 @@ function receiverDetail() {
   $('receiver-next').disabled = playback && ((!selectedReceiver || receiver?.status === 'directory-only') && !$('advanced-enabled').checked);
   $('receiver-help').textContent = $('receiver-next').disabled ? 'Choose a supported preset or confirm capabilities in Audio rules.' : '';
 }
-// Search receivers: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 function searchReceivers() {
   const tokens = $('avr-search').value.toLowerCase().split(/\s+/).map(token => token.replace(/[^a-z0-9]/g, '')).filter(Boolean);
   const matches = setupData.receivers.filter(r => {
@@ -64,7 +59,6 @@ function searchReceivers() {
   if (!matches.length) results.append(element('p', 'meta', 'No matching model. Use Custom setup below.'));
   results.hidden = false; $('avr-search').setAttribute('aria-expanded', 'true'); $('avr-search').removeAttribute('aria-activedescendant');
 }
-// Choose receiver: receives receiver. See the return statements below for the result; async results are Promises.
 function chooseReceiver(receiver) {
   selectedReceiver = receiver.id; $('avr-search').value = receiver.name;
   $('avr-results').hidden = true; $('avr-search').setAttribute('aria-expanded', 'false'); $('avr-search').removeAttribute('aria-activedescendant'); receiverDetail();
@@ -110,7 +104,6 @@ function filterAudioFormats() {
   updateFormatCount(available);
 }
 $('audio-format-search').addEventListener('input', filterAudioFormats);
-// Downmix row: receives rule = { source: '7.1', target: '5.1(side. See the return statements below for the result; async results are Promises.
 const downmixLayouts = ['7.1', '7.1(wide)', '7.1(wide-side)', '6.1', '6.1(back)', '6.1(front)', '5.1', '5.1(side)'];
 function downmixRow(rule) {
   if (!rule) {
@@ -214,14 +207,12 @@ function readDraft() {
   draft.downmixRules = [...$('downmix-list').children].map(row => Object.fromEntries([...row.querySelectorAll('select')].map(select => [select.dataset.field, select.value])));
   return { ...draft, receiverId: selectedReceiver, advanced: $('advanced-enabled').checked, allowed: checked('allowed-formats'), preserve: $('preserve-supported').checked, lossless: $('lossless-target').value, lossy: $('lossy-target').value, stereo: $('stereo-target').value, ac3Bitrate: Number($('ac3-bitrate').value), dtsBitrate: Number($('dts-bitrate').value), pcmBits: Number($('pcm-bits').value), pcmRate: Number($('pcm-rate').value), rules: [...$('rule-list').children].map(row => Object.fromEntries([...row.querySelectorAll('select')].map(select => [select.dataset.field, select.value]))), platform: $('media-platform').value, deviceId: $('playback-device').value, player: $('player-app').value, connection: $('audio-connection').value, tv: $('tv-model').value, passthrough: $('passthrough').value, pathConfirmed: $('path-confirmed').checked, pathCodecs: checked('path-formats') };
 }
-// Device detail: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 function deviceDetail() {
   const device = setupData.devices.find(d => d.id === $('playback-device').value);
   if (!device) { $('device-detail').textContent = 'Choose a playback device.'; return; }
   $('device-detail').replaceChildren(element('strong', '', device.name), element('p', '', device.note)); showSources($('device-detail'), device.sources);
   for (const input of $('path-formats').querySelectorAll('input')) input.disabled = !$('path-confirmed').checked;
 }
-// Profile text: receives profile. Returns the calculated value for the caller.
 function profileText(profile) {
   if (profile.conversionMode === 'dts-ac3') return 'DTS → Dolby Digital (AC-3) · original DTS retained · playback unconfirmed';
   if (profile.conversionMode === 'dts-core') return 'DTS-core only · other audio copied unchanged · playback unconfirmed';
@@ -235,7 +226,6 @@ function effectivePolicyText(profile) {
   const system = profile.layoutPolicy && profile.layoutPolicy !== 'legacy' ? ` Installed speakers: ${profile.speakerLayout}. ${profile.systemExplanation || 'System layout policy inactive in explicit conversion mode.'}` : '';
   return `Effective policy: ${retain}; ${languages}. Normalization: ${profile.settings?.normalizeVolume || global?.normalizeVolume ? 'enabled for encoded audio only' : 'off'}. Dialogue boost: ${profile.settings?.dialogueBoost || global?.dialogueBoost ? 'enabled for 7.1 to 5.1 downmixes' : 'off'}.${system}`;
 }
-// Preview profile: receives no explicit arguments (uses current state). See the return statements below for the result; async results are Promises.
 async function previewProfile() {
   const version = ++previewVersion;
   const region = $('profile-track-preview');
@@ -307,7 +297,6 @@ function scheduleProfilePreview() {
 $('profile-preview-file').addEventListener('change', scheduleProfilePreview);
 $('profile-options').addEventListener('change', () => { updatePolicyControls(); scheduleProfilePreview(); });
 $('profile-options').addEventListener('input', scheduleProfilePreview);
-// Enter workspace: receives profile. See the return statements below for the result; async results are Promises.
 let profileEditing = false;
 function enterWorkspace(profile) {
   profileEditing = false;
@@ -418,7 +407,6 @@ function renderProfiles() {
   picker.replaceChildren(...setupData.library.profiles.map(({ id, name }) => new Option(name, id)));
   picker.value = setupData.library.activeId || '';
 }
-// Perform profile: receives action. See the return statements below for the result; async results are Promises.
 async function performProfile(action) {
   if (running || importing || managingProfiles) throw new Error('Wait until the current operation finishes.');
   managingProfiles = true; render(); renderProfiles();

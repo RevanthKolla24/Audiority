@@ -40,7 +40,7 @@ test('publication preserves collisions on hard-link and exclusive-rename paths',
     const linked = await publishOutput(temp, directory, 'episode');
     assert.equal(linked.copied, false);
     assert.equal(path.basename(linked.destination), 'episode (1).mkv');
-    for (const code of ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EINVAL', 'ENOSYS']) {
+    for (const code of ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EINVAL', 'ENOSYS', ...(process.platform === 'win32' ? ['EISDIR'] : [])]) {
       await fs.writeFile(temp, 'verified media');
       const result = await publishOutput(temp, directory, 'episode', { io: { ...fs, link: async () => { throw failure(code); } } });
       assert.equal(result.copied, false);

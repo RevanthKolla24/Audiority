@@ -43,7 +43,7 @@ function needsForcedSubtitleFlag(stream) {
 // Verify a private copy before exposing its playback name. A collision is never overwritten.
 async function publishSidecar(sidecar, target, { signal, io = fs, hash = hashFile, helperPath, onActivity = () => {} } = {}) {
   const before = await sourceIdentity(sidecar.file);
-  const staging = await reserveStaging(path.dirname(target), { io, prefix: '.subtitle-', suffix: '.tmp' });
+  const staging = await reserveStaging(path.dirname(target), { io, prefix: '.subtitle-', suffix: '.tmp', pin: before.size > 0 });
   const temp = staging.file;
   let reader, record;
   try {
@@ -120,13 +120,14 @@ function run(binary, args, { signal, onLine, onProgressLine, outputFd, outputTra
     if (outputStream) { outputStream.on('error', fail); child.stdout.pipe(outputStream); }
     const deliver = line => {
       if (callbackError) return;
-      if (Buffer.byteLength(line) > maxLineBytes) { fail(new Error(`Tool output line exceeded ${maxLineBytes} bytes.`)); return; }
+      // UTF-8 needs at most three bytes per code unit, so short lines need no count.
+      if (line.length * 3 > maxLineBytes && Buffer.byteLength(line) > maxLineBytes) { fail(new Error(`Tool output line exceeded ${maxLineBytes} bytes.`)); return; }
       try { return onLine(line); }
       catch (error) { fail(error); }
     };
     const activity = () => {
       if (!idleTimeoutMs) return;
-      clearTimeout(idleTimer);
+      if (idleTimer) { idleTimer.refresh(); return; }
       idleTimer = setTimeout(() => { timedOut = true; terminate(); }, idleTimeoutMs);
     };
     const progressActivity = () => {
@@ -319,7 +320,6 @@ class Engine {
     }
     return versions;
   }
-  // Probe: receives file, signal. See the return statements below for the result; async results are Promises.
   async probe(file, signal, idleTimeoutMs = 0) {
     // Probe container, streams and chapters as JSON; -v error hides informational chatter.
     const result = await this.mediaRun(this.tools.ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-show_chapters', '-show_data_hash', 'sha256', '-of', 'json', file], { signal, idleTimeoutMs });
@@ -355,7 +355,6 @@ class Engine {
       }
     }
   }
-  // Inspect dts core: receives file, index, signal. See the return statements below for the result; async results are Promises.
   async inspectDtsCore(file, index, signal) {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-core-'));
     try {
@@ -384,7 +383,6 @@ class Engine {
       if (core !== undefined) stream.audiorityCore = core;
     }
   }
-  // Inspect: receives file, { signal } = {}. See the return statements below for the result; async results are Promises.
   async inspect(file, { signal } = {}) {
     const inspectionSnapshot = await sourceIdentity(file);
     const stat = await fs.stat(file);
@@ -409,7 +407,7 @@ class Engine {
   }
   // Hash complete extracted bitstreams, not just their initial probe properties.
   // The hash muxer streams packet payloads without writing another media copy.
-  async verifyChangedAudio(item, outputFile, signal, onVerification = () => {}, coverage) {
+  async verifyChangedAudio(item, outputFile, signal, onVerification = () => {}, coverage, budget) {
     const entries = audioOutputMap(item).filter(entry => entry.track.action !== 'copy' &&
       (!entry.track.keepOriginal || entry.compatibility));
     if (!entries.length) return;
@@ -458,11 +456,24 @@ class Engine {
         if (decoded.length) {
           const { decodedAudio } = require('./decoded-audio');
           const progress = side => frames => onVerification(`Checking encoded audio: ${side} coverage · ${frames.toLocaleString()} frames decoded`);
-          beforeDecoded = await decodedAudio(this, item.file, decoded.map(entry => entry.source.index), signal, timelines, 'source', progress('source'));
-          onVerification('Checking encoded audio: source coverage', { done: true });
-          afterDecoded = await decodedAudio(this, outputFile, decoded.map(entry => outputAudio[entry.ordinal].index), signal, timelines, 'output', progress('output'),
-            decoded.filter(isGeneratedAc3).map(entry => outputAudio[entry.ordinal].index)).catch(error => { throw explainAc3Damage(error); });
-          onVerification('Checking encoded audio: output coverage', { done: true });
+          const stop = new AbortController(), decodeSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+          let failure;
+          const decode = async (side, file, indices, ac3Indices) => {
+            try {
+              const result = await decodedAudio(this, file, indices, decodeSignal, timelines, side, progress(side), ac3Indices);
+              onVerification(`Checking encoded audio: ${side} coverage`, { done: true });
+              return result;
+            } catch (error) { failure ||= explainAc3Damage(error); stop.abort(); throw failure; }
+          };
+          const source = () => decode('source', item.file, decoded.map(entry => entry.source.index));
+          const output = () => decode('output', outputFile, decoded.map(entry => outputAudio[entry.ordinal].index),
+            decoded.filter(isGeneratedAc3).map(entry => outputAudio[entry.ordinal].index));
+          if ((budget?.limit() || 2) > 1) {
+            // Wait for both so no decoder outlives a failure in the other.
+            const results = await Promise.allSettled([source(), output()]);
+            if (failure) throw failure;
+            [beforeDecoded, afterDecoded] = results.map(result => result.value);
+          } else { beforeDecoded = await source(); afterDecoded = await output(); }
         }
         let clock = coverage.clock;
         if (!clock && decoded.length && !item.probe.streams.some(stream => isTimedVideo(stream) && !(item.plan.droppedStreams || []).includes(stream.index))) {
@@ -667,7 +678,7 @@ class Engine {
       timings.video = 0; timings.subtitlesAndAttachments = 0;
       const coverage = await measure('integrity', () => this.verifyCopiedStreams(item, temp, signal, onVerification, budget, output));
       await measure('audio', async () => {
-        await this.verifyChangedAudio(item, temp, signal, onVerification, coverage);
+        await this.verifyChangedAudio(item, temp, signal, onVerification, coverage, budget);
       });
       const conversionReport = require('./conversion-report').conversionReport(item, output, preferences, this.profile);
       const unconfirmedPcmLayout = copiedStreamMap(item, output).some(({ source, output: actual, type }) =>

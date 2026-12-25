@@ -105,7 +105,8 @@ async function publishOutput(temp, directory, basename, { io = fs, signal, suffi
         }
         catch (error) {
           if (error.code === 'EEXIST') continue;
-          if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EINVAL', 'ENOSYS'].includes(error.code) && !(process.platform === 'win32' && error.code === 'EACCES')) throw error;
+          // Windows reports EISDIR when exFAT or FAT32 cannot create hard links.
+          if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EINVAL', 'ENOSYS'].includes(error.code) && !(process.platform === 'win32' && ['EACCES', 'EISDIR'].includes(error.code))) throw error;
           renameOnly = true;
         }
       }
