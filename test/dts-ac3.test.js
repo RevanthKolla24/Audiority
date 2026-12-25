@@ -70,9 +70,9 @@ test('non-DTS audio stays copied even when manual rules and approved downmixes w
   assert.ok(result.tracks.every(track => track.action === 'copy' && track.compatibility === 'unchanged'));
 });
 
-test('7.1 requires explicit downmix approval and never substitutes a DTS core', async () => {
+test('without automatic fitting, 7.1 requires explicit downmix approval and never substitutes a DTS core', async () => {
   const source = audio(0, { profile: 'DTS-HD MA', channels: 8, channel_layout: '7.1', audiorityCore: { channels: 6, layout: '5.1(side)', sampleRate: 48000 } });
-  for (const overrides of [{}, { allowDownmix: true, downmixRules: [] }]) {
+  for (const overrides of [{ fitSurround: false }, { fitSurround: false, allowDownmix: true, downmixRules: [] }]) {
     const result = plan([source], overrides);
     assert.equal(result.blocked, true);
     assert.match(result.tracks[0].reason, /Enable an explicit downmix rule/);
@@ -88,11 +88,11 @@ test('7.1 requires explicit downmix approval and never substitutes a DTS core', 
   assert.equal(approved.keepOriginal, true);
 });
 
-test('unknown or unrepresentable speaker positions and missing AC-3 support block the whole job', () => {
+test('without automatic fitting, unknown or unrepresentable speaker positions and missing AC-3 support block the whole job', () => {
   for (const source of [audio(0, { channel_layout: undefined }), audio(0, { channel_layout: '5.1' }),
     audio(0, { channels: 4, channel_layout: 'quad' }),
     audio(0, { channels: 7, channel_layout: '6.1(front)' })]) {
-    const result = plan([source, audio(1)], { allowDownmix: true, downmixRules: [{ source: '6.1(front)', target: '5.1(side)' }] });
+    const result = plan([source, audio(1)], { fitSurround: false, allowDownmix: true, downmixRules: [{ source: '6.1(front)', target: '5.1(side)' }] });
     assert.equal(result.blocked, true);
     assert.equal(result.tracks[0].action, 'copy');
   }

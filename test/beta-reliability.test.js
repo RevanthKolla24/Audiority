@@ -117,7 +117,7 @@ test('forgetting offline output requires confirmation, preserves pending jobs an
   const context = { handle: (_, handler) => { forget = handler; }, items, window: {}, dialog: { showMessageBox: async () => ({ response }) },
     isBusy: () => context.appStateBusy, appStateBusy: false, queueQuitPending: false, publishItem: item => { published = item; },
     persistQueue: async () => { if (fail) throw new Error('Disk full'); } };
-  require('node:vm').runInNewContext(source.slice(source.indexOf("  handle('forget-output'"), source.indexOf("  handle('retry-without-normalization'")), context);
+  require('node:vm').runInNewContext(source.slice(source.indexOf("  handle('forget-output'"), source.indexOf('  // One-time choices for a file')), context);
   await forget('one');
   assert.equal(items.get('one'), original);
   response = 1;

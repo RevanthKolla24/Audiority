@@ -79,14 +79,18 @@ test('Opus in WebM, MP4 and Ogg containers retains the original beside each requ
   }
 }));
 
-test('approved 5.1 rear-to-side conversion preserves all six speaker signals', { timeout: 60000 }, async () => temporary(async (directory, tools) => {
+test('automatic and approved 5.1 rear-to-side conversion preserves all six speaker signals', { timeout: 60000 }, async () => temporary(async (directory, tools) => {
   const frequencies = [320, 460, 580, 60, 740, 920], input = path.join(directory, 'surround.mkv');
   await run(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `aevalsrc=${frequencies.map(frequency => `0.05*sin(2*PI*${frequency}*t)`).join('|')}:s=48000:c=5.1`, '-t', '1.2', '-c:a', 'libopus', input]);
   for (const target of ['dts', 'ac3']) {
-    const engine = new Engine(tools); engine.setProfile(profile('opus', target));
+    const engine = new Engine(tools); engine.setProfile(profile('opus', target, { fitSurround: false }));
     assert.equal((await engine.inspect(input)).plan.blocked, true);
-    engine.setProfile(profile('opus', target, { allowRearToSide51: true }));
-    const item = await engine.inspect(input); assert.equal(item.plan.tracks[0].rearToSide51, true);
+    engine.setProfile(profile('opus', target, { fitSurround: false, allowRearToSide51: true }));
+    assert.equal((await engine.inspect(input)).plan.tracks[0].rearToSide, true);
+    engine.setProfile(profile('opus', target));
+    const item = await engine.inspect(input); assert.equal(item.plan.tracks[0].rearToSide, true);
+    // Nothing is combined, so this respects the profile's choice to replace the original.
+    assert.equal(!!item.plan.tracks[0].keepsOriginal, false);
     const result = await engine.convert(item, directory), output = await engine.probe(result.output);
     assert.equal(output.streams[1].channel_layout, '5.1(side)');
     const pcm = execFileSync(tools.ffmpeg, ['-v', 'error', '-i', result.output, '-map', '0:a:1', '-ss', '0.1', '-t', '0.5', '-c:a', 'pcm_f32le', '-f', 'f32le', '-'], { maxBuffer: 2 * 1024 * 1024 });

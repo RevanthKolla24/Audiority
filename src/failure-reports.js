@@ -146,7 +146,9 @@ function uniqueLegacyDiagnostic(diagnostic, reports = []) {
   return diagnostic;
 }
 function failureMetadata(item) {
-  return { hasDiagnostic: !!item.diagnostic, failureReports: (item.failureReports || []).map(({ id, at, stage }) => ({ id, at, stage })) };
+  // The source had read errors, and the user has not yet agreed to convert past them.
+  const damagedSource = item.status === 'Error' && !item.output && item.failureReports?.at(-1)?.code === 'EDAMAGED_SOURCE' && !item.trackSelection?.salvage;
+  return { damagedSource, hasDiagnostic: !!item.diagnostic, failureReports: (item.failureReports || []).map(({ id, at, stage }) => ({ id, at, stage })) };
 }
 function sharedFailureReport(report, { includePaths = false } = {}) {
   const next = validateFailureReports([report])[0];

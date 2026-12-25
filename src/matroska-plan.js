@@ -1,15 +1,21 @@
 const { isPlayableStream } = require('./stream-types');
 const subtitleCodecs = new Set(['ass', 'ssa', 'subrip', 'webvtt', 'hdmv_pgs_subtitle', 'dvd_subtitle', 'dvb_subtitle']);
-function matroskaPlan(probe, dropped, convertTextSubtitlesToSrt) {
+// Data streams hold timecodes or chapter text, never picture or sound, so they are left out with a
+// note. Losing an unsupported subtitle is a real loss and needs the user's choice for that file.
+function matroskaPlan(probe, dropped, leaveOut = false) {
   const retained = probe.streams.filter(stream => !dropped.includes(stream.index));
-  const subtitleConversions = [], problems = [];
+  const subtitleConversions = [], problems = [], omitted = [];
+  let canLeaveOut = false;
   if (!retained.some(isPlayableStream)) problems.push('Language filtering leaves no playable audio or video stream. Change the language selection before converting.');
   for (const stream of retained) {
-    if (stream.codec_type === 'subtitle') {
-      if (stream.codec_name === 'mov_text' && convertTextSubtitlesToSrt) subtitleConversions.push(stream.index);
-      else if (!subtitleCodecs.has(stream.codec_name)) problems.push(stream.codec_name === 'mov_text' ? 'MP4 text subtitles need the explicit “Convert text subtitles to SRT” option in Settings before MKV conversion. Styling can be lost.' : `Subtitle format ${stream.codec_name || 'unknown'} cannot be safely copied to MKV.`);
-    } else if (!['video', 'audio', 'attachment'].includes(stream.codec_type) || stream.codec_name === 'rawvideo') problems.push(`Stream ${stream.index} (${stream.codec_type || 'unknown'}/${stream.codec_name || 'unknown'}) cannot be safely copied to MKV. It will not be silently removed.`);
+    const { codec_type: type, codec_name: codec = 'unknown', index } = stream;
+    if (type === 'subtitle' && codec === 'mov_text') subtitleConversions.push(index);
+    else if (type === 'data') omitted.push(index);
+    else if (type === 'subtitle' && !subtitleCodecs.has(codec)) {
+      if (leaveOut) omitted.push(index);
+      else { canLeaveOut = true; problems.push(`MKV can’t hold this file’s ${codec} subtitles.`); }
+    } else if (!['video', 'audio', 'attachment', 'subtitle'].includes(type) || codec === 'rawvideo') problems.push(`Stream ${index} (${type || 'unknown'}/${codec}) cannot be safely copied to MKV. It will not be silently removed.`);
   }
-  return { subtitleConversions, problems };
+  return { subtitleConversions, problems, omitted, canLeaveOut };
 }
 module.exports = { matroskaPlan };

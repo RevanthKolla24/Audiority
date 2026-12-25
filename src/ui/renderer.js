@@ -197,15 +197,20 @@ function itemWarnings(item) {
 // Errors, recovery actions and warnings for one job, shared by both designs.
 function messageNodes(item, warnings) {
   const region = document.createDocumentFragment();
-  if (item.error) region.append(element('p', 'error', item.error));
-  if (item.normalizationRetry && item.status === 'Error' && !item.output) {
-    const retry = element('button', 'quiet retry-normalization', 'Retry without normalization');
-    retry.addEventListener('click', () => safe(async () => {
-      await api.retryWithoutNormalization(item.id);
-      await api.retryItem(item.id);
+  const choice = (text, name, retry) => {
+    const button = element('button', 'quiet file-choice', text);
+    button.addEventListener('click', () => safe(async () => {
+      await api.chooseForFile(item.id, name);
+      if (retry) await api.retryItem(item.id);
     }));
-    region.append(retry);
-  }
+    region.append(button);
+  };
+  if (item.damagedSource) {
+    region.append(element('p', 'error', 'This file is damaged or incomplete, so Audiority stopped. A fresh copy is best. If you don’t have one, you can still convert the part that can be read. It may skip or glitch.'));
+    choice('Convert what can be read', 'convert-damaged', true);
+  } else if (item.error) region.append(element('p', 'error', item.error));
+  if (item.normalizationRetry && item.status === 'Error' && !item.output) choice('Retry without normalization', 'skip-normalization', true);
+  if (item.canLeaveOut && !item.output) choice('Convert without those subtitles', 'leave-out-unsupported');
   if (item.inspectionFailed) {
     region.append(element('p', 'meta', 'Inspection did not finish. Retry inspection to review the conversion plan before running.'));
     const retry = element('button', 'quiet retry-inspection', 'Retry inspection');
@@ -228,7 +233,7 @@ function messageNodes(item, warnings) {
 // Accepts existing card/job; updates changed regions while retaining the card and expanded details.
 function patchCardState(card, item) {
   const previous = cardSnapshots.get(card) || {};
-  const content = JSON.stringify([item.name, item.size, item.addedAudioBytes, item.duration, item.relativeDirectory, item.subtitleInfo, item.sidecarCount, item.droppedStreams, item.tracks, item.outputPreview, item.output, item.outputUnavailable, item.inspectionFailed, !!item.publicationIntent, !!item.publicationPending, !!item.persistencePending]);
+  const content = JSON.stringify([item.name, item.size, item.addedAudioBytes, item.duration, item.relativeDirectory, item.subtitleInfo, item.sidecarCount, item.droppedStreams, item.omittedStreams, item.tracks, item.outputPreview, item.output, item.outputUnavailable, item.inspectionFailed, !!item.publicationIntent, !!item.publicationPending, !!item.persistencePending]);
   if (content !== previous.content) {
     // Rebuild only the changed plan region, retaining the card and runtime nodes.
     let body = card.querySelector('.item-content');
@@ -256,7 +261,8 @@ function patchCardState(card, item) {
     if (item.size) details.append(element('p', 'meta', `${(item.size / 1024 ** 3).toFixed(2)} GiB · ${remainingText(item.duration)} · ${item.tracks?.length || 0} audio track(s)`));
     if (item.output || item.relativeDirectory) details.append(element('p', 'meta', `Output: ${item.output || item.relativeDirectory}`));
     if (item.subtitleInfo?.ass) details.append(element('p', 'meta', `${item.subtitleInfo.ass} source ASS/SSA track(s) · ${item.subtitleInfo.fonts} embedded font(s). Retained subtitles and attachments are checked before publication; player rendering is not confirmed.`));
-    if (item.droppedStreams?.length) body.append(element('p', 'warning-text', `Language filter removes source stream(s): ${item.droppedStreams.join(', ')}. Review language policy before starting.`));
+    const filtered = (item.droppedStreams || []).filter(index => !item.omittedStreams?.includes(index));
+    if (filtered.length) body.append(element('p', 'warning-text', `Language filter removes source stream(s): ${filtered.join(', ')}. Review language policy before starting.`));
     if (item.sidecarCount) details.append(element('p', 'meta', `${item.sidecarCount} external subtitle(s) will be copied alongside converted output.`));
     if (item.outputPreview) {
       const preview = element('section', 'audio-output-preview');
@@ -362,7 +368,7 @@ function patchCardState(card, item) {
   } else forget?.remove();
   const visibleWarnings = itemWarnings(item);
   const unresolvedTracks = !item.outputPreview?.blocked && !!item.tracks?.some(t => t.compatibility === 'unresolved');
-  const messages = JSON.stringify([item.status, item.error, item.hasDiagnostic, item.failureReports, item.inspectionFailed, item.normalizationRetry, item.conversionReport, visibleWarnings, item.persistenceWarning, unresolvedTracks]);
+  const messages = JSON.stringify([item.status, item.error, item.hasDiagnostic, item.failureReports, item.inspectionFailed, item.normalizationRetry, item.damagedSource, item.canLeaveOut, item.conversionReport, visibleWarnings, item.persistenceWarning, unresolvedTracks]);
   if (messages !== previous.messages) {
     let region = card.querySelector('.item-messages');
     if (!region) { region = element('div', 'item-messages'); card.append(region); }
@@ -370,8 +376,7 @@ function patchCardState(card, item) {
     region.append(...messageNodes(item, visibleWarnings));
     if (unresolvedTracks) region.append(element('p', 'warning-text', 'Some tracks remain incompatible or unconfirmed. Converting this file does not resolve those tracks.'));
   }
-  const normalizationRetry = card.querySelector('.retry-normalization');
-  if (normalizationRetry) normalizationRetry.disabled = running || importing || recoveryBusy || (typeof managingProfiles !== 'undefined' && managingProfiles);
+  for (const button of card.querySelectorAll('.file-choice')) button.disabled = running || importing || recoveryBusy || (typeof managingProfiles !== 'undefined' && managingProfiles);
   const retryInspection = card.querySelector('.retry-inspection');
   if (retryInspection) retryInspection.disabled = running || importing || recoveryBusy || (typeof managingProfiles !== 'undefined' && managingProfiles);
   let reveal = card.querySelector('.reveal-output');

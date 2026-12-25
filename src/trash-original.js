@@ -12,10 +12,11 @@ const { hashFile } = require('./engine');
 async function trashOriginal(item, result, { enabled, signal, trashItem }) {
   if (!enabled) return [];
   if (item.trackSelection?.replaceOriginal?.length) return ['Original retained: a track was converted without embedding its original.'];
-  if (result.protectSource) return ['Original retained: speaker layout of copied PCM is unconfirmed.'];
+  if (result.protectSource) return [item.trackSelection?.salvage ? 'Original retained: it is damaged, so the new file could not be compared with it.' : 'Original retained: speaker layout of copied PCM is unconfirmed.'];
   if (item.plan?.subtitleConversions?.length) return ['Original retained: text subtitle conversion can lose styling.'];
   if (signal?.aborted) return ['Original retained: queue was canceled before moving it to Trash.'];
   if (item.plan?.blocked || item.plan?.unresolved || item.plan?.tracks?.some(track => track.blocked || ['unresolved', 'playback-unconfirmed'].includes(track.compatibility))) return ['Original retained: playback compatibility is blocked, unresolved or unconfirmed.'];
+  if (item.plan?.omittedStreams?.length) return ['Original retained: MKV cannot hold every stream in it.'];
   if (item.plan?.droppedStreams?.length) return ['Original retained: language filtering removed source streams. Review the output before removing the source yourself.'];
   if (item.persistencePending || item.publicationPending || item.publicationIntent || item.outputUnavailable) return ['Original retained: output publication or recovery persistence is incomplete.'];
   if ((result.sidecars || []).length < (item.sidecars || []).length) return ['Original retained: not all external subtitles were copied successfully.'];

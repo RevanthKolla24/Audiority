@@ -414,7 +414,6 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`!document.getElementById('settings-page').hidden`);
       await execute(`api.getAppSettings().then(data => api.saveAppSettings({ ...data.preferences, threads: 3 })).then(fillPreferences)`);
       assert.equal(await execute(`$('pref-threads').value`), '3');
-      assert.equal(await execute(`$('pref-convertTextSubtitlesToSrt').checked`), false);
       await execute(`$('app-settings-form').requestSubmit()`);
       await waitFor(`!preferencesDirty && !$('settings-save').disabled`);
       assert.equal(await execute(`api.getAppSettings().then(data => data.preferences.threads)`), 3);
@@ -793,7 +792,7 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`document.activeElement.id === 'ac3-bitrate'`);
       window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
-      await waitFor(`document.activeElement.id === 'allow-rear-to-side' && !$('allow-rear-to-side').checked`);
+      await waitFor(`document.activeElement.id === 'fit-surround' && $('fit-surround').checked && $('rear-to-side-control').hidden`);
       window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
       await waitFor(`document.activeElement.id === 'allow-downmix'`);

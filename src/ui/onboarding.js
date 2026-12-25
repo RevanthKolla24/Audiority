@@ -133,6 +133,7 @@ function fillDraft(value) {
   $('advanced-enabled').checked = draft.advanced;
   $('manual-fallback').value = draft.manualFallback || 'auto';
   $('allow-rear-to-side').checked = draft.allowRearToSide51 || false;
+  $('fit-surround').checked = draft.fitSurround ?? true;
   checkboxes('allowed-formats', ['dts', 'ac3', 'pcm'], draft.allowed);
   $('preserve-supported').checked = draft.preserve;
   $('extract-dts-core').checked = draft.extractDtsCore ?? true;
@@ -174,7 +175,9 @@ function updatePolicyControls() {
   for (const [id, target] of [['ac3-bitrate-control', 'ac3'], ['dts-bitrate-control', 'dts'], ['pcm-bits-control', 'pcm'], ['pcm-rate-control', 'pcm']]) $(id).hidden = mode === 'dts-ac3' ? target !== 'ac3' : !automatic && !targets.has(target);
   const mappingActive = ['manual', 'dts-ac3'].includes(mode);
   $('allow-rear-to-side').disabled = !mappingActive;
-  $('rear-to-side-control').hidden = $('rear-to-side-help').hidden = !mappingActive;
+  $('fit-surround-control').hidden = $('fit-surround-help').hidden = !mappingActive;
+  // Automatic fitting already covers this, so it matters only when that is off.
+  $('rear-to-side-control').hidden = $('rear-to-side-help').hidden = !mappingActive || $('fit-surround').checked;
   $('retention-mode').disabled = dtsAc3;
   $('profile-keep-original').disabled = dtsAc3 || retention !== 'inherit';
   $('extract-dts-core').disabled = dtsAc3;
@@ -186,7 +189,7 @@ function updatePolicyControls() {
   $('layout-rules-help').textContent = dtsAc3 ? 'Dolby Digital supports up to 5.1. Enable only the mappings you approve; 7.1 cannot convert without an approved downmix. Original DTS is also retained.' : active ? 'Explicit layout rules are active when enabled below.' : 'These explicit rules are stored but inactive. The selected system-aware policy or DTS-core-only workflow controls layout handling.';
   $('downmix-help').textContent = dtsAc3 ? 'Rules apply only to DTS in this mode. Unsupported or unknown layouts block conversion; speaker positions are never guessed. Downmixing combines channels and changes the sound. Stereo omits the dedicated LFE channel. For 6.1(front), only stereo downmix is supported because there is no discrete center.' : defaultDownmixHelp;
 }
-for (const id of ['retention-mode', 'layout-policy', 'conversion-mode']) $(id).addEventListener('change', updatePolicyControls);
+for (const id of ['retention-mode', 'layout-policy', 'conversion-mode', 'fit-surround']) $(id).addEventListener('change', updatePolicyControls);
 // Reads schema-backed form controls; returns settings preserving manual rules and layout mappings.
 function readDraft() {
   draft.conversionMode = $('conversion-mode').value;
@@ -194,6 +197,7 @@ function readDraft() {
   draft.languageMode = $('language-mode').value;
   draft.manualFallback = $('manual-fallback').value;
   draft.allowRearToSide51 = $('allow-rear-to-side').checked;
+  draft.fitSurround = $('fit-surround').checked;
   draft.extractDtsCore = $('extract-dts-core').checked;
   draft.allowDownmix = $('allow-downmix').checked;
   draft.speakerLayout = $('speaker-layout').value;
@@ -358,7 +362,7 @@ $('advanced-enabled').addEventListener('change', () => { receiverDetail(); updat
 $('add-rule').addEventListener('click', () => { if ($('rule-list').children.length < 40) { ruleRow(); updatePolicyControls(); scheduleProfilePreview(); } });
 $('reset-advanced').addEventListener('click', () => {
   const current = readDraft();
-  const preserve = ['speakerLayout', 'layoutPolicy', 'manualFallback', 'allowRearToSide51', 'conversionMode', 'retentionMode', 'languageMode', 'allowedLanguages', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'receiverId', 'advanced', 'platform', 'deviceId', 'player', 'connection', 'tv', 'passthrough', 'pathConfirmed', 'pathCodecs'];
+  const preserve = ['speakerLayout', 'layoutPolicy', 'manualFallback', 'allowRearToSide51', 'fitSurround', 'conversionMode', 'retentionMode', 'languageMode', 'allowedLanguages', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'receiverId', 'advanced', 'platform', 'deviceId', 'player', 'connection', 'tv', 'passthrough', 'pathConfirmed', 'pathCodecs'];
   fillDraft({ ...setupData.defaults, ...Object.fromEntries(preserve.map(key => [key, current[key]])) });
   previewProfile();
 });
