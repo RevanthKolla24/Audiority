@@ -795,6 +795,9 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`document.activeElement.id === 'fit-surround' && $('fit-surround').checked && $('rear-to-side-control').hidden`);
       window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
+      await waitFor(`document.activeElement.id === 'skip-covered' && !$('skip-covered').checked`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
       await waitFor(`document.activeElement.id === 'allow-downmix'`);
       await execute(`$('setup-save').click()`);
       await waitFor(`!$('workspace').hidden && [...items.values()][0].tracks[0].codec === 'ac3' && [...items.values()][0].tracks[0].keepOriginal`);

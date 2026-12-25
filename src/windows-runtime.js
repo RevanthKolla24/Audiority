@@ -49,8 +49,20 @@ async function loadWindowState(directory) {
   catch { return null; }
 }
 
+// The Dock and the taskbar share one progress bar. macOS has no colors for paused or failed.
+function attachProgress(window, { jobs, activity, platform = process.platform }) {
+  let previous = '';
+  return { refresh() {
+    if (window.isDestroyed()) return;
+    let progress = taskbarProgress(jobs(), activity());
+    if (platform === 'darwin' && progress.mode === 'error') progress = { value: 2, mode: 'indeterminate' };
+    const signature = JSON.stringify(progress);
+    if (signature !== previous) { previous = signature; window.setProgressBar(progress.value, { mode: progress.mode }); }
+  } };
+}
+
 function attachWindowsRuntime(window, { screen, directory, state, jobs, activity, warn = console.warn }) {
-  let timer, writes = Promise.resolve(), previousProgress = '';
+  let timer, writes = Promise.resolve();
   const displays = () => [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter(display => display.id !== screen.getPrimaryDisplay().id)];
   let normal = windowGeometry(state, displays());
   const snapshot = () => ({ version: 1, bounds: Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [key, normal[key]])), maximized: window.isMaximized() });
@@ -80,14 +92,10 @@ function attachWindowsRuntime(window, { screen, directory, state, jobs, activity
   for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, fit);
   if (normal.maximized) window.maximize();
   return {
-    refresh() {
-      if (window.isDestroyed()) return;
-      const progress = taskbarProgress(jobs(), activity()), signature = JSON.stringify(progress);
-      if (signature !== previousProgress) { previousProgress = signature; window.setProgressBar(progress.value, { mode: progress.mode }); }
-    },
+    refresh: attachProgress(window, { jobs, activity }).refresh,
     async flush() { if (!window.isDestroyed()) { changed(); await save(); } else await writes; },
     dispose() { clearTimeout(timer); for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.removeListener(name, fit); }
   };
 }
 
-module.exports = { validateWindowState, windowGeometry, taskbarProgress, loadWindowState, attachWindowsRuntime };
+module.exports = { validateWindowState, windowGeometry, taskbarProgress, loadWindowState, attachProgress, attachWindowsRuntime };

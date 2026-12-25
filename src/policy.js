@@ -194,14 +194,30 @@ function languageDrops(probe, profile) {
     return language && language !== 'und' && !allowed.includes(language) && !(profile.keepDefaultTrack !== false && (s.disposition?.default || s.disposition?.forced));
   }).map(s => s.index);
 }
+// Discs often carry Dolby Digital beside DTS or TrueHD already; a second copy only costs time and space.
+// Unknown languages, commentary and tracks with fewer speakers never count as the same sound.
+function skipCovered(tracks, streams) {
+  const stream = track => streams.find(s => s.index === track.index);
+  const language = track => track.language.trim().toLowerCase();
+  const commentary = track => !!stream(track).disposition?.comment || /comment/i.test(track.title);
+  const existing = tracks.filter(track => track.action === 'copy' && track.sourceCodec === 'ac3' && language(track) !== 'und' && !commentary(track));
+  return tracks.map(track => {
+    if (track.action !== 'encode' || track.codec !== 'ac3' || commentary(track) || !existing.some(other => language(other) === language(track) && other.channels >= track.channels)) return track;
+    const s = stream(track);
+    return { index: track.index, action: 'copy', codec: track.sourceCodec, sourceCodec: track.sourceCodec, sourceFormat: track.sourceFormat, sourceProfile: track.sourceProfile,
+      channels: Number(s.channels), layout: audioLayout(s), language: track.language, title: track.title, compatibility: 'unchanged',
+      reason: 'This file already has Dolby Digital in the same language, so no new track is needed.' };
+  });
+}
 function planFile(probe, capabilities, profile, { copyOnly = [] } = {}) {
   const keep = new Set(copyOnly);
   const droppedStreams = languageDrops(probe, profile).filter(index => !keep.has(index));
-  const tracks = (probe.streams || []).filter(s => s.codec_type === 'audio' && !droppedStreams.includes(s.index)).map(s => keep.has(s.index) ? {
+  let tracks = (probe.streams || []).filter(s => s.codec_type === 'audio' && !droppedStreams.includes(s.index)).map(s => keep.has(s.index) ? {
     index: s.index, action: 'copy', codec: s.codec_name || 'unknown', sourceCodec: s.codec_name || 'unknown', sourceFormat: sourceFormat(s), sourceProfile: s.profile || '', channels: s.channels,
     layout: audioLayout(s), language: s.tags?.language || 'und', title: s.tags?.title || '',
     compatibility: 'playback-unconfirmed', copyOnly: true, reason: 'Copy only for this queued file. The original audio stays in the MKV.'
   } : planTrack(s, capabilities, profile));
+  if (profile?.skipCovered && ['manual', 'dts-ac3'].includes(profile.conversionMode)) tracks = skipCovered(tracks, probe.streams);
   return { tracks, blocked: tracks.some(t => t.blocked), droppedStreams, streamsToDrop: droppedStreams.map(index => `0:${index}`), needsConversion: droppedStreams.length > 0 || tracks.some(t => t.action !== 'copy'), warnings: [...(profile?.warnings || []), ...(droppedStreams.length ? [`Language filter removes ${droppedStreams.length} embedded audio/subtitle stream(s).`] : []), ...tracks.filter(t => t.warning).map(t => t.reason)], unresolved: tracks.some(t => t.compatibility === 'unresolved') };
 }
 

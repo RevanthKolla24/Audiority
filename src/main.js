@@ -2,7 +2,7 @@
  * main.js
  * Coordinates Electron in the invisible background process. Talks to the web UI through preload.js. Guide: queue persistence; imports; startup recovery; secure window; IPC handlers; conversion runner; shutdown.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImage, Menu, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImage, Menu, screen, Notification } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { startUpdates } = require('./updates');
 let stopUpdates = () => {};
@@ -32,7 +32,8 @@ const { validOutput, outputState, sourceIdentity, sameSource } = require('./sour
 const { toolPaths } = require('./tools');
 const { publicationHelperPath, recoverPublicationIntents } = require('./publication');
 const { captureFailure, sharedFailureReport, failureMetadata, redactPaths } = require('./failure-reports');
-const { windowGeometry, loadWindowState, attachWindowsRuntime } = require('./windows-runtime');
+const { announceFinish } = require('./finish-notice');
+const { windowGeometry, loadWindowState, attachWindowsRuntime, attachProgress } = require('./windows-runtime');
 const { receivers, devices } = require('./catalog');
 const { defaultSettings, newProfileSettings, validateSettings, resolveProfile } = require('./profiles');
 const { loadLibrary, saveLibrary, mutateLibrary, emptyLibrary } = require('./profile-library');
@@ -55,7 +56,19 @@ async function saveWatchMemory() {
   await saveState(app.getPath('userData'), 'watch-folder.json', memory, validateMemory);
   savedWatchMemory = text;
 }
-// Import only when idle; users still review plans and start conversions.
+// Runs only movies the watch folder added, and only plans that need no decision.
+let startQueue;
+async function convertWatched() {
+  const waiting = [...items.values()].filter(item => item.autoConvert && !item.output && ['Ready', 'Cancelled'].includes(item.status) && item.plan?.needsConversion && !item.plan.blocked && !item.plan.unresolved && !item.plan.videoOnly);
+  if (!waiting.length || !preferences.watchConvert || !startQueue || isBusy() || sampleController || [...items.values()].some(item => item.persistencePending)) return;
+  if (!outputDirectory) throw new Error('Choose an output folder, so new movies can be converted.');
+  await startQueue({ jobIds: waiting.map(item => item.id) });
+  // One try each: failures and anything the user cancelled wait for the user. Quitting keeps them for next time.
+  if (queueQuitPending) return;
+  for (const item of waiting) delete item.autoConvert;
+  await persistQueue();
+}
+// Import only when idle; conversion waits for the user unless they turned on automatic conversion.
 async function pollWatchFolder() {
   if (initializing || watchStopping || watchBusy || !preferences.watchEnabled || !settings || running || importing || profileBusy || appStateBusy) return;
   watchBusy = true;
@@ -63,9 +76,16 @@ async function pollWatchFolder() {
     const folder = preferences.watchFolder;
     const ready = await watcher.scan(folder, { outputSuffix: preferences.outputSuffix });
     if (watchStopping || folder !== preferences.watchFolder || !preferences.watchEnabled || running || importing || profileBusy || appStateBusy) return;
+    const before = new Set(items.keys());
     if (ready.length) await addFiles(ready.map(item => item.file), new Map(ready.map(item => [item.file, item.relativeDirectory])));
+    if (preferences.watchConvert) {
+      for (const [id, item] of items) if (!before.has(id)) item.autoConvert = true;
+      if (items.size > before.size) await persistQueue(true);
+    }
     watcher.mark([...items.values()].map(item => item.file));
     await saveWatchMemory();
+    watchBusy = false;
+    await convertWatched();
     watchWarning = '';
   } catch (error) {
     if (!watchStopping && error.message !== watchWarning) {
@@ -121,6 +141,7 @@ function send(type, data) {
     delete data.diagnostic;
   }
   windowsRuntime?.refresh();
+  if (data.finished) announceFinish(data.finished, { window, app, Notification, enabled: preferences.notifyFinished && !queueQuitPending });
   if (window && !window.isDestroyed()) window.webContents.send('update', { type, ...data });
 }
 function handle(channel, handler) {
@@ -131,6 +152,7 @@ function handle(channel, handler) {
     if (initializing && !['cancel-preview', 'get-startup-state', 'get-setup', 'preview-profile', 'get-appearance', 'get-app-settings', 'get-statistics', 'get-update-state', 'get-diagnostics', 'update-theme-icon'].includes(channel)) throw new Error('Wait for queue recovery to finish.');
     return handler(...args);
   });
+  return handler;
 }
 // Files found inside a watched folder bring their own show and season folders.
 async function addFiles(paths, folders = new Map()) {
@@ -313,7 +335,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32') {
     windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
     window.on('closed', () => windowsRuntime.dispose());
-  }
+  } else if (process.platform === 'darwin') windowsRuntime = attachProgress(window, { jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused }) });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -474,7 +496,7 @@ app.whenReady().then(async () => {
       return appearanceState();
     } finally { appearanceBusy = false; }
   });
-  const setupState = () => ({ receivers, devices, commonFormats: require('./audio-formats').common, inputFormats: engine.contract ? require('./audio-formats').availableInputs(engine.contract.decoders) : require('./profiles').INPUTS, defaults: defaultSettings(), newProfileDefaults: newProfileSettings(), library, settings, profile: settings ? resolveProfile(settings) : null, warning: settingsWarning });
+  const setupState = () => ({ receivers, devices, commonFormats: require('./audio-formats').common, inputFormats: engine.contract ? require('./audio-formats').availableInputs(engine.contract.decoders) : require('./profiles').INPUTS, defaults: defaultSettings(), newProfileDefaults: newProfileSettings(), quickSetups: require('./quick-setup').quickSetups(engine.contract ? require('./audio-formats').availableInputs(engine.contract.decoders) : require('./profiles').INPUTS), library, settings, profile: settings ? resolveProfile(settings) : null, warning: settingsWarning });
   handle('open-catalog-reference', async source => {
     if (typeof source !== 'string' || ![...receivers, ...devices].some(entry => entry.sources?.includes(source))) throw new Error('Unknown catalog reference.');
     const url = new URL(source);
@@ -687,8 +709,11 @@ app.whenReady().then(async () => {
     } finally { appStateBusy = false; send('recovery-busy', { value: false }); }
   });
   handle('reveal', id => { const item = items.get(id); if (item?.output) shell.showItemInFolder(item.output); });
-  handle('start', async (options = {}) => {
-    if (!options || typeof options !== 'object' || Object.keys(options).some(key => !['failedOnly', 'jobId'].includes(key)) || options.failedOnly !== undefined && typeof options.failedOnly !== 'boolean') throw new Error('Invalid start options.');
+  startQueue = handle('start', async (options = {}) => {
+    if (!options || typeof options !== 'object' || Object.keys(options).some(key => !['failedOnly', 'jobId', 'jobIds'].includes(key)) || options.failedOnly !== undefined && typeof options.failedOnly !== 'boolean') throw new Error('Invalid start options.');
+    if (options.jobIds !== undefined && (!Array.isArray(options.jobIds) || options.jobIds.some(id => typeof id !== 'string' || !items.has(id)))) throw new Error('Unknown job.');
+    // Unattended jobs are chosen because they need no answer, so they never reach the questions below.
+    const chosen = item => (!options.jobId || item.id === options.jobId) && (!options.jobIds || options.jobIds.includes(item.id) && !item.plan?.unresolved && !item.plan?.videoOnly);
     if (options.jobId !== undefined && (typeof options.jobId !== 'string' || !items.has(options.jobId))) throw new Error('Unknown job.');
     if (running || profileBusy || appStateBusy) throw new Error('Queue or settings operation is already running.');
     if (importing) throw new Error('Finish import first.');
@@ -794,7 +819,7 @@ app.whenReady().then(async () => {
     }
     if (!settings) throw new Error('Finish playback setup first.');
     if (!outputDirectory) throw new Error('Choose an output folder first.');
-    const eligible = [...items.values()].filter(item => !item.output && (!options.jobId || item.id === options.jobId) && item.plan?.needsConversion && !item.plan.blocked && (options.failedOnly ? item.status === 'Error' : ['Ready', 'Error', 'Cancelled'].includes(item.status)));
+    const eligible = [...items.values()].filter(item => !item.output && chosen(item) && item.plan?.needsConversion && !item.plan.blocked && (options.failedOnly ? item.status === 'Error' : ['Ready', 'Error', 'Cancelled'].includes(item.status)));
     if (!eligible.length) throw new Error('No runnable jobs. Review blocked or unresolved track plans before starting.');
     const preflightSnapshot = JSON.stringify([settings, preferences, outputDirectory, eligible.map(item => [item.id, item.plan])]);
     const unresolved = eligible.filter(item => item.plan.unresolved);
@@ -818,7 +843,7 @@ app.whenReady().then(async () => {
         if (running || importing || profileBusy || queueQuitPending) throw new Error('Queue changed while reviewing. Try again.');
         // Reconfirm if an asynchronous settings/import operation changed the plan.
         if (eligible.some(item => items.get(item.id) !== item || item.plan.blocked)) throw new Error('Queue plan changed. Review it before starting again.');
-        const currentEligible = [...items.values()].filter(item => !item.output && (!options.jobId || item.id === options.jobId) && item.plan?.needsConversion && !item.plan.blocked && (options.failedOnly ? item.status === 'Error' : ['Ready', 'Error', 'Cancelled'].includes(item.status)));
+        const currentEligible = [...items.values()].filter(item => !item.output && chosen(item) && item.plan?.needsConversion && !item.plan.blocked && (options.failedOnly ? item.status === 'Error' : ['Ready', 'Error', 'Cancelled'].includes(item.status)));
         if (JSON.stringify([settings, preferences, outputDirectory, currentEligible.map(item => [item.id, item.plan])]) !== preflightSnapshot) throw new Error('Queue or settings changed while reviewing. Review the new plan before starting.');
       } finally { appStateBusy = false; }
     }
@@ -827,7 +852,9 @@ app.whenReady().then(async () => {
     controller = new AbortController();
     send('running', { value: true });
     let sleepBlocker = null;
+    const finished = { completed: 0, failed: 0, cancelled: false };
     const record = async (status, item, started, outputBytes = 0) => {
+      if (status !== 'cancelled') finished[status]++;
       if (!preferences.statsEnabled) return;
       try {
         const next = recordJob(stats, { status, item, outputBytes, seconds: (performance.now() - started) / 1000, profile: library.profiles.find(p => p.id === library.activeId)?.name || '', storeFilenames: preferences.storeFilenames });
@@ -837,7 +864,7 @@ app.whenReady().then(async () => {
     };
     try {
       if (preferences.preventSleep) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension');
-      const attempted = new Set(options.failedOnly || options.jobId ? [...items.values()].filter(item => !eligible.includes(item)).map(item => item.id) : []);
+      const attempted = new Set(options.failedOnly || options.jobId || options.jobIds ? [...items.values()].filter(item => !eligible.includes(item)).map(item => item.id) : []);
       while (true) {
         if (controller.signal.aborted) break;
         const item = nextQueueItem(items, attempted);
@@ -920,7 +947,8 @@ app.whenReady().then(async () => {
           if (sleepBlocker !== null) powerSaveBlocker.stop(sleepBlocker);
         } finally { await persistQueue(); }
       } finally {
-        running = false; controller = null; send('running', { value: false });
+        finished.cancelled = controller.signal.aborted;
+        running = false; controller = null; send('running', { value: false, finished });
       }
     }
   });
@@ -974,7 +1002,7 @@ app.on('before-quit', event => {
       // queueWrites handles errors for autosaves; force a new save that rejects.
       await persistQueue(true);
       stopUpdates();
-      if (typeof windowsRuntime !== 'undefined') await windowsRuntime?.flush();
+      if (typeof windowsRuntime !== 'undefined') await windowsRuntime?.flush?.();
       queueQuitReady = true;
       app.quit();
     } catch (error) {
