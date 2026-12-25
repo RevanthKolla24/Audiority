@@ -1,5 +1,6 @@
 const { PassThrough } = require('node:stream');
 const { packetTiming } = require('./stream-timing');
+const { parsePacket } = require('./packet-records');
 
 // A conditional source-only remux establishes the same packet representation
 // used by Matroska. Bytes flow through a bounded pipe, never a reference movie.
@@ -27,12 +28,9 @@ async function streamReference(item, entries, { tools, run, signal, fingerprints
         // minutes to reach the reader while the producer continues working.
         signal: controller.signal, inputStream: pipe, onLine: line => {
           if (line.startsWith('packet|')) {
-            hashes.packet(line); timing.packet(line); packets++;
-            const fields = Object.fromEntries(line.slice(7).split('|').map(field => { const at = field.indexOf('='); return [field.slice(0, at), field.slice(at + 1)]; }));
-            if (entries[Number(fields.stream_index)]?.type === 'audio' && timelines) {
-              const time = name => fields[name] === undefined || fields[name] === 'N/A' ? null : Number(fields[name]);
-              return timelines.append(`normalized-packet-${fields.stream_index}`, [time('pts_time'), time('dts_time')]);
-            }
+            const record = parsePacket(line);
+            hashes.packet(record); timing.packet(record); packets++;
+            if (entries[record.index]?.type === 'audio' && timelines) return timelines.append(`normalized-packet-${record.index}`, [record.pts ?? null, record.dts ?? null]);
             if (Date.now() - reported >= 1000) { reported = Date.now(); onVerification(`Checking normalized source reference · ${packets.toLocaleString()} packets checked`); }
           } else if (line.startsWith('stream|')) {
             const fields = Object.fromEntries(line.slice(7).split('|').map(field => { const at = field.indexOf('='); return [field.slice(0, at), field.slice(at + 1)]; }));
@@ -71,7 +69,7 @@ async function filteredReference(item, entries, { tools, run, signal, fingerprin
     if (!entries[index] || !(timebase > 0) || !/^[a-f0-9]{64}$/i.test(hash)) throw new Error('Verification failed: malformed filtered source reference.');
     const pts = Number(fields[2]) * timebase, dts = Number(fields[1]) * timebase, duration = Number(fields[3]) * timebase;
     if (![pts, duration].every(Number.isFinite)) throw new Error('Verification failed: filtered source timestamps unavailable.');
-    const packet = `stream_index=${index}|pts_time=${pts}${duration > 0 ? `|duration_time=${duration}` : ''}|data_hash=SHA256:${hash}`;
+    const packet = { index, pts, duration: duration > 0 ? duration : undefined, hash: `SHA256:${hash}` };
     hashes.packet(packet); timing.packet(packet); packets++;
     if (Date.now() - reported >= 1000) { reported = Date.now(); onVerification(`Checking normalized source reference · ${packets.toLocaleString()} packets checked`); }
     return timelines.append(`reference-${entries[index].type === 'audio' ? 'packet' : 'subtitle'}-${index}`,

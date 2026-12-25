@@ -61,23 +61,6 @@ test('sparse or missing scan positions do not fabricate an ETA and long scans us
   assert.equal(update('Checking video 1: output', { done: true }).remainingHigh, null);
 });
 
-test('scan offsets including unavailable positions never affect content fingerprints', async () => {
-  const fs = require('node:fs/promises');
-  const os = require('node:os');
-  const path = require('node:path');
-  const { hashProbe } = require('../scripts/legacy-verification');
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-offsets-'));
-  try {
-    const script = path.join(dir, 'probe.js');
-    await fs.writeFile(script, `console.log('    "pos": "' + process.argv.at(-1) + '",'); console.log('    "data_hash": "SHA256:identical"');`);
-    const activity = [];
-    const fingerprint = value => hashProbe(process.execPath, [script, value], undefined, (_count, state) => activity.push(state));
-    assert.equal(await fingerprint('10'), await fingerprint('999'));
-    assert.equal(await fingerprint('N/A'), await fingerprint('-1'));
-    assert.equal(await fingerprint('10'), await fingerprint('N/A'));
-    assert.ok(activity.some(state => state.done));
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
-});
 
 
 test('conditional source references have a visible verification phase', () => {

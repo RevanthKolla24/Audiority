@@ -17,17 +17,21 @@ async function verificationTimelines() {
   const flush = async key => {
     const buffer = buffers.get(key);
     if (!buffer) return;
+    // Detach first: records arriving during this write belong to the next buffer.
+    buffered -= buffer.bytes; buffers.delete(key);
     if (!handles.has(key)) handles.set(key, await fs.open(file(key), 'wx', 0o600));
     await handles.get(key).writeFile(buffer.text);
-    buffered -= buffer.bytes; buffers.delete(key);
   };
   return {
+    // Returns a promise only when a write is due; most records just join a buffer.
     append(key, values) {
+      const line = JSON.stringify(values) + '\n', bytes = line.length;
+      let buffer = buffers.get(key);
+      if (!buffer) buffers.set(key, buffer = { text: '', bytes: 0 });
+      buffer.text += line; buffer.bytes += bytes; buffered += bytes;
+      if (buffer.bytes < 64 * 1024 && buffered < 512 * 1024) return;
       const work = pending.then(async () => {
-        const line = JSON.stringify(values) + '\n', bytes = Buffer.byteLength(line);
-        const buffer = buffers.get(key) || { text: '', bytes: 0 };
-        buffer.text += line; buffer.bytes += bytes; buffered += bytes; buffers.set(key, buffer);
-        if (buffer.bytes >= 64 * 1024) await flush(key);
+        if (buffers.get(key)?.bytes >= 64 * 1024) await flush(key);
         // Bound aggregate buffering even with hundreds of streams. Batching
         // avoids a filesystem write for every video/audio packet.
         if (buffered >= 512 * 1024) for (const candidate of [...buffers.keys()]) { await flush(candidate); if (buffered < 256 * 1024) break; }

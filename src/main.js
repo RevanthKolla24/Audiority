@@ -94,7 +94,6 @@ const { createQueueWriter, snapshotQueue } = require('./queue-writer');
 const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: snapshot => saveQueue(app.getPath('userData'), snapshot),
   onError: error => send('queue-warning', { message: `Queue could not be saved: ${error.message}` }) });
 function persistQueue(required = false) { return queuePersistence.save(required); }
-// Send: receives type, data. See the return statements below for the result; async results are Promises.
 function send(type, data) {
   if (type === 'status' && items.has(data.id)) {
     const item = items.get(data.id); const changed = item.status !== data.status;
@@ -110,7 +109,6 @@ function send(type, data) {
   windowsRuntime?.refresh();
   if (window && !window.isDestroyed()) window.webContents.send('update', { type, ...data });
 }
-// Handle: receives channel, handler. See the return statements below for the result; async results are Promises.
 function handle(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (event.sender !== window.webContents || event.senderFrame?.url !== pathToFileURL(page).href) throw new Error('Untrusted request');
@@ -120,7 +118,6 @@ function handle(channel, handler) {
     return handler(...args);
   });
 }
-// Add files: receives paths. See the return statements below for the result; async results are Promises.
 async function addFiles(paths) {
   if (queueQuitPending) throw new Error('Application shutdown is in progress.');
   if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish before importing.');
@@ -165,7 +162,6 @@ async function addFiles(paths) {
     }
   }
 }
-// Publish item: receives item, id = item.id. See the return statements below for the result; async results are Promises.
 function publishItem(item, id = item.id) {
     const restoring = typeof initializing !== 'undefined' && initializing && recoveringIds.has(id);
     item.outputPreview = restoring || item.output || item.inspectionFailed || item.publicationIntent ? null : audioOutputPreview(item);
@@ -192,7 +188,7 @@ app.whenReady().then(async () => {
     const hasNames = stats.recent.some(job => job.filename);
     for (const job of stats.recent) delete job.filename;
     try {
-      if (hasNames) stats = await saveState(app.getPath('userData'), 'statistics.json', stats, validateStats, { reset: true });
+      if (hasNames) stats = await saveState(app.getPath('userData'), 'statistics.json', stats, validateStats);
       await fs.unlink(path.join(app.getPath('userData'), 'statistics.json.bak')).catch(error => { if (error.code !== 'ENOENT') throw error; });
       if (hasNames) statsWarning = '';
     } catch (error) {
@@ -413,7 +409,7 @@ app.whenReady().then(async () => {
     try {
       if (action === 'reset') {
         const choice = await dialog.showMessageBox(window, { type: 'question', buttons: ['Cancel', 'Reset statistics'], defaultId: 0, cancelId: 0, message: 'Reset all local conversion statistics? Media files will not be touched.' });
-        if (choice.response === 1) { stats = await saveState(app.getPath('userData'), 'statistics.json', statsDefaults(), validateStats, { reset: true }); await fs.unlink(path.join(app.getPath('userData'), 'statistics.json.bak')).catch(() => {}); statsWarning = ''; }
+        if (choice.response === 1) { stats = await saveState(app.getPath('userData'), 'statistics.json', statsDefaults(), validateStats); await fs.unlink(path.join(app.getPath('userData'), 'statistics.json.bak')).catch(() => {}); statsWarning = ''; }
       } else if (action === 'export') {
         const selection = await dialog.showSaveDialog(window, { title: 'Export statistics', defaultPath: 'audiority-statistics.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
         if (!selection.canceled) await fs.writeFile(selection.filePath, JSON.stringify(stats, null, 2));
@@ -547,22 +543,12 @@ app.whenReady().then(async () => {
     finally { appStateBusy = false; }
     return true;
   });
-  handle('set-track-copy-only', async (id, index, copyOnly) => {
+  for (const [channel, selection] of [['set-track-copy-only', 'copyOnly'], ['set-track-replace-original', 'replaceOriginal']]) handle(channel, async (id, index, selected) => {
     if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish before changing tracks.');
     if (typeof id !== 'string') throw new Error('Unknown queued file.');
     appStateBusy = true;
     try {
-      const item = await setTrackCopyOnly(items.get(id), index, copyOnly, { persist: () => persistQueue(true), replan: item => engine.replan(item) });
-      publishItem(item);
-      return true;
-    } finally { appStateBusy = false; }
-  });
-  handle('set-track-replace-original', async (id, index, copyOnly) => {
-    if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish before changing tracks.');
-    if (typeof id !== 'string') throw new Error('Unknown queued file.');
-    appStateBusy = true;
-    try {
-      const item = await setTrackCopyOnly(items.get(id), index, copyOnly, { persist: () => persistQueue(true), replan: item => engine.replan(item), selection: 'replaceOriginal' });
+      const item = await setTrackCopyOnly(items.get(id), index, selected, { persist: () => persistQueue(true), replan: item => engine.replan(item), selection });
       publishItem(item);
       return true;
     } finally { appStateBusy = false; }

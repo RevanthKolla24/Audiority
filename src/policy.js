@@ -8,7 +8,6 @@ const { audioLayout } = require('./audio-formats');
 const { audioPrecision } = require('./audio-properties');
 const { sourceFormat } = require('./profiles');
 
-// Classify: receives stream. Returns the calculated value for the caller.
 function classify(stream) {
   const codec = stream.codec_name || '';
   // WavPack can be hybrid; absent a reliable lossless flag, retain it.
@@ -28,7 +27,6 @@ function effectiveRule(stream, profile) {
   return matches.find(rule => rule.source === sourceFormat(stream) && rule.scope === scope) || matches.find(rule => rule.source === sourceFormat(stream)) || matches.find(rule => rule.scope === scope) || matches[0];
 }
 
-// Plan track: receives stream, capabilities, profile. See the return statements below for the result; async results are Promises.
 function planTrack(stream, capabilities, profile) {
   const track = planTrackAction(stream, capabilities, profile);
   track.sourceFormat = sourceFormat(stream);
@@ -50,7 +48,6 @@ function planTrack(stream, capabilities, profile) {
   return track;
 }
 
-// Plan track action: receives stream, capabilities, profile. See the return statements below for the result; async results are Promises.
 function planTrackAction(stream, capabilities, profile) {
   if (profile) return planProfileTrack(stream, capabilities, profile);
   const codec = stream.codec_name || 'unknown';
@@ -167,7 +164,6 @@ function planProfileTrack(stream, capabilities, profile) {
   return unresolved(`no allowed encoder can ${downmix ? 'produce the requested' : 'retain the'} ${layout} layout${forced ? ` in requested ${forced.toUpperCase()}` : ''}.`);
 }
 
-// Plan file: receives probe, capabilities, profile. See the return statements below for the result; async results are Promises.
 function languageDrops(probe, profile) {
   const allowed = profile?.allowedLanguages || [];
   return (probe.streams || []).filter(s => {

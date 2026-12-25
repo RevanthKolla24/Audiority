@@ -3,12 +3,10 @@ function packetTiming(indices, cueIndices = []) {
   const cues = new Set(cueIndices);
   const states = new Map(indices.map(index => [index, { packets: 0, first: Infinity, last: -Infinity, end: -Infinity, durations: true, timestamps: true, ...(cues.has(index) ? { cue: crypto.createHash('sha256') } : {}) }]));
   return {
-    packet(line) {
-      const index = Number(line.match(/(?:^|\|)stream_index=(\d+)/)?.[1]), state = states.get(index);
+    packet({ index, pts, duration }) {
+      const state = states.get(index);
       if (!state) return;
       state.packets++;
-      const pts = Number(line.match(/(?:^|\|)pts_time=(-?[\d.]+)/)?.[1]);
-      const duration = Number(line.match(/(?:^|\|)duration_time=([\d.]+)/)?.[1]);
       if (!Number.isFinite(pts)) { state.timestamps = false; return; }
       if (!Number.isFinite(duration)) state.durations = false;
       state.first = Math.min(state.first, pts); state.last = Math.max(state.last, pts);
@@ -42,4 +40,4 @@ function compareTiming(before, after, clock, tolerance, label, { end = true, pac
   const keys = end ? ['first', !packetEnds && before.durations !== false && after.durations !== false ? 'end' : 'last'] : ['first'];
   if (keys.some(key => Math.abs((after[key] - before[key]) - clock.shift) > limit)) throw new Error(`Verification failed: ${label} start/end timing changed relative to the other streams (start ${(after.first - before.first).toFixed(3)}s, end ${(after[keys[1] || 'first'] - before[keys[1] || 'first']).toFixed(3)}s; common shift ${clock.shift.toFixed(3)}s, tolerance ${limit.toFixed(3)}s).`);
 }
-module.exports = { packetTiming, timingTolerance, clockReference, compareTiming, validTiming };
+module.exports = { packetTiming, timingTolerance, clockReference, compareTiming };

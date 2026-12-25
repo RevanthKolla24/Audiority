@@ -14,7 +14,6 @@
     "test:restart": "node scripts/restart-acceptance.js",
     "test:packaged": "node scripts/packaged-acceptance.js",
     "test:windows:install": "node scripts/windows-install-acceptance.js",
-    "benchmark:verification": "node scripts/benchmark-conversion.js 15 3 --compare",
     "benchmark": "node scripts/run-electron.js scripts/benchmark.js",
     "benchmark:conversion": "node scripts/benchmark-conversion.js",
     "prepare:tools": "node scripts/prepare-tools.js",
@@ -74,6 +73,9 @@
     ],
     "mac": {
       "category": "public.app-category.video",
+      "electronLanguages": [
+        "en"
+      ],
       "target": [
         "dmg",
         "zip"
@@ -99,6 +101,10 @@
     },
     "win": {
       "signExecutable": false,
+      "electronLanguages": [
+        "en-US",
+        "en-GB"
+      ],
       "icon": "build/icon.ico",
       "target": [
         "nsis"

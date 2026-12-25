@@ -52,7 +52,6 @@ function validateState(value) {
   if (!ids.has(value.activeId)) throw new Error('Active theme not found.');
   return { version: 1, activeId: value.activeId, custom };
 }
-// Mutate themes: receives state, action. See the return statements below for the result; async results are Promises.
 function mutateThemes(state, action) {
   const next = structuredClone(validateState(state));
   if (action.type === 'select') next.activeId = action.id;
@@ -88,7 +87,6 @@ async function saveThemes(directory, state) {
   finally { await fs.unlink(temp).catch(() => {}); }
   return next;
 }
-// Contrast: receives a, b. Returns the calculated value for the caller.
 function contrast(a, b) {
   const luminance = hex => {
     const rgb = hex.slice(1).match(/../g).map(v => parseInt(v, 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);

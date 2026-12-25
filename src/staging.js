@@ -22,13 +22,18 @@ function matchesCreation(stat, expected, { recovery = false } = {}) {
 function changedOutput(message = 'Verified output changed before finalization. Original retained; review the output before retrying.') {
   return Object.assign(new Error(message), { code: 'EOUTPUT_CHANGED' });
 }
-async function reserveStaging(directory, { io = fs, prefix = '.audiority.', suffix = '.partial.mkv', name = () => crypto.randomUUID() } = {}) {
+async function reserveStaging(directory, { io = fs, prefix = '.audiority.', suffix = '.partial.mkv', name = () => crypto.randomUUID(), pin = true } = {}) {
   for (let attempt = 0; attempt < 100; attempt++) {
     const file = path.join(directory, `${prefix}${name()}${suffix}`);
     let handle;
     try { handle = await io.open(file, 'wx', 0o600); }
     catch (error) { if (error.code === 'EEXIST') continue; throw error; }
-    try { return { file, handle, creation: creationIdentity(await handle.stat({ bigint: true })) }; }
+    try {
+      // exFAT and FAT give an empty file a placeholder ID until it owns a disk
+      // block. One positioned byte settles the ID; the writer replaces it.
+      if (pin) await handle.write(Buffer.alloc(1), 0, 1, 0);
+      return { file, handle, creation: creationIdentity(await handle.stat({ bigint: true })) };
+    }
     catch (error) { await handle.close().catch(() => {}); throw error; }
   }
   throw new Error('Could not reserve an unused temporary filename.');

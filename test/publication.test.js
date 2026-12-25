@@ -40,7 +40,7 @@ test('publication preserves collisions on hard-link and exclusive-rename paths',
     const linked = await publishOutput(temp, directory, 'episode');
     assert.equal(linked.copied, false);
     assert.equal(path.basename(linked.destination), 'episode (1).mkv');
-    for (const code of ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EINVAL', 'ENOSYS']) {
+    for (const code of ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EINVAL', 'ENOSYS', ...(process.platform === 'win32' ? ['EISDIR'] : [])]) {
       await fs.writeFile(temp, 'verified media');
       const result = await publishOutput(temp, directory, 'episode', { io: { ...fs, link: async () => { throw failure(code); } } });
       assert.equal(result.copied, false);
@@ -71,4 +71,27 @@ test('publication preserves error codes, respects cancellation and does not mask
   }
   await assert.rejects(publishOutput('/temp', '/output', 'episode', { io: { ...io, link: async () => { throw failure('EIO'); } } }), /Cannot safely publish output: EIO/);
   await assert.rejects(publishOutput('/temp', '/output', 'episode', { io, signal: { aborted: true } }), /Cancelled/);
+});
+
+test('a rename that changes the file ID is accepted only when the helper followed that exact file', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-moved-id-'));
+  try {
+    const { fileIdentity } = require('../src/publication');
+    for (const [name, report, accepted] of [['followed', ino => ({ from: ino, to: '4242' }), true], ['silent', () => undefined, false], ['other', () => ({ from: '1', to: '4242' }), false], ['wrong', ino => ({ from: ino, to: '4243' }), false]]) {
+      const temp = path.join(root, `${name}.tmp`), output = path.join(root, `${name}.mkv`);
+      await fs.writeFile(temp, 'verified');
+      const { ino } = await fileIdentity(temp);
+      // Imitate Windows exFAT, where the ID follows the directory entry.
+      const io = { ...fs, link: async () => { throw failure('ENOTSUP'); }, lstat: async (file, options) => {
+        const stat = await fs.lstat(file, options);
+        if (file === output) stat.ino = options?.bigint ? 4242n : 4242;
+        return stat;
+      } };
+      const publishing = publishOutput(temp, root, name, { io, rename: async (from, to) => { await fs.rename(from, to); return report(ino); } });
+      if (!accepted) { await assert.rejects(publishing, { code: 'EOUTPUT_CHANGED' }); continue; }
+      const result = await publishing;
+      assert.equal(result.published.fileId.ino, '4242');
+      assert.equal(result.published.identity.ino, 4242);
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

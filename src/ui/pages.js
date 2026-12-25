@@ -33,7 +33,6 @@ function applyPreferences(value) {
   document.documentElement.classList.toggle('compact', value.compact);
   document.documentElement.classList.toggle('reduced-motion', value.reducedMotion);
 }
-// Fill preferences: receives data. See the return statements below for the result; async results are Promises.
 function fillPreferences(data) {
   preferencesDirty = false;
   updatePreferencesDraftState();

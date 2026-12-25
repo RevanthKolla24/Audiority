@@ -13,7 +13,6 @@ function executableHeader(file) {
   } catch { return false; }
   finally { if (fd !== undefined) fs.closeSync(fd); }
 }
-// Tool paths: receives resourcesPath. Returns the calculated value for the caller.
 function toolPaths(resourcesPath) {
   if (resourcesPath) {
     const suffix = process.platform === 'win32' ? '.exe' : '';

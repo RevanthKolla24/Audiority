@@ -40,7 +40,7 @@ function validatePreferences(value) {
   result.performanceMode = value.performanceMode ?? 'balanced';
   if (!['balanced', 'adaptive'].includes(result.performanceMode)) throw new Error('Invalid performance mode.');
   if (!result.rememberOutput) result.outputDirectory = '';
-  return Object.fromEntries([...Object.keys(preferencesDefaults()), 'performanceMode', 'clearCompletedOnRestart', 'normalizeVolume', 'keepOriginal', 'allowedLanguages', 'keepDefaultTrack'].map(key => [key, result[key]]));
+  return Object.fromEntries(Object.keys(preferencesDefaults()).map(key => [key, result[key]]));
 }
 const counters = () => ({ completed: 0, failed: 0, cancelled: 0, sourceBytes: 0, outputBytes: 0, processingSeconds: 0, mediaSeconds: 0, encoded: 0, extracted: 0, downmixed: 0, copied: 0 });
 const statsDefaults = () => ({ version: 1, since: new Date().toISOString(), totals: counters(), codecs: {}, downmixes: {}, profiles: {}, days: {}, recent: [] });
@@ -61,7 +61,6 @@ function validateStats(value) {
   }
   return structuredClone(value);
 }
-// Record job: receives state, { status, item, outputBytes = 0, seconds = 0, profile = '', storeFilenames = false, at = new Date(. See the return statements below for the result; async results are Promises.
 function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile = '', storeFilenames = false, at = new Date().toISOString(), id = crypto.randomUUID() }) {
   if (!['completed', 'failed', 'cancelled'].includes(status)) throw new Error('Invalid job status.');
   const next = validateStats(state);
@@ -138,8 +137,8 @@ async function preserveDamagedState(target, bytes) {
     throw error;
   } finally { await handle?.close(); }
 }
-// Save state: receives directory, name, state, validate, { reset = false } = {}. Completes after validated data has been written; failures reject the Promise.
-async function saveState(directory, name, state, validate, { reset = false } = {}) {
+// Save state: Completes after validated data has been written; failures reject the Promise.
+async function saveState(directory, name, state, validate) {
   const next = validate(state); await fs.mkdir(directory, { recursive: true });
   const target = path.join(directory, name);
   let previous;
@@ -283,7 +282,12 @@ async function removeRecoveryTemp(file, items, io = fs) {
     if (!output.isFile() || output.isSymbolicLink() || !sameSource(item.outputSnapshot, output)) return false;
     linked.push({ item, before: output });
   }
-  await io.unlink(file);
+  const exact = await io.lstat(file, { bigint: true });
+  await retryWindows(async attempt => {
+    // Antivirus can hold a file briefly. Recheck it before each later attempt.
+    if (attempt && !matchesCreation(await io.lstat(file, { bigint: true }), creationIdentity(exact))) throw new Error('Temporary output changed during cleanup.');
+    await io.unlink(file);
+  });
   for (const { item, before } of linked) {
     const after = await io.lstat(item.output);
     // Unlinking our alias changes ctime, not bytes, mtime or inode identity.

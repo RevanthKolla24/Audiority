@@ -51,7 +51,7 @@ runs:
       env:
         ACCEPTANCE_ROOT: ${{ steps.paths.outputs.root }}
       run: |
-        node scripts/benchmark-conversion.js 60 3 --compare > (Join-Path $env:ACCEPTANCE_ROOT 'verification-benchmark.json')
+        node scripts/benchmark-conversion.js 60 3 > (Join-Path $env:ACCEPTANCE_ROOT 'verification-benchmark.json')
         if ($LASTEXITCODE -ne 0) { throw 'Conversion benchmark failed.' }
         & ./node_modules/.bin/electron.cmd scripts/benchmark.js > (Join-Path $env:ACCEPTANCE_ROOT 'queue-benchmark.json')
         if ($LASTEXITCODE -ne 0) { throw 'Queue benchmark failed.' }

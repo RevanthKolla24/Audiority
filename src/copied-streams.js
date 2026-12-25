@@ -5,6 +5,7 @@ const { audioCoverage } = require('./audio-coverage');
 const { packetTiming, timingTolerance, clockReference, compareTiming } = require('./stream-timing');
 const { coverageTolerance, needsDecodedCoverage } = require('./audio-coverage');
 const { streamReference, filteredReference } = require('./stream-reference');
+const { parsePacket } = require('./packet-records');
 const { isAttachedPicture, isPlayableStream } = require('./stream-types');
 const { verificationTimelines, compareTimeline, comparePacketTimeline } = require('./verification-timelines');
 
@@ -55,18 +56,17 @@ function checkCopiedHeaders(entries, { normalization = false, converted = [] } =
 // Hash only packet payloads, never file offsets, timestamps or container indices.
 // One small hash/count record per selected stream; no packet list is retained.
 function packetFingerprints(indices) {
-  const states = new Map(indices.map(index => [index, { hash: crypto.createHash('sha256'), count: 0 }]));
+  const states = new Map(indices.map(index => [index, { hash: crypto.createHash('sha256'), count: 0, pending: '' }]));
   return {
-    packet(line) {
-      if (!line.trim()) return;
-      const index = line.match(/(?:^|\|)stream_index=(\d+)(?:\||$)/);
-      if (!index) throw new Error('Verification failed: packet stream index is missing.');
-      const state = states.get(Number(index[1])); if (!state) return;
-      const hash = line.match(/(?:^|\|)data_hash=(SHA256:[a-fA-F0-9]{64})(?:\||$)/);
-      if (!hash) throw new Error('Verification failed: copied stream packet hash is missing or malformed.');
-      state.hash.update(`${hash[1]}\n`); state.count++;
+    packet({ index, hash }) {
+      if (index === undefined) throw new Error('Verification failed: packet stream index is missing.');
+      const state = states.get(index); if (!state) return;
+      if (!hash || !/^SHA256:[a-fA-F0-9]{64}$/.test(hash)) throw new Error('Verification failed: copied stream packet hash is missing or malformed.');
+      // Batching changes only how often the digest is fed, not its bytes.
+      state.pending += `${hash}\n`; state.count++;
+      if (state.pending.length >= 16384) { state.hash.update(state.pending); state.pending = ''; }
     },
-    finish() { return new Map([...states].map(([index, state]) => [index, { count: state.count, hash: state.hash.digest('hex') }])); }
+    finish() { return new Map([...states].map(([index, state]) => [index, { count: state.count, hash: state.hash.update(state.pending).digest('hex') }])); }
   };
 }
 
@@ -96,20 +96,15 @@ async function verifyCopiedStreams(item, outputFile, outputProbe, { tools, run, 
         'packet=stream_index,pos,pts_time,dts_time,duration_time,data_hash:packet_side_data=', '-of', 'compact=p=0:nk=0', file], {
         signal: controller.signal, idleTimeoutMs: 120000, onLine: line => {
           if (!line.trim()) return;
-          hashes.packet(line); const writing = coverage.packet(line); timing.packet(line); packets++;
-          const index = Number(line.match(/(?:^|\|)stream_index=(\d+)/)?.[1]);
+          const record = parsePacket(line), { index } = record;
+          hashes.packet(record); const writing = coverage.packet(record); timing.packet(record); packets++;
           let cue, packet;
-          if (copied.has(index)) {
-            const time = name => { const value = line.match(new RegExp(`(?:^|\\|)${name}=(-?[\\d.]+)`))?.[1]; return value === undefined ? null : Number(value); };
-            packet = timelines.append(`${side}-packet-${index}`, [time('pts_time'), time('dts_time')]);
-          }
+          if (copied.has(index)) packet = timelines.append(`${side}-packet-${index}`, [record.pts ?? null, record.dts ?? null]);
           if (subtitles.has(index)) {
-            const pts = Number(line.match(/(?:^|\|)pts_time=(-?[\d.]+)/)?.[1]);
-            const duration = Number(line.match(/(?:^|\|)duration_time=([\d.]+)/)?.[1]);
-            if (!Number.isFinite(pts)) throw new Error('Verification failed: subtitle cue timestamp is missing.');
-            cue = timelines.append(`${side}-subtitle-${index}`, [pts, Number.isFinite(duration) ? duration : null]);
+            if (record.pts === undefined) throw new Error('Verification failed: subtitle cue timestamp is missing.');
+            cue = timelines.append(`${side}-subtitle-${index}`, [record.pts, record.duration ?? null]);
           }
-          const offset = line.match(/(?:^|\|)pos=(\d+)(?:\||$)/); if (offset) position = Math.max(position, Number(offset[1]));
+          if (record.position > position) position = record.position;
           if (Date.now() - reported >= 1000) {
             reported = Date.now(); onVerification(`${label} · ${packets.toLocaleString()} packets checked`, { fraction: size ? position / size : 0 });
           }
@@ -199,4 +194,4 @@ async function verifyCopiedStreams(item, outputFile, outputProbe, { tools, run, 
   }
 }
 
-module.exports = { copiedStreamMap, checkCopiedHeaders, packetFingerprints, verifyCopiedStreams };
+module.exports = { copiedStreamMap, verifyCopiedStreams };

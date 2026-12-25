@@ -19,16 +19,41 @@ static int failure(DWORD error) {
   fprintf(stderr, "{\"code\":\"%s\",\"nativeCode\":%lu}\n", code, (unsigned long)error);
   return 1;
 }
+static int file_id(HANDLE file, unsigned long long *id) {
+  BY_HANDLE_FILE_INFORMATION info;
+  if (file == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(file, &info)) return 0;
+  *id = ((unsigned long long)info.nFileIndexHigh << 32) | info.nFileIndexLow; return 1;
+}
+static HANDLE open_attributes(const wchar_t *file) {
+  return CreateFileW(file, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+}
 int wmain(int argc, wchar_t **argv) {
   if (argc == 2 && wcscmp(argv[1], L"--version") == 0) {
     puts("{\"protocol\":1,\"target\":\"" TARGET "\",\"arch\":\"" ARCH "\"}"); return 0;
   }
   if (argc != 4 || wcscmp(argv[1], L"rename-exclusive") != 0) return failure(ERROR_INVALID_PARAMETER);
+  /* exFAT and FAT derive a file's ID from its directory entry, so a rename can
+   * change it. One handle held across the move proves which file moved. */
+  HANDLE moved = open_attributes(argv[2]), named;
+  unsigned long long from = 0, to = 0, destination = 0;
+  int known = file_id(moved, &from);
   if (!MoveFileExW(argv[2], argv[3], 0)) return failure(GetLastError());
-  puts("{\"ok\":true}"); return 0;
+  if (known) {
+    named = open_attributes(argv[3]);
+    known = file_id(moved, &to) && file_id(named, &destination) && to == destination;
+    if (named != INVALID_HANDLE_VALUE) CloseHandle(named);
+  }
+  if (moved != INVALID_HANDLE_VALUE) CloseHandle(moved);
+  if (known) printf("{\"ok\":true,\"from\":\"%llu\",\"to\":\"%llu\"}\n", from, to);
+  else puts("{\"ok\":true}");
+  return 0;
 }
 #else
 #include <sys/stdio.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 #define TARGET "mac"
 #define ARCH "arm64"
 static int failure(int error) {
@@ -41,12 +66,36 @@ static int failure(int error) {
   else if (error == ENOTSUP || error == EINVAL || error == ENOSYS) code = "ENOTSUP";
   fprintf(stderr, "{\"code\":\"%s\",\"nativeCode\":%d}\n", code, error); return 1;
 }
+static int same_file(const struct stat *a, const struct stat *b) {
+  return S_ISREG(b->st_mode) && a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_size == b->st_size;
+}
+/* exFAT and some network drives lack RENAME_EXCL. Claim the name exclusively,
+ * then replace only our own one-byte placeholder. An existing file always wins. */
+static int rename_over_placeholder(const char *from, const char *to) {
+  struct stat ours, now;
+  int fd = open(to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600), error;
+  if (fd < 0) return errno;
+  if (write(fd, "", 1) != 1 || fstat(fd, &ours) != 0) {
+    error = errno ? errno : EIO; close(fd); unlink(to); return error;
+  }
+  if (close(fd) != 0) return errno;
+  if (lstat(to, &now) != 0) return errno;
+  if (!same_file(&ours, &now)) return EEXIST;
+  if (rename(from, to) == 0) return 0;
+  error = errno;
+  if (lstat(to, &now) == 0 && same_file(&ours, &now)) unlink(to);
+  return error;
+}
 int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], "--version") == 0) {
     puts("{\"protocol\":1,\"target\":\"" TARGET "\",\"arch\":\"" ARCH "\"}"); return 0;
   }
   if (argc != 4 || strcmp(argv[1], "rename-exclusive") != 0) return failure(EINVAL);
-  if (renamex_np(argv[2], argv[3], RENAME_EXCL) != 0) return failure(errno);
+  if (renamex_np(argv[2], argv[3], RENAME_EXCL) != 0) {
+    int error = errno;
+    if (error == ENOTSUP) error = rename_over_placeholder(argv[2], argv[3]);
+    if (error != 0) return failure(error);
+  }
   puts("{\"ok\":true}"); return 0;
 }
 #endif

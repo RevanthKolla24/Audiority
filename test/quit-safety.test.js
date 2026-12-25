@@ -210,7 +210,7 @@ test('IPC rejects new work once shutdown begins', async () => {
   const window = { webContents: {} }, page = '/trusted.html';
   const { pathToFileURL } = require('node:url');
   const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure, ipcMain: { handle: (_name, fn) => { handler = fn; } }, window, page, pathToFileURL, queueQuitPending: true });
-  vm.runInContext(source.slice(source.indexOf('function handle('), source.indexOf('// Add files:')), context);
+  vm.runInContext(source.slice(source.indexOf('function handle('), source.indexOf('async function addFiles(')), context);
   context.fn = () => invoked++;
   vm.runInContext("handle('save', fn)", context);
   await assert.rejects(handler({ sender: window.webContents, senderFrame: { url: pathToFileURL(page).href } }), /shutdown/);
