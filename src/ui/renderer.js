@@ -28,7 +28,8 @@ let firstRunnableId = '', runnableCount = 0;
 const queuePageSize = 50;
 function scheduleRender() { if (renderScheduled) return; renderScheduled = true; requestAnimationFrame(() => { renderScheduled = false; render(); }); }
 function syncOutputFolder() {
-  $('destination').textContent = output || 'Choose output folder…';
+  // The list has room for the folder's name only; the full path stays in the tooltip.
+  $('destination').textContent = output ? listDesign() ? `Saving to ${output.split(/[\\/]/).filter(Boolean).at(-1) || output}` : output : 'Choose output folder…';
   $('folder').setAttribute('aria-label', output ? `Change output folder: ${output}` : 'Choose output folder');
   $('folder').title = output || 'Choose output folder';
   $('settings-output').textContent = output || 'No output folder selected';
@@ -106,6 +107,7 @@ function patchProgress(update) {
   if (update.status === 'Converting' && update.progress === 0) delete item.progressStart;
   if (update.status === 'Converting' && !item.progressStart && progressValue(item) > 0) item.progressStart = Date.now();
   if (typeof currentPage !== 'undefined' && currentPage !== 'queue') return;
+  if (listDesign()) { patchListProgress(item); return; }
   const card = findCard(update.id);
   if (!card) return;
   if (Object.hasOwn(update, 'error') || Object.hasOwn(update, 'failureReports')) { patchCardState(card, item); return; }
@@ -115,7 +117,7 @@ function patchProgress(update) {
   updateProgressNode(wrap, item);
 }
 // A queue card may be destroyed by pagination or filtering while its test runs.
-function findCard(id) { return [...$('queue').children].find(node => node.dataset.id === id); }
+function findCard(id) { if (listDesign()) return listActiveId === id ? $('inspector') : undefined; return [...$('queue').children].find(node => node.dataset.id === id); }
 const sampleMessages = new WeakMap();
 $('cancel-sample').addEventListener('click', () => safe(() => api.cancelSample()));
 function sampleControls(item) {
@@ -163,6 +165,8 @@ const cardSnapshots = new WeakMap();
 function isRunnable(item) {
   return !item.output && !item.inspectionFailed && !item.publicationIntent && !item.blocked && !item.outputPreview?.blocked && !!item.needsConversion && ['Ready', 'Error', 'Cancelled'].includes(item.status);
 }
+// True only when list-design.js is loaded and selected.
+function listDesign() { return typeof listDesignActive === 'function' && listDesignActive(); }
 function audioPlanSummary(tracks = []) {
   if (!tracks.length) return '';
   const cores = tracks.filter(track => !track.blocked && track.action === 'extract').length;
@@ -184,6 +188,42 @@ function createItemCard(item) {
     card.dataset.id = item.id;
     patchCardState(card, item);
     return card;
+}
+// The plan already explains blocked and unconverted tracks.
+function itemWarnings(item) {
+  const planned = new Set(item.outputPreview ? (item.tracks || []).filter(t => t.blocked || t.warning && t.action === 'copy').map(t => t.reason) : []);
+  return (item.warnings || []).filter(warning => !profileWarningSet.has(warning) && !planned.has(warning));
+}
+// Errors, recovery actions and warnings for one job, shared by both designs.
+function messageNodes(item, warnings) {
+  const region = document.createDocumentFragment();
+  if (item.error) region.append(element('p', 'error', item.error));
+  if (item.normalizationRetry && item.status === 'Error' && !item.output) {
+    const retry = element('button', 'quiet retry-normalization', 'Retry without normalization');
+    retry.addEventListener('click', () => safe(async () => {
+      await api.retryWithoutNormalization(item.id);
+      await api.retryItem(item.id);
+    }));
+    region.append(retry);
+  }
+  if (item.inspectionFailed) {
+    region.append(element('p', 'meta', 'Inspection did not finish. Retry inspection to review the conversion plan before running.'));
+    const retry = element('button', 'quiet retry-inspection', 'Retry inspection');
+    retry.addEventListener('click', () => safe(() => api.retryInspection(item.id))); region.append(retry);
+  }
+  if (item.hasDiagnostic || item.failureReports?.length) {
+    const exportReport = element('button', 'quiet export-failure-report', 'Preview / export failure report…');
+    exportReport.addEventListener('click', () => openFailureReport(item)); region.append(exportReport);
+  }
+  if (item.conversionReport) {
+    const diagnostics = element('details'); diagnostics.append(element('summary', '', 'Verified audio mapping — select and copy to share'));
+    const report = element('textarea', '', item.conversionReport); report.value = item.conversionReport; report.readOnly = true; report.rows = 8;
+    report.setAttribute('aria-label', 'Verified audio mapping'); report.style.width = '100%';
+    report.addEventListener('focus', () => report.select()); diagnostics.append(report); region.append(diagnostics);
+  }
+  if (item.persistenceWarning) region.append(element('p', 'warning-text', item.persistenceWarning));
+  for (const warning of warnings) region.append(element('p', 'warning-text', warning));
+  return [...region.children];
 }
 // Accepts existing card/job; updates changed regions while retaining the card and expanded details.
 function patchCardState(card, item) {
@@ -320,41 +360,14 @@ function patchCardState(card, item) {
     }
     forget.disabled = busy;
   } else forget?.remove();
-  // The plan already explains blocked and unconverted tracks.
-  const planned = new Set(item.outputPreview ? (item.tracks || []).filter(t => t.blocked || t.warning && t.action === 'copy').map(t => t.reason) : []);
-  const visibleWarnings = (item.warnings || []).filter(warning => !profileWarningSet.has(warning) && !planned.has(warning));
+  const visibleWarnings = itemWarnings(item);
   const unresolvedTracks = !item.outputPreview?.blocked && !!item.tracks?.some(t => t.compatibility === 'unresolved');
   const messages = JSON.stringify([item.status, item.error, item.hasDiagnostic, item.failureReports, item.inspectionFailed, item.normalizationRetry, item.conversionReport, visibleWarnings, item.persistenceWarning, unresolvedTracks]);
   if (messages !== previous.messages) {
     let region = card.querySelector('.item-messages');
     if (!region) { region = element('div', 'item-messages'); card.append(region); }
     region.replaceChildren();
-    if (item.error) region.append(element('p', 'error', item.error));
-    if (item.normalizationRetry && item.status === 'Error' && !item.output) {
-      const retry = element('button', 'quiet retry-normalization', 'Retry without normalization');
-      retry.addEventListener('click', () => safe(async () => {
-        await api.retryWithoutNormalization(item.id);
-        await api.retryItem(item.id);
-      }));
-      region.append(retry);
-    }
-    if (item.inspectionFailed) {
-      region.append(element('p', 'meta', 'Inspection did not finish. Retry inspection to review the conversion plan before running.'));
-      const retry = element('button', 'quiet retry-inspection', 'Retry inspection');
-      retry.addEventListener('click', () => safe(() => api.retryInspection(item.id))); region.append(retry);
-    }
-    if (item.hasDiagnostic || item.failureReports?.length) {
-      const exportReport = element('button', 'quiet export-failure-report', 'Preview / export failure report…');
-      exportReport.addEventListener('click', () => openFailureReport(item)); region.append(exportReport);
-    }
-    if (item.conversionReport) {
-      const diagnostics = element('details'); diagnostics.append(element('summary', '', 'Verified audio mapping — select and copy to share'));
-      const report = element('textarea', '', item.conversionReport); report.value = item.conversionReport; report.readOnly = true; report.rows = 8;
-      report.setAttribute('aria-label', 'Verified audio mapping'); report.style.width = '100%';
-      report.addEventListener('focus', () => report.select()); diagnostics.append(report); region.append(diagnostics);
-    }
-    if (item.persistenceWarning) region.append(element('p', 'warning-text', item.persistenceWarning));
-    for (const warning of visibleWarnings) region.append(element('p', 'warning-text', warning));
+    region.append(...messageNodes(item, visibleWarnings));
     if (unresolvedTracks) region.append(element('p', 'warning-text', 'Some tracks remain incompatible or unconfirmed. Converting this file does not resolve those tracks.'));
   }
   const normalizationRetry = card.querySelector('.retry-normalization');
@@ -373,6 +386,7 @@ function render() {
   const candidates = [...items.values()].filter(isRunnable).sort((a, b) => (b.priority || 0) - (a.priority || 0));
   runnableCount = candidates.length; firstRunnableId = candidates[0]?.id || '';
   if (typeof currentPage !== 'undefined' && currentPage !== 'queue') { updateControls(); return; }
+  if (listDesign()) { renderList(); updateControls(); return; }
   const queue = $('queue');
   $('workspace').classList.toggle('has-jobs', !!items.size);
   $('queue-section').hidden = !items.size;
@@ -426,7 +440,7 @@ function updateControls() {
   const ready = [...items.values()].some(isRunnable);
   const blocked = [...items.values()].some(i => !i.output && (i.blocked || i.outputPreview?.blocked));
   const recoveryAction = persistencePending || (outputUnavailable || publicationUnconfirmed) && !ready;
-  $('start').textContent = persistencePending ? 'Retry queue save' : (outputUnavailable || publicationUnconfirmed) && !ready ? 'Recheck outputs' : 'Convert';
+  $('start').textContent = persistencePending ? 'Retry queue save' : (outputUnavailable || publicationUnconfirmed) && !ready ? 'Recheck outputs' : listDesign() && runnableCount > 1 ? `Convert ${runnableCount}` : 'Convert';
   $('start').hidden = running || !(recoveryAction || (output && ready));
   $('convert-bar').hidden = !items.size && !running;
   $('start').disabled = recoveryBusy || running || importing || profileOperationPending || (!outputUnavailable && !publicationUnconfirmed && !persistencePending && (!output || !ready));
@@ -447,7 +461,7 @@ function updateControls() {
   $('change-setup').disabled = recoveryBusy || running || importing || profileOperationPending;
   for (const id of ['rename-profile', 'duplicate-profile', 'delete-profile']) $(id).disabled = recoveryBusy || running || importing || profileOperationPending;
   if (typeof renderProfiles === 'function') renderProfiles();
-  $('summary').textContent = running && queuePaused ? 'Queue Paused. The active conversion will finish safely.' : running ? 'Processing locally' : blocked ? 'Some jobs are blocked. Review their warnings.' : '';
+  $('summary').textContent = running && queuePaused ? 'Queue Paused. The active conversion will finish safely.' : running ? listDesign() ? '' : 'Processing locally' : blocked ? listDesign() ? 'Some movies need a choice before they can convert.' : 'Some jobs are blocked. Review their warnings.' : '';
 }
 $('dismiss-message').addEventListener('click', () => { $('message').textContent = ''; });
 async function safe(action) { try { await action(); } catch (error) { $('message').textContent = error.message; } }

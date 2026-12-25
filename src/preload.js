@@ -8,6 +8,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 // invoke sends a request to ipcMain and returns a Promise; on listens for pushed updates.
 contextBridge.exposeInMainWorld('audiority', {
   platform: process.platform,
+  design: process.argv.includes('--audiority-design=classic') ? 'classic' : 'list',
+  insetTitle: process.argv.includes('--audiority-inset-title'),
   getStartupState: () => ipcRenderer.invoke('get-startup-state'),
   getSetup: () => ipcRenderer.invoke('get-setup'),
   testSample: (id, position) => ipcRenderer.invoke('test-sample', id, position),

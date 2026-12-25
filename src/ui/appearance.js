@@ -47,6 +47,7 @@ function refreshThemes() {
   const custom = appearanceData.state.custom.some(t => t.id === appearanceData.state.activeId);
   $('theme-edit').disabled = !custom; $('theme-delete').disabled = !custom;
   applyTheme(activeTheme());
+  if (typeof applyDesign === 'function') applyDesign(appearanceData.state.design);
   if (typeof renderPresetThemes === 'function') renderPresetThemes();
 }
 function themeDraft() {
@@ -80,7 +81,7 @@ function discardTheme() { $('theme-form').hidden = true; if (appearanceData) app
 async function changeTheme(action) {
   if (themePending) return;
   themePending = true; $('theme-error').textContent = '';
-  const controls = [...$('appearance-panel').querySelectorAll('button,input,select'), ...$('theme-presets').querySelectorAll('button')];
+  const controls = [...$('appearance-panel').querySelectorAll('button,input,select'), ...$('theme-presets').querySelectorAll('button'), ...$('design-choice').querySelectorAll('button')];
   controls.forEach(control => { control.disabled = true; });
   try { appearanceData = await api.themeOperation(action); discardTheme(); refreshThemes(); }
   catch (error) { $('theme-error').textContent = error.message; }
@@ -92,7 +93,7 @@ $('theme-edit').addEventListener('click', () => editTheme(true));
 $('theme-delete').addEventListener('click', () => { if (window.confirm(`Delete custom theme “${activeTheme().name}”?`)) changeTheme({ type: 'delete', id: activeTheme().id }); });
 $('theme-import').addEventListener('click', () => changeTheme({ type: 'import' }));
 $('theme-export').addEventListener('click', () => changeTheme({ type: 'export', id: activeTheme().id }));
-$('theme-reset').addEventListener('click', () => changeTheme({ type: 'select', id: 'warm-light' }));
+$('theme-reset').addEventListener('click', () => changeTheme({ type: 'select', id: appearanceData.state.design === 'classic' ? 'warm-light' : 'clean-light' }));
 $('theme-discard').addEventListener('click', discardTheme);
 $('theme-form').addEventListener('input', previewTheme);
 $('theme-form').addEventListener('submit', event => { event.preventDefault(); changeTheme({ type: 'save', id: themeEditingId, theme: themeDraft() }); });

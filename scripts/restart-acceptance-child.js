@@ -6,6 +6,9 @@ const root = process.argv[2], phase = process.argv[3];
 if (!root || !['save', 'convert', 'verify'].includes(phase)) throw new Error('Run via restart-acceptance.js');
 const data = path.join(root, 'profile');
 app.setPath('userData', data);
+// These checks read Classic cards.
+fs.mkdirSync(data, { recursive: true });
+if (!fs.existsSync(path.join(data, 'appearance.json'))) fs.writeFileSync(path.join(data, 'appearance.json'), JSON.stringify({ version: 1, design: 'classic', activeId: 'warm-light', custom: [] }));
 let operation = 'startup';
 const timer = setTimeout(() => { console.error(`${phase} stalled: ${operation}`); app.exit(1); }, 40000);
 // Restore is accepted only inside this isolated acceptance process.

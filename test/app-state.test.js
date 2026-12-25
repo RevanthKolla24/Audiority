@@ -76,8 +76,8 @@ test('statistics preserve lifetime totals but bound daily, profile and recent hi
   assert.equal(stats.totals.completed, 370); assert.equal(stats.recent.length, 200); assert.equal(Object.keys(stats.days).length, 366);
 });
 
-test('12 preset themes have readable token pairs and validated colors', () => {
-  assert.equal(builtins.length, 12); assert.equal(new Set(builtins.map(t => t.id)).size, 12);
+test('13 preset themes have readable token pairs and validated colors', () => {
+  assert.equal(builtins.length, 13); assert.equal(new Set(builtins.map(t => t.id)).size, 13);
   for (const theme of builtins) {
     validateTheme({ ...theme, version: 1 });
     for (const [a, b] of [['text', 'background'], ['text', 'surface'], ['text', 'sidebar'], ['muted', 'background'], ['muted', 'surface'], ['accentText', 'accent'], ['warning', 'warningBackground'], ['danger', 'dangerBackground']]) assert.ok(contrast(theme.colors[a], theme.colors[b]) >= 4.5, `${theme.name}: ${a}/${b}`);

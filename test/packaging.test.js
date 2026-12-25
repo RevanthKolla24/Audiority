@@ -16,7 +16,7 @@ test('installer targets use explicit agreements and bundle prepared tools', asyn
   assert.equal(build.nsis.allowElevation, true);
   assert.equal(build.win.signExecutable, false);
   assert.ok(build.files.includes('!**/.DS_Store'));
-  for (const script of ['start', 'test:ui', 'test:ui:windows']) assert.ok(scripts[script].startsWith('node scripts/run-electron.js '));
+  for (const script of ['start', 'test:ui', 'test:ui:list', 'test:ui:windows']) assert.ok(scripts[script].startsWith('node scripts/run-electron.js '));
   assert.equal(build.nsis.oneClick, false);
   assert.equal(build.nsis.allowToChangeInstallationDirectory, true);
   assert.equal(build.nsis.license, 'build/license.txt');

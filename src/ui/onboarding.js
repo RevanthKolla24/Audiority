@@ -332,6 +332,7 @@ function openSetup(newProfile = false) {
   refreshPreviewFiles();
   fillDraft(record?.settings || setupData.newProfileDefaults || setupData.defaults); $('workspace').hidden = true; $('setup').hidden = false;
   $('setup-cancel').hidden = !savedSettings; showStep(1); renderProfiles();
+  if (typeof syncListNavigation === 'function') syncListNavigation();
 }
 $('avr-search').addEventListener('input', () => { selectedReceiver = ''; receiverDetail(); searchReceivers(); });
 $('avr-search').addEventListener('focus', () => { if (setupData) searchReceivers(); });
