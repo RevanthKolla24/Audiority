@@ -32,7 +32,7 @@ const { defaultSettings, newProfileSettings, validateSettings, resolveProfile } 
 const { loadLibrary, saveLibrary, mutateLibrary, emptyLibrary } = require('./profile-library');
 const fs = require('node:fs/promises');
 const { discoverMedia } = require('./imports');
-const { WatchFolder } = require('./watch-folder');
+const { WatchFolder, validateMemory } = require('./watch-folder');
 const watcher = new WatchFolder();
 let watchTimer, watchBusy = false, watchStopping = false, watchWarning = '';
 function scheduleWatchFolder() {
@@ -42,6 +42,13 @@ function scheduleWatchFolder() {
     watchTimer.unref?.();
   }
 }
+let savedWatchMemory = '';
+async function saveWatchMemory() {
+  const memory = watcher.memory(preferences.watchFolder), text = JSON.stringify(memory);
+  if (text === savedWatchMemory) return;
+  await saveState(app.getPath('userData'), 'watch-folder.json', memory, validateMemory);
+  savedWatchMemory = text;
+}
 // Import only when idle; users still review plans and start conversions.
 async function pollWatchFolder() {
   if (initializing || watchStopping || watchBusy || !preferences.watchEnabled || !settings || running || importing || profileBusy || appStateBusy) return;
@@ -50,8 +57,9 @@ async function pollWatchFolder() {
     const folder = preferences.watchFolder;
     const ready = await watcher.scan(folder, { outputSuffix: preferences.outputSuffix });
     if (watchStopping || folder !== preferences.watchFolder || !preferences.watchEnabled || running || importing || profileBusy || appStateBusy) return;
-    if (ready.length) await addFiles(ready);
+    if (ready.length) await addFiles(ready.map(item => item.file), new Map(ready.map(item => [item.file, item.relativeDirectory])));
     watcher.mark([...items.values()].map(item => item.file));
+    await saveWatchMemory();
     watchWarning = '';
   } catch (error) {
     if (!watchStopping && error.message !== watchWarning) {
@@ -118,7 +126,8 @@ function handle(channel, handler) {
     return handler(...args);
   });
 }
-async function addFiles(paths) {
+// Files found inside a watched folder bring their own show and season folders.
+async function addFiles(paths, folders = new Map()) {
   if (queueQuitPending) throw new Error('Application shutdown is in progress.');
   if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish before importing.');
   if (!settings) throw new Error('Complete playback setup before importing files.');
@@ -135,7 +144,7 @@ async function addFiles(paths) {
     const fileKey = process.platform === 'win32' ? file.toLowerCase() : file;
     if (known.has(fileKey)) { duplicates++; continue; }
     known.add(fileKey);
-    yield { ...candidate, id: crypto.randomUUID() };
+    yield { ...candidate, relativeDirectory: folders.get(file) ?? candidate.relativeDirectory, id: crypto.randomUUID() };
   } };
   try { await inspectInOrder(candidates(), candidate => engine.inspect(candidate.file, { signal: importController.signal }), async ({ candidate, value: item, error }) => {
     const { id, file } = candidate;
@@ -179,6 +188,7 @@ app.whenReady().then(async () => {
   const loadedPreferences = await loadState(app.getPath('userData'), 'app-settings.json', preferencesDefaults, validatePreferences);
   preferences = loadedPreferences.state; preferencesWarning = loadedPreferences.warning;
   engine.setPreferences(preferences);
+  watcher.restore((await loadState(app.getPath('userData'), 'watch-folder.json', () => watcher.memory(''), validateMemory)).state, preferences.watchFolder);
   outputDirectory = preferences.rememberOutput ? preferences.outputDirectory : '';
   const loadedStats = await loadState(app.getPath('userData'), 'statistics.json', statsDefaults, validateStats);
   stats = loadedStats.state; statsWarning = loadedStats.warning;
@@ -303,8 +313,8 @@ app.whenReady().then(async () => {
   // The window frame is fixed at creation; both designs lay out correctly in either frame.
   const insetTitle = process.platform === 'darwin' && appearance.design === 'list';
   window = new BrowserWindow({ icon: appIcon, ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 } } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(require('./app-menu').appMenu(command => send('desktop-command', { command }))));
   if (process.platform === 'win32') {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(require('./windows-menu').windowsMenu(command => send('desktop-command', { command }))));
     windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
     window.on('closed', () => windowsRuntime.dispose());
   }
@@ -314,6 +324,8 @@ app.whenReady().then(async () => {
   window.webContents.on('did-finish-load', () => {
     send('startup-state', { state: startupState });
     send('recovery-busy', { value: appStateBusy, sampling: !!sampleController });
+    // A reloaded window must still offer Pause and Cancel for work already under way.
+    for (const [type, value] of Object.entries({ running, paused: isQueuePaused, importing })) if (value) send(type, { value });
     for (const item of items.values()) publishItem(item);
     for (const message of recoveryWarnings) send('queue-warning', { message });
   });
@@ -328,7 +340,7 @@ app.whenReady().then(async () => {
     const selection = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], title: 'Import video or audio files' });
     if (!selection.canceled) await addFiles(selection.filePaths);
   });
-  handle('add-files', addFiles);
+  handle('add-files', paths => addFiles(paths));
   handle('pick-import-folder', async () => {
     const selection = await dialog.showOpenDialog(window, { properties: ['openDirectory', 'multiSelections'], title: 'Import show or media folders (includes subfolders)' });
     if (!selection.canceled) await addFiles(selection.filePaths);
@@ -388,7 +400,7 @@ app.whenReady().then(async () => {
         if (confirmation.response !== 1) throw new Error('Auto-Trash was not enabled. Settings were not saved.');
         if (queueQuitPending) throw new Error('Application shutdown is in progress.');
       }
-      if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled || next.outputSuffix !== preferences.outputSuffix) watcher.reset();
+      if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled || next.outputSuffix !== preferences.outputSuffix) { watcher.reset(); savedWatchMemory = ''; }
       const purgeFilenames = preferences.storeFilenames && !next.storeFilenames;
       const planningChanged = ['allowedLanguages', 'keepDefaultTrack', 'keepOriginal'].some(key => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
       preferences = await saveState(app.getPath('userData'), 'app-settings.json', next, validatePreferences);

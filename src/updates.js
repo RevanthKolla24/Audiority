@@ -30,15 +30,19 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
   updater.autoDownload = platform === 'win32';
   // Queue persistence must finish before installation; never install on ordinary quit.
   updater.autoInstallOnAppQuit = false;
+  let lastError = '';
   const report = error => {
     const message = String(error?.message || error);
     // electron-updater can both emit an error and reject the same download.
-    if (stopped || (state.status === 'error' && state.error === message)) return;
+    if (stopped || (state.status === 'error' && lastError === message)) return;
     if (state.status === 'installing') {
       rollbackInstall();
       dismissed = true;
     }
-    publish({ status: 'error', error: message, canInstall: !!pending });
+    lastError = message;
+    // Update servers answer with whole pages of headers; Settings needs one readable line.
+    const offline = /net::ERR_|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONN/.test(message);
+    publish({ status: 'error', error: offline ? 'GitHub could not be reached. Check your internet connection' : message.split('\n')[0].slice(0, 200).replace(/\.$/, ''), canInstall: !!pending });
     warn(`Update check failed: ${message}`);
   };
   const offer = async () => {
@@ -99,7 +103,10 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
   };
   stop.getState = () => state;
   stop.check = check;
-  stop.install = async () => { dismissed = false; await offer(); return state; };
+  stop.install = async () => {
+    if (pending && !prompting && isBusy()) throw new Error('Wait for the current work to finish, then install the update.');
+    dismissed = false; await offer(); return state;
+  };
   return stop;
 }
 module.exports = { startUpdates };

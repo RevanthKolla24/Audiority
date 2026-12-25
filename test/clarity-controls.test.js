@@ -49,7 +49,13 @@ test('inactive retention/layout controls preserve values and explain which polic
   assert.equal($('allow-downmix').disabled, false);
   assert.equal($('allow-downmix').checked, false);
   assert.match($('retention-help').textContent, /always retains/);
+  // Automatic 5.1 fitting means bigger layouts convert, so the help must not claim they are blocked.
+  assert.doesNotMatch($('downmix-help').textContent, /block conversion/);
+  assert.match($('layout-rules-help').textContent, /already get a 5\.1 version/);
+  $('fit-surround').checked = false;
+  vm.runInContext('updatePolicyControls()', context);
   assert.match($('downmix-help').textContent, /block conversion/);
+  assert.match($('layout-rules-help').textContent, /cannot convert without/);
   $('conversion-mode').value = 'manual';
   vm.runInContext('updatePolicyControls()', context);
   assert.equal($('retention-mode').disabled, false);

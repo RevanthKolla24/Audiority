@@ -148,14 +148,14 @@ test('offscreen queue renders refresh busy controls without touching queue cards
   assert.equal($('import-folder').disabled, true);
 });
 
-test('Windows desktop commands respect open modals, profile drafts and refreshed busy controls', () => {
+test('native menu commands respect open modals, profile drafts and refreshed busy controls', () => {
   let handler, modal = true, clicks = 0, navigation = 0;
   const button = { disabled: false, click() { clicks++; } };
   const context = vm.createContext({ api: { onUpdate(fn) { handler = fn; } },
     document: { querySelector: () => modal ? {} : null }, $: () => button,
     profileEditing: false, showPage() { navigation++; } });
   const source = read('src/ui/windows-desktop.js');
-  vm.runInContext(source.slice(source.indexOf('api.onUpdate('), source.lastIndexOf('\n}')), context);
+  vm.runInContext(source, context);
   handler({ type: 'desktop-command', command: 'add-files' });
   assert.equal(clicks, 0);
   modal = false; context.profileEditing = true;

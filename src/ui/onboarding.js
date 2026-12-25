@@ -173,7 +173,7 @@ function updatePolicyControls() {
   const automatic = mode === 'playback' || mode === 'manual' && ($('manual-fallback').value === 'auto' || targets.has('auto'));
   $('automatic-preferences').hidden = !automatic;
   for (const [id, target] of [['ac3-bitrate-control', 'ac3'], ['dts-bitrate-control', 'dts'], ['pcm-bits-control', 'pcm'], ['pcm-rate-control', 'pcm']]) $(id).hidden = mode === 'dts-ac3' ? target !== 'ac3' : !automatic && !targets.has(target);
-  const mappingActive = ['manual', 'dts-ac3'].includes(mode);
+  const mappingActive = ['manual', 'dts-ac3'].includes(mode), fits = mappingActive && $('fit-surround').checked;
   $('allow-rear-to-side').disabled = !mappingActive;
   $('fit-surround-control').hidden = $('fit-surround-help').hidden = !mappingActive;
   // Automatic fitting already covers this, so it matters only when that is off.
@@ -186,8 +186,8 @@ function updatePolicyControls() {
   $('allow-downmix').disabled = !active;
   $('add-downmix').disabled = !active || $('downmix-list').childElementCount >= downmixLayouts.length;
   for (const control of $('downmix-list').querySelectorAll('select, button')) control.disabled = !active;
-  $('layout-rules-help').textContent = dtsAc3 ? 'Dolby Digital supports up to 5.1. Enable only the mappings you approve; 7.1 cannot convert without an approved downmix. Original DTS is also retained.' : active ? 'Explicit layout rules are active when enabled below.' : 'These explicit rules are stored but inactive. The selected system-aware policy or DTS-core-only workflow controls layout handling.';
-  $('downmix-help').textContent = dtsAc3 ? 'Rules apply only to DTS in this mode. Unsupported or unknown layouts block conversion; speaker positions are never guessed. Downmixing combines channels and changes the sound. Stereo omits the dedicated LFE channel. For 6.1(front), only stereo downmix is supported because there is no discrete center.' : defaultDownmixHelp;
+  $('layout-rules-help').textContent = dtsAc3 && fits ? 'Bigger layouts already get a 5.1 version. Add a rule only to choose a different result, such as stereo. Original DTS is also retained.' : dtsAc3 ? 'Dolby Digital supports up to 5.1. Enable only the mappings you approve; 7.1 cannot convert without an approved downmix. Original DTS is also retained.' : active ? 'Explicit layout rules are active when enabled below.' : 'These explicit rules are stored but inactive. The selected system-aware policy or DTS-core-only workflow controls layout handling.';
+  $('downmix-help').textContent = dtsAc3 ? 'Rules apply only to DTS in this mode. ' + (fits ? '' : 'Unsupported or unknown layouts block conversion; speaker positions are never guessed. ') + 'Downmixing combines channels and changes the sound. Stereo omits the dedicated LFE channel. For 6.1(front), only stereo downmix is supported because there is no discrete center.' : defaultDownmixHelp;
 }
 for (const id of ['retention-mode', 'layout-policy', 'conversion-mode', 'fit-surround']) $(id).addEventListener('change', updatePolicyControls);
 // Reads schema-backed form controls; returns settings preserving manual rules and layout mappings.
