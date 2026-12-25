@@ -222,7 +222,7 @@ async function packagedAcceptance(executable, directory, { seedOnly = false, ver
         await app.page.waitForFunction(() => document.getElementById('diagnostic-result').textContent.includes('Report saved.'));
         assert.deepEqual(JSON.parse(await fs.readFile(reportPath, 'utf8')), JSON.parse(preview));
         await app.page.locator('#diagnostic-close').click();
-        assert.equal(await app.page.evaluate(id => document.activeElement.closest('article')?.dataset.id === id, id), true);
+        assert.equal(await app.page.evaluate(({ id, inPanel }) => document.activeElement.matches('.export-failure-report') && (inPanel ? listActiveId : document.activeElement.closest('[data-id]').dataset.id) === id, { id, inPanel }), true);
         await fs.copyFile(source, failed);
         await app.page.evaluate(id => window.audiority.retryInspection(id), id);
         assert.equal(await app.page.evaluate(id => !running && items.get(id).status === 'Ready' && !items.get(id).output, id), true);
