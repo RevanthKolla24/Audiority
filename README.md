@@ -315,7 +315,7 @@ Surround fitting (below) covers 7.1 and other layouts AC-3 cannot hold. With it 
 Open **Edit playback setup → Edit Advanced Audio Rules → Conversion Matrix**.
 
 - **Extract compatible DTS core** is enabled by default. Inspection runs `dca_core` on a short sample of extended DTS audio and probes the result. When the profile allows ordinary DTS, a suitable existing core is copied through that filter without another lossy encode. Output verification checks the actual codec profile, sample rate, channels and layout, compares the complete extracted payload with the source core, and decodes changed audio across its full duration before publication. A requested core with no usable inspection result remains unresolved rather than silently substituting a lossy encode; explicit DTS-core mode blocks that job. Extraction never invents a 5.1 core. Supported sources are still preserved when preservation is enabled in playback mode.
-- **Make surround sound fit the chosen format** is on by default, including for profiles saved by older versions. It applies to From → To rules and DTS → Dolby Digital mode. Rear speakers of 5.1, 5.0 and quad move to the side positions with every channel separate. Bigger layouts (6.0 to 7.1.4) are mixed to 5.1, and the original track is always kept, even in profiles that replace originals. 6.1(front) has no center speaker and is not mixed. PCM targets are not affected. Turn it off to stop and ask instead.
+- **Make surround sound fit the chosen format** is on by default, including for profiles saved by older versions. It applies to From → To rules and DTS → Dolby Digital mode. Rear speakers of 5.1, 5.0 and quad move to the side positions with every channel separate. Bigger layouts (6.0 to 7.1.4) are mixed to 5.1, and the original track is always kept, even in profiles that replace originals. DTS has no 2.1, 3.0, 3.1, 4.0 or 4.1, so those are stored as quad, 5.0 or 5.1 with the unused speakers silent. Speakers with no exact match play from the nearest ones (`src/speaker-layouts.js`). Surround to PCM still needs an approved stereo downmix. Turn it off to stop and ask instead.
 - **Allow downmixing** is opt-in; the initial rule is `7.1 → 5.1(side)`. Add/edit rules for known 7.1, 6.1 and 5.1 variants to 5.1(side), 3.1 or stereo. An explicit smaller output takes priority over accepting a larger DTS core. Mixing uses FFmpeg's layout-aware resampler with matrix normalization, then an allowed encoder. DTS in the bundled build does not encode 3.1: automatic selection can fall back to AC-3, but an explicit DTS-only conversion remains unresolved. Stereo PCM remains the only PCM target. Unlisted/unknown layouts are unchanged.
 - **Never convert these formats** overrides core extraction, downmixing and per-source conversion rules. DTS and extended DTS have separate selections. Excluding E-AC-3 preserves it at any channel count, even if the receiver profile does not confirm playback; the warning remains visible.
 
@@ -347,7 +347,7 @@ npm run test:ui
 npm audit
 ```
 
-`npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
+`npm run test:features` opens the app in both designs, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
 
 ### Conversion policy
 
@@ -467,7 +467,7 @@ A shared native Windows acceptance action tests fresh current-user installation 
 
 ### Conversion audit and normalization recovery
 
-Manual profiles also offer additional input formats such as MP2, WavPack, TTA, MLP and Windows Media Audio. An available rule still requires a decoder, a known speaker layout and safe MKV preservation. A 6- or 8-channel track that states no layout is read as ordinary 5.1 or 7.1, with a note and with the original kept; other unknown layouts block explicit requests. Preview shows the requested bitrate and estimated new audio allocation.
+Manual profiles also offer additional input formats such as MP2, WavPack, TTA, MLP and Windows Media Audio. An available rule still requires a decoder, a known speaker layout and safe MKV preservation. A track with 3 to 8 channels that states no layout is read in the usual speaker order, with a note and with the original kept. Above 8 unnamed channels, or with a speaker Audiority does not know, explicit requests are blocked. Preview shows the requested bitrate and estimated new audio allocation.
 
 If normalization changes internal audio timing, the job fails before publication and offers **Retry without normalization**. That action retries only the affected file, retains its source-bound override across restart and leaves the saved profile intact. Converted and retained streams still receive full verification.
 

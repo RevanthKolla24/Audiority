@@ -59,6 +59,9 @@ jobs:
       - name: Run new design smoke test
         run: npm run test:ui:list
 
+      - name: Use every feature in both designs
+        run: npm run test:features
+
       - name: Run full-process restart acceptance
         run: npm run test:restart
 
@@ -124,6 +127,9 @@ jobs:
 
       - name: Run new design smoke test
         run: npm run test:ui:list
+
+      - name: Use every feature in both designs
+        run: npm run test:features
 
       - name: Run full-process restart acceptance
         run: npm run test:restart
