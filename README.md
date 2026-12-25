@@ -106,7 +106,9 @@ Choose an output folder in **Settings → Files & queue**, or use **Output folde
 
 Select **Convert**. Audiority processes one file at a time, shows percentage and estimated conversion time, then verifies before reporting Complete.
 
-- **Pause** finishes the active job before starting another.
+- Several movies can convert at once. **Settings → Performance → Movies at once** picks a number for your processor and drives, or you can choose 1 to 4. Hard disks and network drives use one at a time.
+- **Close the window** and Audiority keeps converting or watching its folder from the menu bar or system tray. Click it to open Audiority or quit. With nothing to do, closing the window quits. You can turn this off in **Settings → Files**.
+- **Pause** finishes the movies already converting before starting another.
 - **↑ Move to Top** prioritizes a Ready item without interrupting current work.
 - **Cancel queue** stops processing safely, leaving later items pending.
 - **Show converted file** reveals the finished output.
@@ -189,8 +191,8 @@ overhead and external subtitle copies.
 #### Pause and resume
 
 Use **Pause** beside Cancel queue to stop the queue from starting its next job.
-The active conversion, verification, publication and statistics recording finish
-normally; pausing does not suspend FFmpeg midway through an output. **Resume**
+Every conversion already running, with its verification, publication and statistics,
+finishes normally; pausing does not suspend FFmpeg midway through an output. **Resume**
 continues with the next eligible job, respecting updated priorities. Canceling or
 quitting wakes a paused queue so shutdown cannot get stuck waiting for Resume.
 Pause state resets when a run ends and is not persisted across restarts. Pausing
@@ -383,7 +385,7 @@ AC-3 can accept some back-surround inputs but signals side-surround on decode; t
 
 ### Safety and limitations
 
-- One conversion at a time, streaming via local FFmpeg processes; no whole-file loading and no uploads. CPU encoding; no GPU acceleration claim.
+- Up to four conversions at a time, streaming via local FFmpeg processes; no whole-file loading and no uploads. CPU encoding; no GPU acceleration claim.
 - MKV output. Streams, global metadata, chapters, and compatible attachments/subtitles are mapped. Known incompatible MKV streams block the plan before conversion; other unsupported streams fail safely rather than being silently discarded. MP4 text subtitles become SRT.
 - Free-space preflight is conservative, not an exact size prediction. Filesystem size limits, damaged/encrypted/DRM media, and FFmpeg decoder support still apply.
 - Output verification checks stream counts, audio codec/layout/rate, requested AC-3 bitrate, copied payload hashes and relative timing. Changed audio receives full decoding and interval coverage checks. Copied subtitles receive individual timestamp/duration checks. Lossy re-encoding changes audio samples, and playback rendering still needs checking in the intended player.

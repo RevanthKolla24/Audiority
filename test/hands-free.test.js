@@ -26,12 +26,12 @@ test('the finish notice reports results, and stays quiet when cancelled, empty, 
   const run = ({ focused = false, enabled = true, supported = true, platform = 'darwin' } = {}) => {
     const calls = [], listeners = {};
     class Notification { constructor(value) { calls.push(value.title); } static isSupported() { return supported; } on(name, listener) { listeners[name] = listener; } show() { calls.push('show'); } }
-    const window = { isDestroyed: () => false, isFocused: () => focused, isMinimized: () => true, restore: () => calls.push('restore'), show() {}, focus: () => calls.push('focus'), flashFrame: value => calls.push(`flash ${value}`), once: (_name, listener) => { listeners.focus = listener; } };
-    const result = announceFinish({ completed: 1 }, { window, app: { dock: { bounce: () => calls.push('bounce') } }, Notification, enabled, platform });
+    const window = { isDestroyed: () => false, isFocused: () => focused, flashFrame: value => calls.push(`flash ${value}`), once: (_name, listener) => { listeners.focus = listener; } };
+    const result = announceFinish({ completed: 1 }, { window, app: { dock: { bounce: () => calls.push('bounce') } }, open: () => calls.push('open'), Notification, enabled, platform });
     return { result, calls, listeners };
   };
   const mac = run(); assert.deepEqual(mac.calls, ['bounce', 'Audiority is finished', 'show']);
-  mac.listeners.failed(); mac.listeners.click(); assert.deepEqual(mac.calls.slice(3), ['restore', 'focus']);
+  mac.listeners.failed(); mac.listeners.click(); assert.deepEqual(mac.calls.slice(3), ['open']);
   const windows = run({ platform: 'win32', supported: false }); assert.deepEqual(windows.calls, ['flash true']); windows.listeners.focus(); assert.equal(windows.calls.at(-1), 'flash false');
   for (const quiet of [{ focused: true }, { enabled: false }]) assert.deepEqual(run(quiet).calls, []);
 });

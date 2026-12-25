@@ -119,7 +119,7 @@ test('publication persistence failure preserves verified media and stops finaliz
     handle: (_channel, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     settings: {}, outputDirectory: '/output', resumeQueue() {}, AbortController, performance,
     preferences: { statsEnabled: false }, items: new Map([['job', item]]), isQueuePaused: false,
-    nextQueueItem: () => item.output ? null : item,
+    nextQueueItem: (_items, attempted) => item.output || attempted.has(item.id) ? null : item,
     engine: { convert: async (_item, _dir, options) => {
       await options.onPublished({ output: '/verified.mkv', outputSnapshot: { size: 100 } });
       assert.fail('Finalization must stop when publication persistence fails');

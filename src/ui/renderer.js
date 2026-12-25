@@ -466,7 +466,7 @@ function updateControls() {
   $('change-setup').disabled = recoveryBusy || running || importing || profileOperationPending;
   for (const id of ['rename-profile', 'duplicate-profile', 'delete-profile']) $(id).disabled = recoveryBusy || running || importing || profileOperationPending;
   if (typeof renderProfiles === 'function') renderProfiles();
-  $('summary').textContent = running && queuePaused ? 'Queue Paused. The active conversion will finish safely.' : running ? listDesign() ? '' : 'Processing locally' : blocked ? listDesign() ? 'Some movies need a choice before they can convert.' : 'Some jobs are blocked. Review their warnings.' : '';
+  $('summary').textContent = running && queuePaused ? 'Queue Paused. Movies already converting will finish.' : running ? listDesign() ? '' : 'Processing locally' : blocked ? listDesign() ? 'Some movies need a choice before they can convert.' : 'Some jobs are blocked. Review their warnings.' : '';
 }
 $('dismiss-message').addEventListener('click', () => { $('message').textContent = ''; });
 async function safe(action) { try { await action(); } catch (error) { $('message').textContent = error.message; } }

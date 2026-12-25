@@ -27,7 +27,7 @@ if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
 } else runPhase();
 
 function runPhase() {
-  const { app, dialog, shell, powerSaveBlocker } = require('electron');
+  const { app, BrowserWindow, dialog, shell, powerSaveBlocker } = require('electron');
   const assert = require('node:assert/strict');
   const { execFileSync } = require('node:child_process');
   const { toolPaths } = require('../src/tools');
@@ -59,11 +59,13 @@ function runPhase() {
   }
   const tracks = file => JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', file])).streams.filter(stream => stream.codec_type === 'audio').map(stream => `${stream.codec_name} ${stream.channels}`);
   const walkTimeout = setTimeout(() => { console.log('FAIL The walk itself ran out of time.'); app.exit(2); }, windows ? 420000 : 200000);
-  let failures = 0, step = '';
+  let failures = 0, step = '', adopt;
   app.on('browser-window-created', (_event, window) => {
-    window.webContents.setBackgroundThrottling(false);
+    if (adopt) { adopt(window); return; }
     const errors = [];
-    window.webContents.on('console-message', (_event, details) => { if (details.level === 'error') errors.push(details.message); });
+    // Opening Audiority again after background work makes a new window; the walk moves on to it.
+    adopt = created => { window = created; window.webContents.setBackgroundThrottling(false); window.webContents.on('console-message', (_event, details) => { if (details.level === 'error') errors.push(details.message); }); };
+    adopt(window);
     const ready = `typeof setupData !== 'undefined' && !!setupData && !startupBusy && !!appearanceData && !!preferencesData`;
     const run = code => { step = code; return window.webContents.executeJavaScript(`(async () => (${code}))()`).catch(error => { throw new Error(`${error.message} in ${code}`); }); };
     const until = async (code, what = code) => {
@@ -251,6 +253,17 @@ function runPhase() {
           assert.equal(fs.readdirSync(out, { recursive: true }).some(name => String(name).includes('partial')), false);
           await convert(); assert.equal(await run(`[...items.values()].every(item => item.output)`), true); await empty();
         });
+        await feature('Several movies convert at once, and keep going with the window closed', async () => {
+          await settings('performance'); await set('pref-parallelJobs', '2'); await save();
+          const names = ['Together 1.mkv', 'Together 2.mkv', 'Together 3.mkv']; await add(...names.map(name => movie(path.join(media, name), [6, 'dca', 'eng'])));
+          await press('#start'); await until(`[...items.values()].filter(item => ['Converting', 'Verifying', 'Publishing'].includes(item.status)).length === 2`, 'two movies at once');
+          window.close(); const waitFor = async (check, what) => { for (const end = Date.now() + 60000; !check();) { if (Date.now() > end) throw new Error(`Waited too long for ${what}.`); await new Promise(resolve => setTimeout(resolve, 50)); } };
+          await waitFor(() => !BrowserWindow.getAllWindows().length, 'the window to close');
+          await waitFor(() => names.every(name => fs.readdirSync(out, { recursive: true }).some(file => path.basename(String(file)).startsWith(path.parse(name).name))), 'the movies to finish without a window');
+          app.emit('activate'); await waitFor(() => BrowserWindow.getAllWindows().length === 1, 'the window to open again');
+          await until(ready, 'the new window'); await run('void (window.confirm = () => true)'); await until(`!running && items.size === 3 && [...items.values()].every(item => item.status === 'Complete')`);
+          await settings('performance'); assert.equal(await get('pref-parallelJobs'), '2'); await set('pref-parallelJobs', '0'); await save(); await empty();
+        });
         await feature('Retry failed movies', async () => {
           // The output drive disappears and comes back.
           await add(loose); fs.renameSync(out, `${out}-away`);
@@ -262,7 +275,7 @@ function runPhase() {
 
         await feature('Every setting is saved, and Discard changes puts the old ones back', async () => {
           const changes = { files: { rememberOutput: true, preserveFolders: false, outputSuffix: '.walk', clearCompletedOnRestart: true }, audio: { allowedLanguages: 'eng', keepDefaultTrack: false, keepOriginal: true, normalizeVolume: true, dialogueBoost: true },
-            performance: { performanceMode: 'adaptive', threads: '2', inspectionConcurrency: '2', preventSleep: false }, privacy: { statsEnabled: true, storeFilenames: true }, appearance: { compact: true, reducedMotion: true } };
+            performance: { performanceMode: 'adaptive', parallelJobs: '3', threads: '2', inspectionConcurrency: '2', preventSleep: false }, privacy: { statsEnabled: true, storeFilenames: true }, appearance: { compact: true, reducedMotion: true } };
           await settings('files'); await set('pref-outputSuffix', '.gone'); await press('#settings-discard'); await until(`$('pref-outputSuffix').value !== '.gone'`);
           for (const [panel, values] of Object.entries(changes)) { await press(`[data-settings="${panel}"]`); for (const [key, value] of Object.entries(values)) if (key !== 'threads' || !await run(`$('pref-threads').disabled`)) await set(`pref-${key}`, value); }
           await save(); await queue(); await settings('files');

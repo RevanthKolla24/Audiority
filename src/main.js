@@ -2,7 +2,7 @@
  * main.js
  * Coordinates Electron in the invisible background process. Talks to the web UI through preload.js. Guide: queue persistence; imports; startup recovery; secure window; IPC handlers; conversion runner; shutdown.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImage, Menu, screen, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImage, Menu, Tray, screen, Notification } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { startUpdates } = require('./updates');
 let stopUpdates = () => {};
@@ -16,7 +16,9 @@ if (!ownsInstance) app.once('ready', async () => {
   if (await runsFromDiskImage(app)) await dialog.showMessageBox({ type: 'info', message: 'Audiority is already open.', detail: 'To install this version, quit Audiority first, then open this one again.' });
   app.exit(0);
 });
-app.on('second-instance', () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
+let openWindow = () => {}, background;
+const windowWaiters = [];
+app.on('second-instance', () => openWindow());
 // Electron's main process can access the OS; the renderer is a restricted web page.
 // app controls lifecycle, BrowserWindow hosts that page, and ipcMain receives bridge requests.
 const path = require('node:path');
@@ -25,6 +27,7 @@ const { pathToFileURL } = require('node:url');
 const { Engine } = require('./engine');
 const { audioOutputPreview } = require('./audio-output-map');
 const { nextQueueItem } = require('./queue-priority');
+const { parallelLimit, hasRoom } = require('./parallel');
 const { previewBatch } = require('./batch-preflight');
 const { removeQueueItems, setTrackCopyOnly } = require('./queue-actions');
 const { trashOriginal } = require('./trash-original');
@@ -33,6 +36,7 @@ const { toolPaths } = require('./tools');
 const { publicationHelperPath, recoverPublicationIntents } = require('./publication');
 const { captureFailure, sharedFailureReport, failureMetadata, redactPaths } = require('./failure-reports');
 const { announceFinish } = require('./finish-notice');
+const { createBackground } = require('./background');
 const { windowGeometry, loadWindowState, attachWindowsRuntime, attachProgress } = require('./windows-runtime');
 const { receivers, devices } = require('./catalog');
 const { defaultSettings, newProfileSettings, validateSettings, resolveProfile } = require('./profiles');
@@ -117,6 +121,15 @@ function resumeQueue() {
   resolve?.();
   send('paused', { value: false });
 }
+function pauseQueue() {
+  if (!running || controller?.signal.aborted) return false;
+  if (!isQueuePaused) {
+    isQueuePaused = true;
+    queuePausePromise = new Promise(resolve => { queueResumeResolver = resolve; });
+    send('paused', { value: true });
+  }
+  return true;
+}
 function cancelQueue() {
   controller?.abort();
   // Wake a paused runner so it can observe cancellation and reach its finally block.
@@ -141,7 +154,8 @@ function send(type, data) {
     delete data.diagnostic;
   }
   windowsRuntime?.refresh();
-  if (data.finished) announceFinish(data.finished, { window, app, Notification, enabled: preferences.notifyFinished && !queueQuitPending });
+  background?.refresh();
+  if (data.finished) announceFinish(data.finished, { window, open: openWindow, app, Notification, enabled: preferences.notifyFinished && !queueQuitPending });
   if (window && !window.isDestroyed()) window.webContents.send('update', { type, ...data });
 }
 function handle(channel, handler) {
@@ -325,34 +339,58 @@ app.whenReady().then(async () => {
     }
   }
   // Isolation keeps preload privileges separate; sandbox and no Node integration restrict UI code.
-  const savedWindow = process.platform === 'win32' ? await loadWindowState(app.getPath('userData')) : null;
-  const geometry = process.platform === 'win32' ? windowGeometry(savedWindow, [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter(display => display.id !== screen.getPrimaryDisplay().id)]) : { width: 1240, height: 850, minWidth: 960, minHeight: 680 };
-  const { maximized: _maximized, ...windowOptions } = geometry;
-  // The window frame is fixed at creation; both designs lay out correctly in either frame.
-  const insetTitle = process.platform === 'darwin' && appearance.design === 'list';
-  window = new BrowserWindow({ icon: appIcon, ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 } } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  Menu.setApplicationMenu(Menu.buildFromTemplate(require('./app-menu').appMenu(command => send('desktop-command', { command }))));
-  if (process.platform === 'win32') {
-    windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
-    window.on('closed', () => windowsRuntime.dispose());
-  } else if (process.platform === 'darwin') windowsRuntime = attachProgress(window, { jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused }) });
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', event => event.preventDefault());
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  window.webContents.on('did-finish-load', () => {
-    send('startup-state', { state: startupState });
-    send('recovery-busy', { value: appStateBusy, sampling: !!sampleController });
-    // A reloaded window must still offer Pause and Cancel for work already under way.
-    for (const [type, value] of Object.entries({ running, paused: isQueuePaused, importing })) if (value) send(type, { value });
-    for (const item of items.values()) publishItem(item);
-    for (const message of recoveryWarnings) send('queue-warning', { message });
-  });
-  window.on('close', event => {
-    // Keep the window alive until before-quit has successfully saved the queue.
-    if (queueQuitReady) return;
-    event.preventDefault();
-    if (!queueQuitPending) app.quit();
-  });
+  async function createWindow() {
+    const savedWindow = process.platform === 'win32' ? await loadWindowState(app.getPath('userData')) : null;
+    const geometry = process.platform === 'win32' ? windowGeometry(savedWindow, [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter(display => display.id !== screen.getPrimaryDisplay().id)]) : { width: 1240, height: 850, minWidth: 960, minHeight: 680 };
+    const { maximized: _maximized, ...windowOptions } = geometry;
+    // The window frame is fixed at creation; both designs lay out correctly in either frame.
+    const insetTitle = process.platform === 'darwin' && appearance.design === 'list';
+    window = new BrowserWindow({ icon: appIcon, ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 } } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    if (process.platform === 'win32') {
+      const runtime = windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
+      window.on('closed', () => runtime.dispose());
+    } else if (process.platform === 'darwin') windowsRuntime = attachProgress(window, { jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused }) });
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.on('will-navigate', event => event.preventDefault());
+    window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    window.webContents.on('did-finish-load', () => {
+      send('startup-state', { state: startupState });
+      send('recovery-busy', { value: appStateBusy, sampling: !!sampleController });
+      // A reloaded window must still offer Pause and Cancel for work already under way.
+      for (const [type, value] of Object.entries({ running, paused: isQueuePaused, importing })) if (value) send(type, { value });
+      for (const item of items.values()) publishItem(item);
+      for (const message of recoveryWarnings) send('queue-warning', { message });
+    });
+    window.on('close', event => {
+      // Keep the window alive until before-quit has successfully saved the queue.
+      if (queueQuitReady) return;
+      event.preventDefault();
+      if (queueQuitPending) return;
+      if (!keepsWorking()) { app.quit(); return; }
+      background.start();
+      if (!toldAboutBackground && Notification.isSupported()) {
+        toldAboutBackground = new Notification({ title: 'Audiority is still working', body: process.platform === 'darwin' ? 'Find it in the menu bar.' : 'Find it in the system tray.' });
+        toldAboutBackground.on('click', openWindow); toldAboutBackground.on('failed', () => {}); toldAboutBackground.show();
+      }
+      const closing = window;
+      Promise.resolve(windowsRuntime?.flush?.()).finally(() => { if (!closing.isDestroyed()) closing.destroy(); });
+    });
+  }
+  // With nothing left to do, closing the window quits as it always has.
+  const keepsWorking = () => preferences.background && !initializing && !sampleController && (running || importing || preferences.watchEnabled && !!preferences.watchFolder);
+  let toldAboutBackground, opening;
+  openWindow = () => {
+    if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); return; }
+    if (queueQuitPending || opening) return;
+    opening = createWindow().then(() => window.loadFile(page)).then(() => { background.stop(); window.focus(); for (const ready of windowWaiters.splice(0)) ready(); })
+      .catch(error => dialog.showErrorBox('Audiority could not open its window', error.message)).finally(() => { opening = undefined; });
+  };
+  background = createBackground({ Tray, Menu, open: openWindow, quit: () => app.quit(), setPaused: value => value ? pauseQueue() : resumeQueue(),
+    icon: () => process.platform === 'darwin' ? path.join(__dirname, 'assets', 'trayTemplate.png') : nativeImage.createFromPath(appIcon).resize({ width: 32, height: 32, quality: 'best' }),
+    state: () => ({ running, importing, paused: isQueuePaused, watching: preferences.watchEnabled, jobs: items.values() }) });
+  app.on('activate', () => { if (!window || window.isDestroyed()) openWindow(); });
+  await createWindow();
+  Menu.setApplicationMenu(Menu.buildFromTemplate(require('./app-menu').appMenu(command => window.isDestroyed() ? openWindow() : send('desktop-command', { command }))));
   handle('get-startup-state', () => startupState);
   handle('pick-files', async () => {
     const selection = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], title: 'Import video or audio files' });
@@ -672,15 +710,7 @@ app.whenReady().then(async () => {
     try { return await removeQueueItems(items, action, () => persistQueue(true)); }
     finally { appStateBusy = false; send('recovery-busy', { value: false }); }
   });
-  handle('pause', () => {
-    if (!running || controller?.signal.aborted) return false;
-    if (!isQueuePaused) {
-      isQueuePaused = true;
-      queuePausePromise = new Promise(resolve => { queueResumeResolver = resolve; });
-      send('paused', { value: true });
-    }
-    return true;
-  });
+  handle('pause', pauseQueue);
   handle('resume', () => { resumeQueue(); return false; });
   handle('prioritize-item', async id => {
     if (typeof id !== 'string' || !items.has(id)) throw new Error('Unknown queue item.');
@@ -853,8 +883,13 @@ app.whenReady().then(async () => {
     send('running', { value: true });
     let sleepBlocker = null;
     const finished = { completed: 0, failed: 0, cancelled: false };
-    const record = async (status, item, started, outputBytes = 0) => {
+    // Movies can finish together; each result must build on the one saved before it.
+    let recording = Promise.resolve();
+    const record = (status, item, started, outputBytes = 0) => {
       if (status !== 'cancelled') finished[status]++;
+      return recording = recording.then(() => recordResult(status, item, started, outputBytes));
+    };
+    const recordResult = async (status, item, started, outputBytes) => {
       if (!preferences.statsEnabled) return;
       try {
         const next = recordJob(stats, { status, item, outputBytes, seconds: (performance.now() - started) / 1000, profile: library.profiles.find(p => p.id === library.activeId)?.name || '', storeFilenames: preferences.storeFilenames });
@@ -865,14 +900,9 @@ app.whenReady().then(async () => {
     try {
       if (preferences.preventSleep) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension');
       const attempted = new Set(options.failedOnly || options.jobId || options.jobIds ? [...items.values()].filter(item => !eligible.includes(item)).map(item => item.id) : []);
-      while (true) {
-        if (controller.signal.aborted) break;
-        const item = nextQueueItem(items, attempted);
-        if (!item) break;
-        // No work means completion, even if Pause was clicked during the final job.
-        // After waking, rescan: priorities may have changed while we were waiting.
-        if (isQueuePaused) { await queuePausePromise; continue; }
-        attempted.add(item.id);
+      const active = new Map();
+      let stopped = false, failure, limit;
+      const convertItem = async item => {
         send('status', { id: item.id, status: 'Converting', progress: 0, error: '', verificationStage: '', verification: null, activity: null, diagnostic: item.diagnostic || '', failureReports: item.failureReports || [] });
         const started = performance.now(); let lastProgressAt = 0;
         try {
@@ -934,12 +964,32 @@ app.whenReady().then(async () => {
             send('status', { id: item.id, status: item.publicationIntent ? 'Needs attention' : controller.signal.aborted ? 'Cancelled' : 'Error', error: item.publicationIntent ? item.error : error.message, diagnostic, failureReports: item.failureReports });
             await record(controller.signal.aborted ? 'cancelled' : 'failed', item, started);
             if (error.code === 'ENOSPC') {
-              send('queue-warning', { message: 'Queue stopped because destination space is insufficient. Free space or change destination before retrying.' });
-              break;
+              if (!stopped) send('queue-warning', { message: 'Queue stopped because destination space is insufficient. Free space or change destination before retrying.' });
+              stopped = true;
             }
           }
         }
-      }
+      };
+      try {
+        while (!stopped && !controller.signal.aborted) {
+          const item = nextQueueItem(items, attempted);
+          // A running job can change what is next, so look again after each one ends.
+          if (!item && active.size) { await Promise.race(active.values()); continue; }
+          // No work means completion, even if Pause was clicked during the final job.
+          if (!item) break;
+          // After waking, rescan: priorities may have changed while we were waiting.
+          if (isQueuePaused) { await queuePausePromise; continue; }
+          if (active.size) {
+            limit ??= await parallelLimit(preferences.parallelJobs, [outputDirectory, ...eligible.map(job => path.dirname(job.file))]);
+            if (active.size >= limit || active.size && !await hasRoom(outputDirectory, [...active.keys(), item])) { if (active.size) await Promise.race(active.values()); continue; }
+            // The queue may have changed during those checks.
+            if (stopped || controller.signal.aborted || isQueuePaused || nextQueueItem(items, attempted) !== item) continue;
+          }
+          attempted.add(item.id);
+          active.set(item, convertItem(item).catch(error => { failure ??= error; stopped = true; }).finally(() => active.delete(item)));
+        }
+      } finally { await Promise.all(active.values()); }
+      if (failure) throw failure;
     } finally {
       try {
         resumeQueue();
@@ -958,7 +1008,11 @@ app.whenReady().then(async () => {
     send('queue-warning', { message: `Queue recovery stopped: ${error.message}. Your saved jobs have been retained.` });
   });
   // Attached to the window: on macOS a free-standing question would freeze the whole app.
-  stopUpdates = startUpdates({ app, updater: autoUpdater, dialog: { showMessageBox: options => window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options) }, shell,
+  stopUpdates = startUpdates({ app, updater: autoUpdater, dialog: { showMessageBox: async options => {
+    // In the background, the question waits until the window is open again.
+    if (window.isDestroyed()) await new Promise(resolve => windowWaiters.push(resolve));
+    return dialog.showMessageBox(window, options);
+  } }, shell,
     onState: state => send('app-update', { state }),
     rollbackInstall: () => {
       queueQuitPending = false; queueQuitReady = false;
@@ -1013,4 +1067,4 @@ app.on('before-quit', event => {
     }
   })();
 });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (!background?.active) app.quit(); });
