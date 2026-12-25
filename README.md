@@ -216,7 +216,7 @@ Priority is stored in the local queue file and survives recovery. Completed item
 
 Enable **Create compatibility track** in Advanced Audio Rules for a profile, or in Settings → Audio & subtitles globally. Both default to off; either enabled setting retains originals. Old saved settings default to off.
 
-For each encoded or DTS-core-extracted track, the original is copied unchanged and a compatibility track is appended. This includes lossy sources, not only lossless audio. Excluded and copy-only tracks are not duplicated. Downmixing and normalization affect only the appended track. Plans display “Keep original + compatibility track”.
+For each encoded or DTS-core-extracted track, the original is copied unchanged and a compatibility track is added after the last original audio track, before any subtitles. This includes lossy sources, not only lossless audio. Excluded and copy-only tracks are not duplicated. Downmixing and normalization affect only the appended track. Plans display “Keep original + compatibility track”.
 
 The compatibility counterpart of the original default audio becomes the default. If no original default exists, the first compatibility track is selected. Otherwise the existing default is retained; only one default is selected. Languages and original titles are preserved, and new tracks receive a compatibility title. Players can still override default flags.
 

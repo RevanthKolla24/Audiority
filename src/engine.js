@@ -562,6 +562,12 @@ class Engine {
       if (needsForcedSubtitleFlag(stream)) args.push(`-disposition:s:${outputIndex}`, '+forced');
     });
     const duplicated = appendAudioOptions(args, item, preferences, this.profile);
+    // Keep added audio with the other audio tracks instead of after the subtitles.
+    // Subtitle order is unchanged, so the s:N options above still match.
+    if (duplicated.length && retainedSubtitles.length) {
+      args.push('-map', '-0:s');
+      for (const stream of retainedSubtitles) args.push('-map', `0:${stream.index}`);
+    }
     // Put attachments after appended compatibility audio. Newer Matroska muxers
     // can mis-handle attachment streams interleaved before those added tracks.
     if (duplicated.length && item.probe.streams.some(s => s.codec_type === 'attachment')) {
