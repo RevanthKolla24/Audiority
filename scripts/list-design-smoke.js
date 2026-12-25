@@ -133,6 +133,10 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`!importing && [...items.values()].some(item => item.inspectionFailed)`);
       await run(`document.querySelector('[data-view=queue]').click(); ${row('Broken')}.click()`);
       await check(`!!$('inspector').querySelector('.export-failure-report') && !!$('inspector').querySelector('.retry-inspection')`);
+      // Closing the report returns to its button even when the panel was rebuilt meanwhile.
+      await run(`$('inspector').querySelector('.export-failure-report').focus(); $('inspector').querySelector('.export-failure-report').click()`);
+      await run(`{ const old = $('inspector').querySelector('.export-failure-report'); old.replaceWith(old.cloneNode(true)); $('diagnostic-close').click(); }`);
+      await waitFor(`document.activeElement.matches('#inspector .export-failure-report')`);
       assert.deepEqual(errors, []);
       console.log('List design smoke test passed: rows, keyboard, track choices, search, menu, zoom, Classic switch, conversion and removal.');
       clearTimeout(timeout); app.exit(0);
