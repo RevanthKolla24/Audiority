@@ -45,6 +45,7 @@ jobs:
       - run: npm test
       - run: npm run test:ui
       - run: npm run test:ui:list
+      - run: npm run test:features
       - run: npm run test:restart
       - name: Choose a newer validation-only candidate version
         id: candidate

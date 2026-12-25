@@ -79,7 +79,7 @@ test('untagged MP4 originals and opt-in SRT accept equivalent unspecified langua
   const source = path.join(directory, 'source.mp4'), subtitles = path.join(directory, 'captions.srt');
   await fs.writeFile(subtitles, '1\n00:00:00,100 --> 00:00:00,800\nDialogue\n');
   await run(engine.tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=32x32:rate=10:duration=1', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-i', subtitles, '-map', '0:v', '-map', '1:a', '-map', '2:s', '-t', '1', '-c:v', 'mpeg4', '-c:a', 'aac', '-c:s', 'mov_text', source]);
-  engine.setPreferences({ ...require('../src/app-state').preferencesDefaults(), convertTextSubtitlesToSrt: true });
+  engine.setPreferences({ ...require('../src/app-state').preferencesDefaults() });
   engine.setProfile(convert('aac', 'ac3'));
   const item = await engine.inspect(source), result = await engine.convert(item, directory);
   assert.ok(result.output); assert.equal((await engine.probe(result.output)).streams.find(stream => stream.codec_type === 'subtitle').codec_name, 'subrip');

@@ -36,6 +36,7 @@ const { compareTiming } = require('./stream-timing');
 const { coverageTolerance } = require('./audio-coverage');
 const { isTimedVideo } = require('./stream-types');
 const { ownedOutputTransport } = require('./owned-output');
+const { reportsDamage, salvageArguments, verifySalvage } = require('./damaged-source');
 // A title is a hint only for retained embedded subtitles, never audio or fonts.
 function needsForcedSubtitleFlag(stream) {
   return stream.codec_type === 'subtitle' && /\bforced\b/i.test(stream.tags?.title || '') && stream.disposition?.forced !== 1;
@@ -270,23 +271,30 @@ class Engine {
     const options = profile?.languageMode === 'custom' || profile?.allowedLanguages?.length ? profile : this.preferences || {};
     return { ...profile, allowedLanguages: options.allowedLanguages || [], keepDefaultTrack: options.keepDefaultTrack ?? true };
   }
-  plan(probe, copyOnly = [], profile = this.profile) {
+  plan(probe, copyOnly = [], profile = this.profile, leaveOut = false) {
     // Apply language selection independently of codec planning, including when no profile exists.
     const dropped = require('./policy').languageDrops(probe, this.languageProfile(profile)).filter(index => !copyOnly.includes(index));
     // Streams have already been filtered using the effective policy. Do not
     // apply a stale profile language list again inside codec planning.
     const codecProfile = profile ? { ...profile, allowedLanguages: [] } : null;
     const plan = planFile({ ...probe, streams: probe.streams.filter(s => !dropped.includes(s.index)) }, this.capabilities, codecProfile, { copyOnly });
-    const container = matroskaPlan(probe, dropped, this.preferences?.convertTextSubtitlesToSrt);
+    const container = matroskaPlan(probe, dropped, leaveOut);
     const videoOnly = !plan.tracks.length && probe.streams.some(isTimedVideo) && probe.streams.some(s => s.codec_type === 'audio');
+    // Container limits matter only when a new file is needed; otherwise there is simply nothing to do.
+    const needsConversion = plan.needsConversion || dropped.length > 0;
+    if (!needsConversion && !plan.blocked && plan.tracks.length) Object.assign(container, { subtitleConversions: [], problems: [], omitted: [], canLeaveOut: false });
+    const removed = [...dropped, ...container.omitted];
     return { ...plan, videoOnly, subtitleConversions: container.subtitleConversions, blocked: plan.blocked || container.problems.length > 0,
-      droppedStreams: dropped, streamsToDrop: dropped.map(index => `0:${index}`), needsConversion: plan.needsConversion || dropped.length > 0 || container.subtitleConversions.length > 0,
-      warnings: [...plan.warnings, ...container.problems, ...(videoOnly ? ['The language filter removes every audio track. This video will be silent.'] : []), ...(container.subtitleConversions.length ? ['MP4 text subtitles will be converted to SRT. Dialogue and timing are verified; styling may be lost. Original retained.'] : []), ...(dropped.length ? [`Language filter removes ${dropped.length} embedded audio/subtitle stream(s).`] : [])] };
+      omittedStreams: container.omitted, canLeaveOut: container.canLeaveOut,
+      droppedStreams: removed, streamsToDrop: removed.map(index => `0:${index}`), needsConversion,
+      warnings: [...plan.warnings, ...container.problems, ...(videoOnly ? ['The language filter removes every audio track. This video will be silent.'] : []), ...(container.subtitleConversions.length ? ['MP4 text subtitles become SRT in the new file. Dialogue and timing are checked; styling may be lost.'] : []), ...(dropped.length ? [`Language filter removes ${dropped.length} embedded audio/subtitle stream(s).`] : [])] };
   }
   // Accepts resolved playback constraints; stores them for subsequent jobs.
   setProfile(profile) { this.profile = profile; }
   // Accepts an inspected job; refreshes its plan and returns the job, without converting media.
   retainOriginal(track, profile = this.profile) {
+    // A mixed or assumed version must never be the only copy of that audio.
+    if (track.keepsOriginal) return true;
     if (profile?.retentionMode === 'replace') return false;
     if (profile?.retentionMode === 'keep') return true;
     return !!(track.keepOriginal || this.keepOriginal);
@@ -296,7 +304,7 @@ class Engine {
       delete item.trackSelection;
       item.importWarnings = [...(item.importWarnings || []), 'Source changed since individual track choices were saved. Those choices were reset.'];
     }
-    item.plan = this.plan(item.probe, item.trackSelection?.copyOnly || [], profile);
+    item.plan = this.plan(item.probe, item.trackSelection?.copyOnly || [], profile, !!item.trackSelection?.leaveOut);
     for (const track of item.plan.tracks) if (track.action !== 'copy') {
       track.keepOriginal = this.retainOriginal(track, profile);
       track.skipNormalization = !!item.trackSelection?.skipNormalization;
@@ -535,7 +543,7 @@ class Engine {
     };
     preferences = validatePreferences(preferences);
     // Use a local plan snapshot; never mutate the displayed queue during execution.
-    item = { ...item, plan: { ...item.plan, tracks: item.plan.tracks.map(track => ({ ...track, keepOriginal: !track.replaceOriginal && track.action !== 'copy' && (this.profile?.retentionMode === 'replace' ? false : this.profile?.retentionMode === 'keep' || !!(track.keepOriginal || preferences.keepOriginal)) })) } };
+    item = { ...item, plan: { ...item.plan, tracks: item.plan.tracks.map(track => ({ ...track, keepOriginal: !track.replaceOriginal && track.action !== 'copy' && (track.keepsOriginal ? true : this.profile?.retentionMode === 'replace' ? false : this.profile?.retentionMode === 'keep' || !!(track.keepOriginal || preferences.keepOriginal)) })) } };
     require('./audio-input-check').applyInputChecks(item.plan, item.probe, item.trackSelection?.replaceOriginal || []);
     if (item.plan.blocked || item.plan.tracks.some(track => track.blocked)) throw new Error('Conversion blocked: the stream plan cannot be safely fulfilled. Review its warnings; no media was written.');
     if (!item.plan.needsConversion) return { skipped: true, reason: 'No convertible tracks; original unchanged.' };
@@ -588,6 +596,8 @@ class Engine {
     // Explicitly retain attachment codecs even when appended audio changes stream order.
     const outputTransport = ownedOutputTransport();
     args.push('-c:t', 'copy');
+    const salvage = !!item.trackSelection?.salvage;
+    let sourceDamaged = false;
     const conversionContext = { outputTransport: outputTransport.name, sourceBytes: sourceSnapshot.size,
       sourceDurationSeconds: Number.isFinite(duration) && duration >= 0 ? duration : 0, lastMediaTimeSeconds: 0, outputBytes: 0 };
     const progressHistory = [];
@@ -634,9 +644,10 @@ class Engine {
         if (conversionContext.lastMediaTimeSeconds > previousTime || conversionContext.outputBytes > previousBytes) lastProgressActivityAt = performance.now();
         if (line.startsWith('progress=')) rememberProgress(line === 'progress=end');
       };
-      conversionContext.invocation = { binary: this.tools.ffmpeg, args: mediaArguments(args) };
-      await measure('conversion', () => this.mediaRun(this.tools.ffmpeg, args, { signal, outputFd: staging.handle.fd, outputTransport,
+      conversionContext.invocation = { binary: this.tools.ffmpeg, args: mediaArguments(salvage ? salvageArguments(args) : args) };
+      const written = await measure('conversion', () => this.mediaRun(this.tools.ffmpeg, salvage ? salvageArguments(args) : args, { signal, outputFd: staging.handle.fd, outputTransport,
         ...(outputTransport.stdoutToFile ? { onProgressLine: progressLine } : { onLine: progressLine }) }));
+      sourceDamaged = reportsDamage(written.stderr);
       if (signal?.aborted) throw new Error('Cancelled');
       reader = await fs.open(temp, 'r');
       if (!matchesCreation(await reader.stat({ bigint: true }), staging.creation)) throw changedOutput();
@@ -671,15 +682,15 @@ class Engine {
       const output = await measure('structure', async () => {
         const probe = await this.probe(temp, signal, 120000);
         await this.completeAudioProbe(item, temp, probe, signal);
-        verifyOutput(item, probe);
+        verifyOutput(salvage ? { ...item, duration: 0 } : item, probe);
         return probe;
       });
       // Legacy separate stage keys remain readable; these scans are now combined.
       timings.video = 0; timings.subtitlesAndAttachments = 0;
-      const coverage = await measure('integrity', () => this.verifyCopiedStreams(item, temp, signal, onVerification, budget, output));
-      await measure('audio', async () => {
-        await this.verifyChangedAudio(item, temp, signal, onVerification, coverage, budget);
-      });
+      // A damaged source cannot be compared packet by packet, so only the new file is checked.
+      const coverage = salvage ? { packetScans: 0 } : await measure('integrity', () => this.verifyCopiedStreams(item, temp, signal, onVerification, budget, output));
+      const salvageWarning = await measure('audio', async () => salvage ? verifySalvage(this, item, temp, { signal, onVerification })
+        : this.verifyChangedAudio(item, temp, signal, onVerification, coverage, budget));
       const conversionReport = require('./conversion-report').conversionReport(item, output, preferences, this.profile);
       const unconfirmedPcmLayout = copiedStreamMap(item, output).some(({ source, output: actual, type }) =>
         type === 'audio' && source.codec_name?.startsWith('pcm_') && source.channels > 2 && source.channel_layout && actual.channel_layout !== source.channel_layout);
@@ -711,6 +722,7 @@ class Engine {
       const warnings = [...item.plan.warnings, ...(item.importWarnings || [])];
       if (unconfirmedPcmLayout) warnings.push('Original PCM samples were preserved, but their speaker layout cannot be confirmed in MKV. Source retained.');
       if (cleanupWarning) warnings.push(cleanupWarning);
+      if (salvage) warnings.push(salvageWarning);
       // Publish each matching external subtitle without overwriting anything.
       // Sidecar failures do not invalidate a verified media output; report them.
       const sidecars = [];
@@ -732,11 +744,12 @@ class Engine {
       timings.total = (performance.now() - started) / 1000;
       onProgress(1);
       await assertSnapshot(destination, { identity: outputSnapshot, fileId: published.fileId });
-      conversionResult = { protectSource: unconfirmedPcmLayout, output: destination, warnings, sidecars, verifiedSidecars, sourceSnapshot, outputSnapshot, outputBytes: outputSnapshot.size, timings, verificationMetrics: { packetScans: coverage.packetScans }, conversionReport };
+      conversionResult = { protectSource: unconfirmedPcmLayout || salvage, output: destination, warnings, sidecars, verifiedSidecars, sourceSnapshot, outputSnapshot, outputBytes: outputSnapshot.size, timings, verificationMetrics: { packetScans: coverage.packetScans }, conversionReport };
       return conversionResult;
     } catch (error) {
       if (/audio coverage has missing|changed audio.*timing changed/.test(error.message) &&
           item.plan.tracks.some(track => require('./audio-processing').audioFilters(track, preferences, this.profile).some(filter => filter.startsWith('dynaudnorm=')))) error.code = 'EAUDIO_NORMALIZATION_TIMING';
+      if (!error.code && !salvage && !signal?.aborted && ['conversion', 'structure', 'integrity', 'audio'].includes(executionPhase) && (sourceDamaged || reportsDamage(error.message))) error.code = 'EDAMAGED_SOURCE';
       conversionError = error;
       rememberProgress(true);
       conversionContext.phase = executionPhase;

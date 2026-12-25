@@ -5,7 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { Engine, run, verifyOutput } = require('../src/engine');
 const { toolPaths } = require('../src/tools');
-const { defaultSettings, resolveProfile } = require('../src/profiles');
+const { defaultSettings, newProfileSettings, resolveProfile } = require('../src/profiles');
 const { preferencesDefaults } = require('../src/app-state');
 
 function worker() {
@@ -25,17 +25,17 @@ for (const codec of ['h264', 'hevc']) test(`${codec} transport-stream conversion
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('MP4 text subtitles require opt-in, preserve dialogue, language and timing, and retain the original', { timeout: 60000 }, async () => {
+test('MP4 text subtitles become SRT, preserve dialogue, language and timing, and retain the original', { timeout: 60000 }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-text-subtitles-'));
   try {
     const engine = worker(), source = path.join(root, 'source.mp4'), subtitles = path.join(root, 'dialogue.srt');
     await fs.writeFile(subtitles, '1\n00:00:00,100 --> 00:00:00,800\n日本語 dialogue\n\n2\n00:00:01,100 --> 00:00:01,700\nSecond cue\n');
     await run(engine.tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x64:r=10:d=2', '-f', 'lavfi', '-i', 'sine=sample_rate=48000:duration=2', '-i', subtitles, '-map', '0:v', '-map', '1:a', '-map', '2:s', '-c:v', 'mpeg4', '-c:a', 'aac', '-c:s', 'mov_text', '-metadata:s:s', 'language=jpn', '-disposition:s', 'forced', '-t', '2', source]);
-    const blocked = await engine.inspect(source);
-    assert.equal(blocked.plan.blocked, true);
-    assert.match(blocked.plan.warnings.join(' '), /Convert text subtitles to SRT/);
-    await assert.rejects(engine.convert(blocked, root), /Conversion blocked/);
-    engine.setPreferences({ ...preferencesDefaults(), convertTextSubtitlesToSrt: true });
+    // Nothing to convert means no new file is needed, so subtitles alone never start a job.
+    engine.setProfile(resolveProfile(newProfileSettings()));
+    const idle = await engine.inspect(source);
+    assert.deepEqual([idle.plan.blocked, idle.plan.needsConversion, idle.plan.subtitleConversions.length], [false, false, 0]);
+    engine.setProfile(resolveProfile({ ...newProfileSettings(), rules: [{ source: 'aac', scope: 'any', target: 'ac3' }] }));
     const item = await engine.inspect(source), result = await engine.convert(item, root);
     assert.equal(item.plan.blocked, false);
     assert.equal(item.plan.subtitleConversions.length, 1);

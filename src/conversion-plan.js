@@ -35,7 +35,7 @@ function conversionPlan(item) {
     if (!title || titles.get(`${name}|${title}`) > 1) return `${name} (audio track ${streams.indexOf(stream) + 1})`;
     return `${name} “${title.length > 40 ? `${title.slice(0, 39)}…` : title}”`;
   };
-  const dropped = item.probe.streams.filter(stream => plan.droppedStreams?.includes(stream.index));
+  const dropped = item.probe.streams.filter(stream => plan.droppedStreams?.includes(stream.index) && !plan.omittedStreams?.includes(stream.index));
   if (plan.blocked) {
     return { steps: [], addedAudioBytes: 0, notes: plan.tracks.filter(track => track.blocked).map(track =>
       `Can’t convert ${describe(streams.find(stream => stream.index === track.index))}. ${cause(track.reason)}`) };
@@ -56,7 +56,9 @@ function conversionPlan(item) {
       const added = converted && entries.find(other => other.compatibility && other.track === track);
       if (added) steps.push(`Add ${target}${added.default ? ' as default' : ''}.`);
     }
-    if (track.rearToSide51) notes.push(`Speaker change: the rear channels of ${name} move to the side positions in the ${codecName(track.codec)} track. All six channels stay separate.`);
+    if (track.assumedLayout) notes.push(`${name} doesn’t say which speakers it uses, so the usual ${layoutName(track.sourceLayout)} order is assumed.`);
+    if (track.rearToSide) notes.push(`Speaker change: the rear channels of ${name} move to the side positions in the ${codecName(track.codec)} track. All ${track.channels} channels stay separate.`);
+    else if (track.placed && !track.downmix) notes.push(`Speaker change: ${codecName(track.codec)} has no ${layoutName(track.sourceLayout)} layout, so ${name} is stored as ${layoutName(track.layout)}. Unused speakers stay silent.`);
     else if (track.downmix) notes.push(`Speaker change: ${name} is mixed down from ${layoutName(track.sourceLayout)} to ${layoutName(track.layout)} in the ${codecName(track.codec)} track.`);
     else if (track.monoToStereo) notes.push(`Speaker change: mono ${name} plays equally from left and right in the ${codecName(track.codec)} track.`);
     if (track.copyOnly) notes.push(`Skipped for this file: ${name} is copied unchanged.`);
@@ -69,6 +71,7 @@ function conversionPlan(item) {
   for (const stream of dropped.filter(stream => stream.codec_type === 'audio')) steps.push(`Remove ${describe(stream)} (language filter).`);
   const subtitles = dropped.filter(stream => stream.codec_type === 'subtitle').length, converted = plan.subtitleConversions?.length || 0;
   if (subtitles) steps.push(`Remove ${subtitles} subtitle ${subtitles === 1 ? 'track' : 'tracks'} (language filter).`);
+  if (plan.omittedStreams?.length) notes.push(`Left out: ${plan.omittedStreams.length} hidden or unsupported ${plan.omittedStreams.length === 1 ? 'stream' : 'streams'} MKV can’t hold. Your original file still has ${plan.omittedStreams.length === 1 ? 'it' : 'them'}.`);
   if (converted) steps.push(`Convert ${converted} subtitle ${converted === 1 ? 'track' : 'tracks'} to SRT.`);
   if (plan.needsConversion === false) return { steps: ['Nothing to convert. No new file will be created.'], notes, addedAudioBytes: 0 };
   // Unknown durations have only a disk-space reserve, not a usable estimate.

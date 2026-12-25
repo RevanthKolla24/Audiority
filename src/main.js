@@ -167,7 +167,7 @@ function publishItem(item, id = item.id) {
     item.outputPreview = restoring || item.output || item.inspectionFailed || item.publicationIntent ? null : audioOutputPreview(item);
     const active = typeof running !== 'undefined' && running && ['Converting', 'Verifying', 'Publishing'].includes(item.status);
     if (!restoring) item.status = active ? item.status : item.outputUnavailable || item.publicationIntent ? 'Needs attention' : item.output ? 'Complete' : item.inspectionFailed ? (item.status === 'Cancelled' ? 'Cancelled' : 'Error') : item.plan.blocked ? 'Needs attention' : ['Error', 'Cancelled'].includes(item.status) ? item.status : item.plan.needsConversion ? 'Ready' : item.plan.unresolved ? 'Needs attention' : 'Unchanged';
-    send('item', { item: { id, inspectionFailed: !!item.inspectionFailed, normalizationRetry: item.failureReports?.at(-1)?.code === 'EAUDIO_NORMALIZATION_TIMING' && !item.trackSelection?.skipNormalization, publicationIntent: item.publicationIntent, ...failureMetadata(item), verificationStage: item.verificationStage || '', verification: item.verification, activity: item.activity, progress: item.progress, outputUnavailable: !!item.outputUnavailable, publicationPending: !!item.publicationPending, persistenceWarning: item.persistenceWarning || '', persistencePending: !!item.persistencePending, blocked: !!item.plan.blocked, needsConversion: item.plan.needsConversion, droppedStreams: item.plan.droppedStreams, priority: item.priority, name: item.name, timings: item.timings, conversionReport: item.conversionReport, relativeDirectory: item.relativeDirectory, subtitleInfo: item.subtitleInfo, sidecarCount: item.sidecars?.length || 0, size: item.size, addedAudioBytes: item.plan.needsConversion ? require('./conversion-estimates').estimatedAudioBytes(item) : 0, duration: item.duration, tracks: item.plan.tracks, outputPreview: item.outputPreview, warnings: [...new Set([...item.plan.warnings, ...(item.importWarnings || []), ...(item.warnings || [])])], status: restoring ? 'Inspecting' : item.status, error: item.error || '', output: item.output || '' } });
+    send('item', { item: { id, inspectionFailed: !!item.inspectionFailed, normalizationRetry: item.failureReports?.at(-1)?.code === 'EAUDIO_NORMALIZATION_TIMING' && !item.trackSelection?.skipNormalization, publicationIntent: item.publicationIntent, ...failureMetadata(item), verificationStage: item.verificationStage || '', verification: item.verification, activity: item.activity, progress: item.progress, outputUnavailable: !!item.outputUnavailable, publicationPending: !!item.publicationPending, persistenceWarning: item.persistenceWarning || '', persistencePending: !!item.persistencePending, blocked: !!item.plan.blocked, needsConversion: item.plan.needsConversion, droppedStreams: item.plan.droppedStreams, omittedStreams: item.plan.omittedStreams || [], canLeaveOut: !!item.plan.canLeaveOut, priority: item.priority, name: item.name, timings: item.timings, conversionReport: item.conversionReport, relativeDirectory: item.relativeDirectory, subtitleInfo: item.subtitleInfo, sidecarCount: item.sidecars?.length || 0, size: item.size, addedAudioBytes: item.plan.needsConversion ? require('./conversion-estimates').estimatedAudioBytes(item) : 0, duration: item.duration, tracks: item.plan.tracks, outputPreview: item.outputPreview, warnings: [...new Set([...item.plan.warnings, ...(item.importWarnings || []), ...(item.warnings || [])])], status: restoring ? 'Inspecting' : item.status, error: item.error || '', output: item.output || '' } });
 }
 
 app.whenReady().then(async () => {
@@ -390,7 +390,7 @@ app.whenReady().then(async () => {
       }
       if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled || next.outputSuffix !== preferences.outputSuffix) watcher.reset();
       const purgeFilenames = preferences.storeFilenames && !next.storeFilenames;
-      const planningChanged = ['allowedLanguages', 'keepDefaultTrack', 'keepOriginal', 'convertTextSubtitlesToSrt'].some(key => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
+      const planningChanged = ['allowedLanguages', 'keepDefaultTrack', 'keepOriginal'].some(key => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
       preferences = await saveState(app.getPath('userData'), 'app-settings.json', next, validatePreferences);
       scheduleWatchFolder();
       preferencesWarning = '';
@@ -530,16 +530,22 @@ app.whenReady().then(async () => {
       publishItem(next);
     } finally { appStateBusy = false; }
   });
-  handle('retry-without-normalization', async id => {
+  // One-time choices for a file that cannot convert as planned. Each needs its own evidence.
+  const fileChoices = {
+    'skip-normalization': { option: 'skipNormalization', offered: item => item.status === 'Error' && item.failureReports?.at(-1)?.code === 'EAUDIO_NORMALIZATION_TIMING' },
+    'convert-damaged': { option: 'salvage', offered: item => failureMetadata(item).damagedSource },
+    'leave-out-unsupported': { option: 'leaveOut', offered: item => !!item.plan.canLeaveOut }
+  };
+  handle('choose-for-file', async (id, choice) => {
     if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish.');
-    const item = items.get(id);
-    if (!item || item.output || item.status !== 'Error' || item.failureReports?.at(-1)?.code !== 'EAUDIO_NORMALIZATION_TIMING') throw new Error('This failure does not offer a normalization retry.');
+    const item = items.get(id), { option, offered } = Object.hasOwn(fileChoices, choice) ? fileChoices[choice] : {};
+    if (!item || !option || item.output || !offered(item)) throw new Error('This choice is not available for this file.');
     appStateBusy = true;
     const previous = { trackSelection: item.trackSelection, plan: item.plan, status: item.status, error: item.error };
     try {
       if (!sameSource(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Retry inspection first.');
-      item.trackSelection = { ...item.trackSelection, identity: item.inspectionSnapshot, copyOnly: item.trackSelection?.copyOnly || [], skipNormalization: true };
-      engine.replan(item); item.status = 'Ready'; item.error = '';
+      item.trackSelection = { ...item.trackSelection, identity: item.inspectionSnapshot, copyOnly: item.trackSelection?.copyOnly || [], [option]: true };
+      engine.replan(item); item.status = item.plan.blocked ? 'Needs attention' : item.plan.needsConversion ? 'Ready' : 'Unchanged'; item.error = '';
       await persistQueue(true); publishItem(item);
     } catch (error) { Object.assign(item, previous); throw error; }
     finally { appStateBusy = false; }

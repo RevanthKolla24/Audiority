@@ -267,7 +267,8 @@ function inspectorContent(item) {
     if (fold) { const rest = element('ul'); rest.append(...kept.map(track => trackNode(item, track, editable))); nodes.push(disclosure(`${kept.length} ${main.length ? 'other ' : ''}tracks kept as they are`, listMoreOpen, open => { listMoreOpen = open; }, rest)); }
   }
   const notes = item.outputPreview && !item.outputPreview.blocked ? item.outputPreview.summary.notes.filter(note => !/^(Skipped for this file|Not converted)/.test(note)) : [];
-  if (item.droppedStreams?.length) notes.push(`Your language filter removes ${item.droppedStreams.length} ${item.droppedStreams.length === 1 ? 'track' : 'tracks'}.`);
+  const filtered = (item.droppedStreams?.length || 0) - (item.omittedStreams?.length || 0);
+  if (filtered > 0) notes.push(`Your language filter removes ${filtered} ${filtered === 1 ? 'track' : 'tracks'}.`);
   if (item.sidecarCount) notes.push(`${item.sidecarCount} separate subtitle ${item.sidecarCount === 1 ? 'file is' : 'files are'} copied too.`);
   const added = item.outputPreview?.summary.addedAudioBytes;
   if (editable && added > 0) notes.push(`Adds about ${fileSize(added)} of audio.`);

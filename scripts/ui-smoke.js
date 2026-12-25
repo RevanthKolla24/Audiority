@@ -414,7 +414,6 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`!document.getElementById('settings-page').hidden`);
       await execute(`api.getAppSettings().then(data => api.saveAppSettings({ ...data.preferences, threads: 3 })).then(fillPreferences)`);
       assert.equal(await execute(`$('pref-threads').value`), '3');
-      assert.equal(await execute(`$('pref-convertTextSubtitlesToSrt').checked`), false);
       await execute(`$('app-settings-form').requestSubmit()`);
       await waitFor(`!preferencesDirty && !$('settings-save').disabled`);
       assert.equal(await execute(`api.getAppSettings().then(data => data.preferences.threads)`), 3);
@@ -793,7 +792,7 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`document.activeElement.id === 'ac3-bitrate'`);
       window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
-      await waitFor(`document.activeElement.id === 'allow-rear-to-side' && !$('allow-rear-to-side').checked`);
+      await waitFor(`document.activeElement.id === 'fit-surround' && $('fit-surround').checked && $('rear-to-side-control').hidden`);
       window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
       await waitFor(`document.activeElement.id === 'allow-downmix'`);
@@ -883,8 +882,8 @@ app.on('browser-window-created', (_event, window) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [gapFile] });
       try { await execute(`api.pickFiles()`); } finally { dialog.showOpenDialog = dtsDialog; }
       await execute(`$('start').click()`);
-      await waitFor(`!running && [...items.values()][0].status === 'Error' && !!$('queue').querySelector('.retry-normalization')`);
-      await execute(`$('queue').querySelector('.retry-normalization').click()`);
+      await waitFor(`!running && [...items.values()][0].status === 'Error' && !!$('queue').querySelector('.file-choice')`);
+      await execute(`$('queue').querySelector('.file-choice').click()`);
       await waitFor(`!running && [...items.values()][0].status === 'Complete'`);
       assert.equal(await execute(`savedSettings.normalizeVolume && [...items.values()][0].tracks[0].skipNormalization`), true);
       await execute(`window.confirm = () => true; $('clear').click()`);

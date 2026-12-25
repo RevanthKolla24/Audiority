@@ -22,7 +22,7 @@ const movie = () => [audio(1, 'flac', '5.1', 6, 'eng', { default: true }), audio
 test('plan explains kept, added and default tracks with size and speaker changes', () => {
   const plan = conversionPlan(job(movie(), flacToAc3));
   assert.equal(plan.steps.join(' '), 'Keep English FLAC 5.1. Add Dolby Digital 5.1 as default. Keep English AAC.');
-  assert.deepEqual(plan.notes, ['Speaker change: the rear channels of English FLAC 5.1 move to the side positions in the Dolby Digital track. All six channels stay separate.']);
+  assert.deepEqual(plan.notes, ['Speaker change: the rear channels of English FLAC 5.1 move to the side positions in the Dolby Digital track. All 6 channels stay separate.']);
   assert.equal(plan.addedAudioBytes, 8000000);
 });
 
@@ -43,7 +43,7 @@ test('plan discloses replacement, downmixing, mono expansion and per-file skips'
 });
 
 test('blocked and no-op plans say so without promising an output', () => {
-  const item = job([audio(1, 'flac', '7.1', 8, 'eng')], flacToAc3), plan = audioOutputPreview(item);
+  const item = job([audio(1, 'flac', '7.1', 8, 'eng')], { ...flacToAc3, fitSurround: false }), plan = audioOutputPreview(item);
   assert.equal(plan.blocked, true);
   assert.deepEqual(plan.summary.steps, []);
   assert.deepEqual(plan.summary.notes, ['Can’t convert English FLAC 7.1. No allowed encoder can retain the 7.1 layout in requested AC3.']);

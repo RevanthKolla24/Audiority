@@ -46,7 +46,7 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`typeof setupData !== 'undefined' && !!setupData && !startupBusy && !!appearanceData`);
       await run('void (window.confirm = () => true)');
       await check(`document.documentElement.dataset.design === 'list' && document.documentElement.dataset.theme === 'clean-light' && !$('setup').hidden && $('list-tools').hidden`);
-      await run(`performProfile({ type: 'save', name: 'Living room', settings: ${JSON.stringify({ ...newProfileSettings(), allowRearToSide51: true, retentionMode: 'keep', rules: [{ source: 'flac', scope: 'any', target: 'ac3' }, { source: 'dts', scope: 'any', target: 'ac3' }] })} })`);
+      await run(`performProfile({ type: 'save', name: 'Living room', settings: ${JSON.stringify({ ...newProfileSettings(), fitSurround: false, allowRearToSide51: true, retentionMode: 'keep', rules: [{ source: 'flac', scope: 'any', target: 'ac3' }, { source: 'dts', scope: 'any', target: 'ac3' }] })} })`);
       await waitFor(`!$('workspace').hidden && !$('drop').hidden && $('list-view').hidden && $('inspector').hidden`);
       await run('api.pickFiles()');
       await waitFor(`!importing && items.size === 4 && $('list').tBodies[0].rows.length === 4`);
@@ -127,6 +127,16 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(fs.readdirSync(output).length, 3);
       assert.equal(files.every(file => fs.existsSync(file)), true);
 
+      // A file cut short in the middle fails with a plain explanation and converts once the user agrees.
+      const whole = movie('Cut Short.mkv', [6, 'dca', 'eng']); fs.truncateSync(whole, Math.floor(fs.statSync(whole).size * .7));
+      picked = [whole]; await run('api.pickFiles()');
+      await waitFor(`!importing && $('start').textContent === 'Convert'`);
+      await run(`document.querySelector('[data-view=queue]').click(); $('start').click()`);
+      await waitFor(`!running && [...items.values()].some(item => item.damagedSource)`);
+      await run(`document.querySelector('[data-view=attention]').click(); ${row('Cut Short')}.click()`);
+      await check(`$('inspector').textContent.includes('damaged or incomplete') && !$('inspector').textContent.includes('Tool ffmpeg')`);
+      await run(`[...$('inspector').querySelectorAll('.file-choice')].find(button => button.textContent === 'Convert what can be read').click()`);
+      await waitFor(`!running && [...items.values()].some(item => item.name === 'Cut Short.mkv' && item.output && item.warnings.some(text => /may skip or glitch/.test(text)))`);
       // A file that cannot be read is listed, explains itself and offers its report in the panel.
       const broken = path.join(media, 'Broken.mkv'); fs.writeFileSync(broken, 'not media');
       picked = [broken]; await run('api.pickFiles()');
@@ -138,7 +148,7 @@ app.on('browser-window-created', (_event, window) => {
       await run(`{ const old = $('inspector').querySelector('.export-failure-report'); old.replaceWith(old.cloneNode(true)); $('diagnostic-close').click(); }`);
       await waitFor(`document.activeElement.matches('#inspector .export-failure-report')`);
       assert.deepEqual(errors, []);
-      console.log('List design smoke test passed: rows, keyboard, track choices, search, menu, zoom, Classic switch, conversion and removal.');
+      console.log('List design smoke test passed: rows, keyboard, track choices, search, menu, zoom, Classic switch, conversion, removal and a damaged file.');
       clearTimeout(timeout); app.exit(0);
     } catch (error) { console.error(error, errors); clearTimeout(timeout); app.exit(1); }
   });

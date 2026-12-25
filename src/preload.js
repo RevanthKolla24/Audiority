@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('audiority', {
   forgetOutput: id => ipcRenderer.invoke('forget-output', id),
   previewProfile: value => ipcRenderer.invoke('preview-profile', value),
   previewProfileTracks: (value, id) => ipcRenderer.invoke('preview-profile-tracks', value, id),
-  retryWithoutNormalization: id => ipcRenderer.invoke('retry-without-normalization', id),
+  chooseForFile: (id, choice) => ipcRenderer.invoke('choose-for-file', id, choice),
   retryItem: id => ipcRenderer.invoke('start', { jobId: id }),
   setTrackReplaceOriginal: (id, index, value) => ipcRenderer.invoke('set-track-replace-original', id, index, value),
   setTrackCopyOnly: (id, index, value) => ipcRenderer.invoke('set-track-copy-only', id, index, value),
