@@ -209,7 +209,10 @@ async function packagedAcceptance(executable, directory, { seedOnly = false, ver
         const id = await app.page.evaluate(() => [...items.values()].find(item => item.inspectionFailed).id);
         await app.page.evaluate(id => window.audiority.retryInspection(id), id);
         const job = await app.page.evaluate(id => items.get(id), id); assert.equal(job.failureReports.length, 2);
-        await app.page.locator(`[data-id="${id}"] .export-failure-report`).click();
+        // The new design shows one job's report in the side panel; Classic shows it on the card.
+        const row = app.page.locator(`#list tr[data-id="${id}"]`), inPanel = await row.count() > 0;
+        if (inPanel) await row.click();
+        await app.page.locator(`${inPanel ? '#inspector' : `[data-id="${id}"]`} .export-failure-report`).click();
         await app.page.waitForFunction(() => !document.getElementById('diagnostic-save').disabled);
         const preview = await app.page.locator('#diagnostic-preview').inputValue();
         assert.equal(JSON.parse(preview).pathsRedacted, true); assert.equal(preview.includes('Private failed'), false);

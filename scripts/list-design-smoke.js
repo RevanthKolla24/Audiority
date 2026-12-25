@@ -126,6 +126,13 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`items.size === 3 && $('list').tBodies[0].rows.length === 2`);
       assert.equal(fs.readdirSync(output).length, 3);
       assert.equal(files.every(file => fs.existsSync(file)), true);
+
+      // A file that cannot be read is listed, explains itself and offers its report in the panel.
+      const broken = path.join(media, 'Broken.mkv'); fs.writeFileSync(broken, 'not media');
+      picked = [broken]; await run('api.pickFiles()');
+      await waitFor(`!importing && [...items.values()].some(item => item.inspectionFailed)`);
+      await run(`document.querySelector('[data-view=queue]').click(); ${row('Broken')}.click()`);
+      await check(`!!$('inspector').querySelector('.export-failure-report') && !!$('inspector').querySelector('.retry-inspection')`);
       assert.deepEqual(errors, []);
       console.log('List design smoke test passed: rows, keyboard, track choices, search, menu, zoom, Classic switch, conversion and removal.');
       clearTimeout(timeout); app.exit(0);
