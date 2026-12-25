@@ -97,7 +97,7 @@ test('disabled watching schedules no polling and an in-flight read-only scan can
   let polls = 0, cleared = 0, quit, quits = 0;
   const context = vm.createContext({ preferences: { watchEnabled: false }, watchStopping: false, watchTimer: undefined,
     clearInterval: () => cleared++, setInterval: () => { polls++; return 1; }, pollWatchFolder() {} });
-  vm.runInContext(source.slice(source.indexOf('function scheduleWatchFolder('), source.indexOf('// Import only when idle;')), context);
+  vm.runInContext(source.slice(source.indexOf('function scheduleWatchFolder('), source.indexOf('// Runs only movies the watch folder added')), context);
   context.scheduleWatchFolder(); assert.equal(polls, 0);
   context.preferences.watchEnabled = true; context.scheduleWatchFolder(); assert.equal(polls, 1);
   context.watchStopping = true; context.scheduleWatchFolder(); assert.equal(polls, 1); assert.equal(cleared, 3);

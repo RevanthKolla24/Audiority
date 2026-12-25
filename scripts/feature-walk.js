@@ -120,13 +120,24 @@ function runPhase() {
         if (!list) await feature('Settings > Appearance > Classic switches the design', async () => {
           await settings('appearance'); await press('[data-design=classic]'); await until(`document.documentElement.dataset.design === 'classic'`); await press('#nav-queue');
         });
+        await feature('The first question sets up a profile, or steps aside', async () => {
+          await until(`$('quick-answers').children.length === 6 && !$('profile-name').checkVisibility() && !$('setup-save').checkVisibility()`);
+          await press('[data-answer=receiver]'); assert.equal(await run(`$('receiver-page').checkVisibility() && document.activeElement.id === 'avr-search'`), true);
+          for (const id of ['streamer', 'cable']) {
+            if (await run(`$('setup').hidden`)) await press('#new-profile'); else await run(`quickSetup('ask')`);
+            await press(`[data-answer=${id}]`); await until(`$('quick-summary').checkVisibility() && $('profile-name').checkVisibility() && !$('conversion-mode').checkVisibility()`);
+            await press('#setup-save'); await until(`!$('workspace').hidden && savedSettings.rules.some(rule => rule.source === 'eac3') === ${id === 'cable'} && savedSettings.retentionMode === 'keep'`);
+            await profileMenu('delete-profile'); await press('#dialog-confirm'); await until(`!$('profile-dialog').open && $('profile-picker').options.length === 0 && $('quick-answers').checkVisibility()`);
+          }
+          await press('#quick-manual'); assert.equal(await run(`$('conversion-mode').checkVisibility() && !$('quick-setup').checkVisibility() && !$('rules-empty').hidden`), true);
+        });
         await feature('Create a profile with a conversion rule', async () => {
           await set('profile-name', 'Walk'); await press('#add-rule');
           await run(`void (selects => { selects[0].value = 'dts'; selects.at(-1).value = 'ac3'; for (const select of selects) select.dispatchEvent(new Event('change', { bubbles: true })); })([...$('rule-list').lastElementChild.querySelectorAll('select')])`);
           await press('#setup-save'); await until(`!$('workspace').hidden && savedSettings.rules[0].source === 'dts' && savedSettings.rules[0].target === 'ac3'`);
         });
         await feature('Every profile option is still there after saving and reopening', async () => {
-          const choices = { 'fit-surround': false, 'manual-fallback': 'auto', 'retention-mode': 'replace', 'ac3-bitrate': '448', 'dts-bitrate': '768000', 'pcm-bits': '24', 'pcm-rate': '96000', 'allow-rear-to-side': true, 'allow-downmix': true,
+          const choices = { 'fit-surround': false, 'skip-covered': true, 'manual-fallback': 'auto', 'retention-mode': 'replace', 'ac3-bitrate': '448', 'dts-bitrate': '768000', 'pcm-bits': '24', 'pcm-rate': '96000', 'allow-rear-to-side': true, 'allow-downmix': true,
             'extract-dts-core': true, 'lossless-target': 'ac3', 'lossy-target': 'dts', 'stereo-target': 'ac3', 'language-mode': 'custom', 'profile-allowedLanguages': 'eng, jpn', 'profile-keepDefaultTrack': false, 'profile-normalize': true, 'profile-dialogue-boost': true };
           const reopen = async () => { await press('#change-setup'); await until(`!$('setup').hidden`); await run(`void document.querySelectorAll('#profile-options details').forEach(node => { node.open = true; })`); };
           await reopen();
@@ -145,7 +156,7 @@ function runPhase() {
           await profileMenu('delete-profile'); await press('#dialog-confirm'); await until(`!$('profile-dialog').open && $('profile-picker').options.length === 1`);
         });
         await feature('Playback equipment profile: receiver, device, connection and confirmed formats', async () => {
-          await press('#new-profile'); await until(`!$('setup').hidden`); await set('conversion-mode', 'playback'); await set('profile-name', 'Equipment');
+          await press('#new-profile'); await until(`!$('setup').hidden`); await press('#quick-manual'); await set('conversion-mode', 'playback'); await set('profile-name', 'Equipment');
           await set('avr-search', await run(`setupData.receivers.find(receiver => receiver.sources?.length).name`)); await until(`$('avr-results').querySelectorAll('button').length > 0`); await run(`void $('avr-results').querySelector('button').click()`);
           await until(`!!$('avr-detail').querySelector('button')`); await run(`void $('avr-detail').querySelectorAll('details').forEach(node => { node.open = true; })`); const links = opened.length;
           await press('#avr-detail .catalog-reference'); for (let i = 0; i < 100 && opened.length === links; i++) await new Promise(resolve => setTimeout(resolve, 20)); assert.match(opened.at(-1), /^https?:/);
@@ -286,6 +297,12 @@ function runPhase() {
           movie(path.join(watched, 'Show', 'Arrived.mkv'), [6, 'dca', 'eng']); await until(`!!${job('Arrived.mkv')}`, 'the watched file'); await idle();
           assert.equal(await run(`${job('Arrived.mkv')}.relativeDirectory`), 'Show');
           assert.equal(await run(`${job('Arrived.mkv')}.output || ''`), ''); await settings('files'); await press('#settings-clear-watch'); await save(); assert.equal(await get('pref-watchEnabled'), false); await empty();
+        });
+        await feature('Watch folder converts new movies by itself, and nothing else', async () => {
+          await add(movie(path.join(media, 'Mine.mkv'), [6, 'dca', 'eng'])); await settings('files'); picked = [folder('auto')]; await press('#settings-pick-watch'); await until(`$('settings-watch-folder').textContent === ${JSON.stringify(folder('auto'))}`);
+          await set('pref-watchEnabled', true); await set('pref-watchConvert', true); await save();
+          movie(path.join(folder('auto'), 'Hands free.mkv'), [6, 'dca', 'eng']); await until(`!!${job('Hands free.mkv')}?.output && !running`, 'the automatic conversion');
+          assert.equal(await run(`${job('Mine.mkv')}.status`), 'Ready'); await settings('files'); await set('pref-watchConvert', false); await press('#settings-clear-watch'); await save(); await empty();
         });
         await feature('Every theme can be picked', async () => {
           await settings('appearance'); await run(`void document.querySelectorAll('[data-settings-panel=appearance] details').forEach(node => { node.open = true; })`);

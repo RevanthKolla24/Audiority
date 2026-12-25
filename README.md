@@ -82,6 +82,10 @@ Packaged applications include FFmpeg and FFprobe. End users do not need Node.js 
 
 ### 1. Choose your audio rules
 
+Answer **What do you watch on?** and save the suggested profile. It adds Dolby Digital beside sound such as DTS or TrueHD,
+keeps the original, and skips movies that already have matching Dolby Digital in the same language. The answers are general advice,
+not a check of your exact model. **Set it up myself** opens every option described below.
+
 New profiles open directly to **From → To rules**. Add **Opus → Dolby Digital (AC-3)** or **Opus → DTS** to convert matching Opus tracks. Other formats are copied unchanged. New profiles keep original audio alongside converted tracks and keep all languages.
 
 Expand **Audio quality and speaker mapping** for bitrate controls. Six-channel Opus commonly uses rear surrounds. Approve **5.1 rear → 5.1 side mapping** to move those channels to the side positions for DTS or Dolby Digital. This retains six separate channels. Downmixing needs its own approval.
@@ -106,12 +110,13 @@ Select **Convert**. Audiority processes one file at a time, shows percentage and
 - **↑ Move to Top** prioritizes a Ready item without interrupting current work.
 - **Cancel queue** stops processing safely, leaving later items pending.
 - **Show converted file** reveals the finished output.
+- A notification appears when the queue finishes while you use another app. macOS shows notifications only for signed apps, so unsigned builds bounce the Dock icon instead. The Dock icon or taskbar button also shows progress.
 
 Already-compatible files are skipped rather than copied. Folder output is therefore not necessarily a complete duplicate of your show. Wait for **Complete** before using the output.
 
 ## ⚙️ Advanced configuration
 
-- **Watch folders:** Settings → Files & queue imports stable-looking MKVs every 30 seconds while the app is open and idle. It does not automatically start conversion. A stalled download can still look stable.
+- **Watch folders:** Settings → Files & queue imports stable-looking MKVs every 30 seconds while the app is open and idle. **Convert new movies from the watch folder automatically** is off by default. When on, it converts only the movies the watch folder adds, with the active profile and output folder. Movies that need a decision wait for you, and each one is tried once. A stalled download can still look stable.
 - **Auto-Trash:** off by default; moves source media to the OS Trash only after verified publication. Test playback and keep backups first—without compatibility tracks, this could move your only lossless copy to Trash.
 - **Audio rules** give each supported source format an independent target. More specific channel rules take priority. PCM is stereo. Unsupported explicit requests block conversion and explain the problem. Older copy exclusions remain visible when present and keep their precedence.
 - **Compatibility tracks:** retain originals and append converted/core-extracted audio, with a compatible default selected where applicable. Outputs are larger.

@@ -31,6 +31,12 @@
     <div id="sample-banner" hidden><span role="status"></span><button id="cancel-sample" type="button">Cancel test</button></div>
     <section id="setup" aria-label="Playback setup">
       <div class="setup-scroll">
+      <section id="quick-setup" aria-labelledby="quick-title" hidden>
+        <h2 id="quick-title">What do you watch on?</h2><p class="meta">Audiority picks the audio settings for you. You can change them later.</p>
+        <div id="quick-answers" role="group" aria-labelledby="quick-title"></div>
+        <button id="quick-manual" type="button" class="quiet">Set it up myself</button>
+        <p id="quick-summary" role="status" hidden></p>
+      </section>
       <label>Conversion mode<select id="conversion-mode"><option value="manual">From → To audio rules</option><option value="dts-ac3">DTS → Dolby Digital preset</option><option value="dts-core">Extract DTS cores only</option><option value="playback">Match my playback equipment</option></select></label>
       <p id="workflow-help" class="notice">Playback mode uses the entire signal path. DTS-core-only mode does not require a receiver preset and never re-encodes other audio tracks.</p>
       <label for="profile-name">Profile name</label><input id="profile-name" maxlength="100" placeholder="Living room">
@@ -109,7 +115,10 @@
           <p class="warning-text">Only enable this if you don’t need the originals. A converted file may not retain the lossless audio.</p>
           <details><summary>How recovery and Auto-Trash work</summary><p class="meta">Unfinished queues can be restored; interrupted conversions start over. Paths are stored locally. Auto-Trash acts only after successful verification and publication. Sidecars stay untouched. Sources are retained if canceled, compatibility is unresolved or unconfirmed, language filtering removed streams, recovery saving is incomplete, or subtitle copying failed.</p></details>
           <h2>Watch folder</h2><label class="check"><input id="pref-watchEnabled" type="checkbox">Import automatically from a watch folder</label><p id="settings-watch-folder" class="meta">No watch folder selected</p><button type="button" id="settings-pick-watch" disabled>Choose watch folder…</button><button type="button" class="quiet" id="settings-clear-watch" disabled>Clear folder</button>
-          <p class="meta">When idle, checks for stable MKV files every 30 seconds. Review imported files and start conversion yourself. Stalled downloads may still appear stable.</p>
+          <p class="meta">When idle, checks for finished MKV files every 30 seconds. A stalled download can look finished.</p>
+          <label class="check"><input id="pref-watchConvert" type="checkbox">Convert new movies from the watch folder automatically</label>
+          <p class="meta">Uses the active profile and your output folder. Movies that need a decision wait for you. Auto-Trash also applies if it is on.</p>
+          <h2>When the queue finishes</h2><label class="check"><input id="pref-notifyFinished" type="checkbox">Notify me if I’m using another app</label>
         </section>
         <section class="setup-card" data-settings-panel="audio" hidden>
           <h2>Languages</h2><label>Permitted Languages<input id="pref-allowedLanguages" placeholder="eng, jpn" aria-label="Permitted languages"></label>
@@ -175,6 +184,7 @@
           </div>
           <label id="fit-surround-control" class="check"><input id="fit-surround" type="checkbox">Make surround sound fit the chosen format</label>
           <p id="fit-surround-help" class="meta">Dolby Digital and DTS hold up to 5.1. For bigger layouts, Audiority adds a 5.1 version and always keeps the original track. Turn this off to stop and ask instead.</p>
+          <label id="skip-covered-control" class="check"><input id="skip-covered" type="checkbox">Skip sound that already has a Dolby Digital track in the same language</label>
           <label id="rear-to-side-control" class="check"><input id="allow-rear-to-side" type="checkbox">Allow six-channel 5.1 rear → 5.1 side mapping for DTS and Dolby Digital</label>
           <p id="rear-to-side-help" class="meta">Moves rear-left/right audio to side-left/right. Fronts, center and LFE stay in place. No channels are combined. Approval applies to this profile.</p>
           <div id="downmix-controls"><h3>Approved downmixes</h3><p id="layout-rules-help" class="meta"></p><label class="check"><input id="allow-downmix" type="checkbox">Allow the downmix rules below</label><div id="downmix-list"></div><button id="add-downmix" type="button" class="quiet">+ Add downmix</button><p id="downmix-help" class="meta">Downmixing combines channels and changes the sound. PCM needs a stereo source or approved stereo downmix. Stereo omits dedicated LFE. For 6.1(front), only stereo is supported because the source has no discrete center.</p></div>

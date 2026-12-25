@@ -27,7 +27,7 @@ $('update-check').addEventListener('click', () => safe(async () => renderUpdateS
 $('update-install').addEventListener('click', () => safe(async () => renderUpdateState(await api.installUpdate())));
 api.onUpdate(update => { if (update.type === 'app-update') renderUpdateState(update.state); });
 safe(async () => renderUpdateState(await api.getUpdateState()));
-const preferenceBooleans = ['trashOriginals', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'clearCompletedOnRestart', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames'];
+const preferenceBooleans = ['watchConvert', 'notifyFinished', 'trashOriginals', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'clearCompletedOnRestart', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames'];
 // Apply preferences: receives value. Updates state or visible controls; callers use the side effect.
 function applyPreferences(value) {
   document.documentElement.classList.toggle('compact', value.compact);

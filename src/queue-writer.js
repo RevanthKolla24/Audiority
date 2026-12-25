@@ -1,4 +1,4 @@
-const fields = ['id', 'file', 'status', 'output', 'outputSnapshot', 'publicationPending', 'outputUnavailable', 'outputChanged', 'persistenceWarning', 'temporaryOutput', 'temporaryOutputSnapshot', 'temporaryOutputCreation', 'relativeDirectory', 'sidecars', 'importWarnings', 'warnings', 'persistencePending', 'error', 'priority', 'timings', 'conversionReport', 'failureReports', 'diagnostic', 'verificationStage', 'inspectionFailed', 'publicationIntent', 'trackSelection'];
+const fields = ['id', 'autoConvert', 'file', 'status', 'output', 'outputSnapshot', 'publicationPending', 'outputUnavailable', 'outputChanged', 'persistenceWarning', 'temporaryOutput', 'temporaryOutputSnapshot', 'temporaryOutputCreation', 'relativeDirectory', 'sidecars', 'importWarnings', 'warnings', 'persistencePending', 'error', 'priority', 'timings', 'conversionReport', 'failureReports', 'diagnostic', 'verificationStage', 'inspectionFailed', 'publicationIntent', 'trackSelection'];
 function snapshotQueue(items) {
   return new Map([...items].map(([id, item]) => [id, structuredClone(Object.fromEntries(fields.map(key => [key, item[key]])))]));
 }

@@ -134,6 +134,7 @@ function fillDraft(value) {
   $('manual-fallback').value = draft.manualFallback || 'auto';
   $('allow-rear-to-side').checked = draft.allowRearToSide51 || false;
   $('fit-surround').checked = draft.fitSurround ?? true;
+  $('skip-covered').checked = draft.skipCovered ?? false;
   checkboxes('allowed-formats', ['dts', 'ac3', 'pcm'], draft.allowed);
   $('preserve-supported').checked = draft.preserve;
   $('extract-dts-core').checked = draft.extractDtsCore ?? true;
@@ -176,7 +177,7 @@ function updatePolicyControls() {
   for (const [id, target] of [['ac3-bitrate-control', 'ac3'], ['dts-bitrate-control', 'dts'], ['pcm-bits-control', 'pcm'], ['pcm-rate-control', 'pcm']]) $(id).hidden = mode === 'dts-ac3' ? target !== 'ac3' : !automatic && !targets.has(target);
   const mappingActive = ['manual', 'dts-ac3'].includes(mode), fits = mappingActive && $('fit-surround').checked;
   $('allow-rear-to-side').disabled = !mappingActive;
-  $('fit-surround-control').hidden = $('fit-surround-help').hidden = !mappingActive;
+  $('fit-surround-control').hidden = $('skip-covered-control').hidden = $('fit-surround-help').hidden = !mappingActive;
   // Automatic fitting already covers this, so it matters only when that is off.
   $('rear-to-side-control').hidden = $('rear-to-side-help').hidden = !mappingActive || $('fit-surround').checked;
   $('retention-mode').disabled = dtsAc3;
@@ -199,6 +200,7 @@ function readDraft() {
   draft.manualFallback = $('manual-fallback').value;
   draft.allowRearToSide51 = $('allow-rear-to-side').checked;
   draft.fitSurround = $('fit-surround').checked;
+  draft.skipCovered = $('skip-covered').checked;
   draft.extractDtsCore = $('extract-dts-core').checked;
   draft.allowDownmix = $('allow-downmix').checked;
   draft.speakerLayout = $('speaker-layout').value;
@@ -322,6 +324,31 @@ function enterWorkspace(profile) {
   $('change-setup').disabled = running || importing || managingProfiles;
   render();
 }
+// The first question hides the full form until it is answered with "Set it up myself" or a receiver.
+function quickSetup(state = '') {
+  if (state && !setupData.quickSetups?.length) state = '';
+  if (state) $('setup').dataset.quick = state; else delete $('setup').dataset.quick;
+  $('quick-setup').hidden = !state; $('quick-summary').hidden = state !== 'ready';
+  if (state !== 'ask') return;
+  $('quick-answers').replaceChildren(...setupData.quickSetups.map(answer => {
+    const button = element('button', 'quick-answer'); button.type = 'button'; button.dataset.answer = answer.id; button.setAttribute('aria-pressed', 'false');
+    button.append(element('strong', '', answer.label), element('span', 'meta', answer.hint));
+    button.addEventListener('click', () => chooseQuick(answer));
+    return button;
+  }));
+  if (!$('setup').hidden) $('quick-answers').firstElementChild.focus();
+}
+function chooseQuick(answer) {
+  if (!answer.settings) { quickSetup(); $('conversion-mode').value = 'playback'; receiverDetail(); updateWorkflowControls(); $('avr-search').focus(); return; }
+  for (const button of $('quick-answers').children) button.setAttribute('aria-pressed', String(button.dataset.answer === answer.id));
+  fillDraft(answer.settings);
+  let name = answer.name;
+  for (let n = 2; setupData.library.profiles.some(p => p.name.toLowerCase() === name.toLowerCase()); n++) name = `${answer.name} ${n}`;
+  $('profile-name').value = name;
+  $('quick-summary').textContent = answer.summary;
+  quickSetup('ready');
+}
+$('quick-manual').addEventListener('click', () => { quickSetup(); showStep(1); });
 // Open setup: receives newProfile = false. Updates state or visible controls; callers use the side effect.
 let setupOpener = 'change-setup';
 function openSetup(newProfile = false) {
@@ -336,7 +363,7 @@ function openSetup(newProfile = false) {
   $('view-title').textContent = record ? 'Edit audio profile' : 'Create an audio profile';
   refreshPreviewFiles();
   fillDraft(record?.settings || setupData.newProfileDefaults || setupData.defaults); $('workspace').hidden = true; $('setup').hidden = false;
-  $('setup-cancel').hidden = !savedSettings; showStep(1); renderProfiles();
+  $('setup-cancel').hidden = !savedSettings; showStep(1); quickSetup(record ? '' : 'ask'); renderProfiles();
   if (typeof syncListNavigation === 'function') syncListNavigation();
 }
 $('avr-search').addEventListener('input', () => { selectedReceiver = ''; receiverDetail(); searchReceivers(); });
@@ -363,12 +390,13 @@ $('advanced-enabled').addEventListener('change', () => { receiverDetail(); updat
 $('add-rule').addEventListener('click', () => { if ($('rule-list').children.length < 40) { ruleRow(); updatePolicyControls(); scheduleProfilePreview(); } });
 $('reset-advanced').addEventListener('click', () => {
   const current = readDraft();
-  const preserve = ['speakerLayout', 'layoutPolicy', 'manualFallback', 'allowRearToSide51', 'fitSurround', 'conversionMode', 'retentionMode', 'languageMode', 'allowedLanguages', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'receiverId', 'advanced', 'platform', 'deviceId', 'player', 'connection', 'tv', 'passthrough', 'pathConfirmed', 'pathCodecs'];
+  const preserve = ['speakerLayout', 'layoutPolicy', 'manualFallback', 'allowRearToSide51', 'fitSurround', 'skipCovered', 'conversionMode', 'retentionMode', 'languageMode', 'allowedLanguages', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'receiverId', 'advanced', 'platform', 'deviceId', 'player', 'connection', 'tv', 'passthrough', 'pathConfirmed', 'pathCodecs'];
   fillDraft({ ...setupData.defaults, ...Object.fromEntries(preserve.map(key => [key, current[key]])) });
   previewProfile();
 });
 $('receiver-next').addEventListener('click', () => showStep(2));
 $('conversion-mode').addEventListener('change', () => {
+  quickSetup();
   receiverDetail();
   updateWorkflowControls();
 });
@@ -398,7 +426,7 @@ safe(async () => {
   refreshPreviewFiles();
   fillDraft(savedSettings || setupData.newProfileDefaults || setupData.defaults);
   if (setupData.warning) $('message').textContent = setupData.warning;
-  if (savedSettings) enterWorkspace(setupData.profile); else showStep(1);
+  if (savedSettings) enterWorkspace(setupData.profile); else { showStep(1); quickSetup('ask'); }
 });
 let profileRenderSignature = '';
 // Render profiles: receives no explicit arguments (uses current state). Updates state or visible controls; callers use the side effect.
@@ -424,7 +452,7 @@ async function performProfile(action) {
       profileEditing = false;
       editingId = null; $('profile-name').value = '';
       refreshPreviewFiles(); fillDraft(setupData.newProfileDefaults || setupData.defaults); $('workspace').hidden = true; $('setup').hidden = false;
-      $('setup-cancel').hidden = true; $('view-title').textContent = 'Create an audio profile'; showStep(1);
+      $('setup-cancel').hidden = true; $('view-title').textContent = 'Create an audio profile'; showStep(1); quickSetup('ask');
     }
   } finally { managingProfiles = false; render(); renderProfiles(); invalidateBatchPreview(); }
 }
