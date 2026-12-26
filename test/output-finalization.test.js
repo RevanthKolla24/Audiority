@@ -19,7 +19,7 @@ async function fixture(t, { save = async () => {}, state = outputState, trash = 
   const item = { id: 'job', file: source, name: 'source.mkv', status: 'Ready', plan: { needsConversion: true, tracks: [], warnings: [] } };
   const events = [], records = [], saves = [], handlers = {};
   let trashes = 0, conversions = 0;
-  const context = vm.createContext({
+  const context = vm.createContext({ finishedSummary: require('../src/finished-summary').finishedSummary,
     items: new Map([[item.id, item]]), running: false, importing: false, profileBusy: false, appStateBusy: false,
     settings: {}, outputDirectory: root, isQueuePaused: false, resumeQueue() {}, AbortController, performance,
     preferences: { ...preferencesDefaults(), preventSleep: false, statsEnabled: true, trashOriginals: true }, library: { profiles: [] }, stats: {},

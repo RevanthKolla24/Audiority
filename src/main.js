@@ -36,6 +36,7 @@ const { previewBatch } = require('./batch-preflight');
 const { removeQueueItems, setTrackCopyOnly } = require('./queue-actions');
 const { trashOriginal } = require('./trash-original');
 const { validOutput, outputState, sourceIdentity, sameSource } = require('./source-safety');
+const { finishedSummary } = require('./finished-summary');
 const { toolPaths } = require('./tools');
 const { publicationHelperPath, recoverPublicationIntents } = require('./publication');
 const { captureFailure, sharedFailureReport, failureMetadata, redactPaths } = require('./failure-reports');
@@ -85,12 +86,14 @@ async function pollWatchFolder() {
     const ready = await watcher.scan(folder, { outputSuffix: preferences.outputSuffix });
     if (watchStopping || folder !== preferences.watchFolder || !preferences.watchEnabled || running || importing || profileBusy || appStateBusy) return;
     const before = new Set(items.keys());
-    if (ready.length) await addFiles(ready.map(item => item.file), new Map(ready.map(item => [item.file, item.relativeDirectory])));
+    if (ready.length) await addFiles(ready.map(item => item.file), new Map(ready.map(item => [item.file, item.relativeDirectory])), new Set(ready.filter(item => item.changed).map(item => item.file)));
+    const added = [...items.values()].filter(item => !before.has(item.id));
     if (preferences.watchConvert) {
-      for (const [id, item] of items) if (!before.has(id)) item.autoConvert = true;
-      if (items.size > before.size) await persistQueue(true);
+      for (const item of added) item.autoConvert = true;
+      if (added.length) await persistQueue(true);
     }
-    watcher.mark([...items.values()].map(item => item.file));
+    watcher.mark(added.map(item => item.file));
+    watcher.markQueued([...items.values()].map(item => item.file));
     await saveWatchMemory();
     watchBusy = false;
     await convertWatched();
@@ -172,8 +175,9 @@ function handle(channel, handler) {
   });
   return handler;
 }
-// Files found inside a watched folder bring their own show and season folders.
-async function addFiles(paths, folders = new Map()) {
+// Files found inside a watched folder bring their own show and season folders. Changed ones are
+// inspected again: that replaces a waiting or failed job, and never touches a finished one.
+async function addFiles(paths, folders = new Map(), changed = new Set()) {
   if (queueQuitPending) throw new Error('Application shutdown is in progress.');
   if (running || importing || profileBusy || appStateBusy) throw new Error('Wait for the current operation to finish before importing.');
   if (!settings) throw new Error('Complete playback setup before importing files.');
@@ -181,19 +185,26 @@ async function addFiles(paths, folders = new Map()) {
   importing = true;
   importController = new AbortController();
   send('importing', { value: true });
-  const known = new Set([...items.values()].map(i => process.platform === 'win32' ? i.file.toLowerCase() : i.file));
+  const queueKey = file => process.platform === 'win32' ? file.toLowerCase() : file;
+  const changedKeys = new Set([...changed].map(queueKey));
+  const known = new Set([...items.values()].map(i => queueKey(i.file)).filter(key => !changedKeys.has(key)));
+  const replaceStale = file => {
+    if (!changedKeys.has(queueKey(file))) return;
+    for (const [id, item] of items) if (queueKey(item.file) === queueKey(file) && !item.output && !item.publicationIntent) { items.delete(id); send('item-removed', { id }); }
+  };
   const warnings = []; let inspected = 0, duplicates = 0, failures = 0, discovery = {};
   let reportedAt = 0;
   const report = () => { if (Date.now() - reportedAt < 150) return; reportedAt = Date.now(); send('import-progress', { ...discovery, inspected, duplicates, failures }); };
   const candidates = async function* () { for await (const candidate of discoverMedia([...new Set(paths)], { outputDirectory, outputSuffix: preferences.outputSuffix, signal: importController.signal, onWarning: warning => { if (warnings.length < 30) warnings.push(warning); }, onProgress: value => { discovery = value; report(); } })) {
     const { file } = candidate;
-    const fileKey = process.platform === 'win32' ? file.toLowerCase() : file;
+    const fileKey = queueKey(file);
     if (known.has(fileKey)) { duplicates++; continue; }
     known.add(fileKey);
     yield { ...candidate, relativeDirectory: folders.get(file) ?? candidate.relativeDirectory, id: crypto.randomUUID() };
   } };
   try { await inspectInOrder(candidates(), candidate => engine.inspect(candidate.file, { signal: importController.signal }), async ({ candidate, value: item, error }) => {
     const { id, file } = candidate;
+    if (!importController.signal.aborted) replaceStale(file);
     if (!error) {
       Object.assign(item, { id, relativeDirectory: candidate.relativeDirectory, sidecars: candidate.sidecars, importWarnings: candidate.warnings });
       items.set(id, item);
@@ -293,12 +304,12 @@ app.whenReady().then(async () => {
           // Published outputs are useful independently of the original source or its probe.
           const state = saved.output ? await outputState(saved.output, saved.outputSnapshot) : 'invalid';
           if (saved.output && state !== 'invalid') {
-            const item = { ...saved, name: path.basename(saved.file), size: 0, duration: 0,
+            const item = { ...saved, name: path.basename(saved.file), size: saved.finished?.size || 0, duration: saved.finished?.duration || 0,
               status: 'Complete', outputUnavailable: state === 'unavailable',
               error: state === 'unavailable' ? 'Published output is inaccessible. Reconnect storage and use Recheck outputs; the saved reference has been retained.' : '',
               warnings: [...new Set([...(saved.warnings || []), ...(saved.publicationPending ? ['Media was published, but subtitle processing or finalization was interrupted. Original retained; external subtitles may be incomplete.'] : [])])],
               publicationPending: state === 'unavailable' && !!saved.publicationPending,
-              plan: { tracks: [], warnings: [], needsConversion: false } };
+              plan: { tracks: saved.finished?.tracks || [], warnings: [], needsConversion: false } };
             items.set(item.id, item);
             continue;
           }
@@ -606,7 +617,7 @@ app.whenReady().then(async () => {
       if (choice.response !== 1 || queueQuitPending) return;
       const next = { ...item, output: '', outputUnavailable: false, outputChanged: false, inspectionFailed: true, status: 'Error',
         error: 'Output reference forgotten. Retry inspection to use the source again.', plan: { tracks: [], warnings: [], needsConversion: false } };
-      for (const key of ['probe','outputSnapshot','conversionReport','progress','verification','activity','timings','warnings','verificationStage']) delete next[key];
+      for (const key of ['probe','outputSnapshot','finished','conversionReport','progress','verification','activity','timings','warnings','verificationStage']) delete next[key];
       items.set(id, next);
       try { await persistQueue(true); }
       catch (error) { items.set(id, item); throw error; }
@@ -925,7 +936,7 @@ app.whenReady().then(async () => {
             onStage: (status, verificationStage) => send('status', { id: item.id, status, progress: status === 'Converting' ? 0 : 0.99, verificationStage }),
             onVerification: (verificationStage, verification) => send('status', { id: item.id, status: 'Verifying', progress: 0.99, verificationStage, verification }),
             onPublished: async publication => {
-              Object.assign(item, publication, { publicationPending: true });
+              Object.assign(item, publication, { publicationPending: true, finished: finishedSummary(item) });
               delete item.publicationIntent;
               // Record media publication before any external subtitle work begins.
               await persistQueue(true);

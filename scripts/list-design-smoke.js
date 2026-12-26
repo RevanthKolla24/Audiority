@@ -131,6 +131,19 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(fs.readdirSync(output).length, 3);
       assert.equal(files.every(file => fs.existsSync(file)), true);
 
+      // Tab reaches the movies on every page, and Delete never removes one that is out of sight.
+      await run(`{ window.realJobs = new Map(items); const [job] = items.values(); for (let i = 0; i < 250; i++) items.set('page-' + i, { ...job, id: 'page-' + i, name: 'Paged ' + i + '.mkv', output: '', status: 'Ready' }); document.querySelector('[data-view=queue]').click(); }`);
+      await waitFor(`$('list').tBodies[0].rows.length === 200 && $('list').tBodies[0].querySelectorAll('[tabindex="0"]').length === 1`);
+      await run(`$('list-pages').children[2].click()`);
+      await check(`$('list').tBodies[0].rows.length === items.size - 200 - [...items.values()].filter(item => item.output).length && $('list').tBodies[0].querySelectorAll('[tabindex="0"]').length === 1 && $('list').tBodies[0].rows[0].tabIndex === 0`);
+      await run(`$('list').tBodies[0].rows[0].focus()`); await key('Delete');
+      await check(`items.size === 250 + realJobs.size && $('message').textContent === ''`);
+      await key('ArrowDown');
+      await check(`listActiveId === $('list').tBodies[0].rows[0].dataset.id`);
+      // Finished movies saved by an older version have no track details, so none are claimed.
+      await check(`newAudio({ output: '/a.mkv', tracks: [] }) === '' && changeCount({ output: '/a.mkv', tracks: [] }) === ''`);
+      await run(`{ items.clear(); for (const [id, job] of realJobs) items.set(id, job); listPage = 0; render(); }`);
+
       // A file cut short in the middle fails with a plain explanation and converts once the user agrees.
       const whole = movie('Cut Short.mkv', [6, 'dca', 'eng']); fs.truncateSync(whole, Math.floor(fs.statSync(whole).size * .7));
       picked = [whole]; await run('api.pickFiles()');

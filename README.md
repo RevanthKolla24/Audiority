@@ -142,7 +142,8 @@ can still appear stable: this is not a guarantee that copying has finished.
 Generated outputs are skipped. Input symlinks are followed and canonical targets
 are deduplicated; the watch root itself must remain a real directory. Files that were
 added once are remembered between launches, so converted and cleared movies do not
-come back; a file that changes counts as new. Converted files stay
+come back; a file that changes counts as new once it is stable. A waiting or failed job for
+it is replaced, and a finished job stays beside the new one. Converted files stay
 recognized after the output suffix changes. Changing the watch folder or turning
 it off and on resets that memory. Show and season folders inside the watch folder
 are kept when that setting is on. Imports use the active profile and the usual inspection

@@ -11,12 +11,18 @@ function sameSource(before, after) {
   return !!before && ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'].every(key => before[key] === after[key]);
 }
 
-async function outputState(file, snapshot, io = fs) {
+// A finished file keeps its job when only its details change. Finder tags, "last opened" dates and
+// permissions move ctime, and a remounted drive can get a new device number, without touching the media.
+function sameContent(before, after) {
+  return !!before && ['ino', 'size', 'mtimeMs'].every(key => before[key] === after[key]);
+}
+
+async function outputState(file, snapshot, io = fs, same = sameContent) {
   if (!file) return 'invalid';
   try {
     const stat = await io.lstat(file);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0) return 'invalid';
-    return !snapshot || sameSource(snapshot, stat) ? 'valid' : 'invalid';
+    return !snapshot || same(snapshot, stat) ? 'valid' : 'invalid';
   } catch (error) {
     if (error.code === 'ENOENT') {
       // A disconnected mount can look like a missing file. Only conclude that
@@ -28,8 +34,9 @@ async function outputState(file, snapshot, io = fs) {
   }
 }
 
+// The strict check, for steps that act on the original such as moving it to the Trash.
 async function validOutput(file, snapshot) {
-  return await outputState(file, snapshot) === 'valid';
+  return await outputState(file, snapshot, fs, sameSource) === 'valid';
 }
 
 function validateIdentity(value) {

@@ -43,16 +43,18 @@ function renderMeters(track, level) {
 // The dial makes the same per-file choice as the side panel, for every track that can change.
 function renderDial(item) {
   const dial = $('deck-dial'), tracks = item && !item.inspectionFailed ? (item.tracks || []).filter(isChanging) : [];
+  // Failed movies, and finished ones from older versions, have no track details to describe.
+  const unknown = !!item && !item.tracks?.length && !!(item.output || item.inspectionFailed);
   const choices = new Set(tracks.map(trackChoice)), choice = choices.size === 1 ? [...choices][0] : '';
   const locked = !tracks.length || !isEditable(item) || listBusy() || dialPending;
   const labels = new Set(tracks.map(profileLabel)), plan = labels.size === 1 ? [...labels][0] : 'My profile';
-  dial.dataset.position = choice || (tracks.length ? 'mixed' : item ? 'keep' : 'profile');
+  dial.dataset.position = choice || (tracks.length || unknown ? 'mixed' : item ? 'keep' : 'profile');
   for (const button of dial.querySelectorAll('button')) {
     button.disabled = locked || button.dataset.choice === 'replace' && (!tracks.some(canReplace) || plan === 'Replace');
     button.setAttribute('aria-pressed', String(button.dataset.choice === choice));
     if (button.dataset.choice === 'profile' && button.textContent !== plan) button.textContent = plan;
   }
-  setText('deck-note', !item ? '' : !tracks.length ? 'The audio stays as it is' : !choice ? 'Each track has its own setting'
+  setText('deck-note', !item || unknown ? '' : !tracks.length ? 'The audio stays as it is' : !choice ? 'Each track has its own setting'
     : choice === 'keep' ? 'The audio stays as it is' : tracks.some(track => track.blocked) ? 'Choose what to do in the panel below'
     : tracks.every(track => track.keepOriginal) ? 'Original audio stays in the file' : 'The new file leaves out the original audio');
 }

@@ -87,6 +87,7 @@ app.on('browser-window-created', (_event, window) => {
           assert.equal(await execute(`document.querySelector('.job-details').open`), false);
           assert.equal(preview, null);
           assert.equal(savedJob().status, 'Complete');
+          assert.deepEqual(await execute(`[...items.values()][0].tracks.map(track => [track.sourceFormat, track.codec, track.action])`), [['flac', 'pcm_s24le', 'encode']]);
           assert.ok(fs.existsSync(savedJob().output));
           const { Engine } = require('../src/engine');
           const probe = await new Engine(require('../src/tools').toolPaths()).probe(savedJob().output);

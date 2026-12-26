@@ -4,7 +4,7 @@
  * arrange the same parts differently. Classic keeps its cards in renderer.js. All of them read
  * the same queue and share its actions.
  */
-let listView = 'queue', listActiveId = '', listAnchor = '', listPage = 0, listSignature = '';
+let listView = 'queue', listActiveId = '', listAnchor = '', listPage = 0, listSignature = '', listFocusId = '';
 let listTestOpen = false, listMoreOpen = false;
 const listPageSize = 200;
 const listRows = new Map();
@@ -90,10 +90,10 @@ function audioNow(item) {
   return shortList((changing.length ? changing : tracks).map(sourceAudio));
 }
 function newAudio(item) {
-  if (item.inspectionFailed) return '';
+  if (item.inspectionFailed || item.output && !item.tracks?.length) return '';
   if (isBlocked(item)) return 'Needs a choice';
   const changing = (item.tracks || []).filter(track => track.action !== 'copy');
-  return changing.length ? shortList(changing.map(targetAudio)) : item.needsConversion ? 'Removes tracks' : 'None needed';
+  return changing.length ? shortList(changing.map(targetAudio)) : item.needsConversion || item.output ? 'Removes tracks' : 'None needed';
 }
 function listProgress(item) {
   if (item.status === 'Converting') return item.activity?.durationKnown === false || item.duration === 0 ? null : Math.min(.99, progressValue(item));
@@ -114,10 +114,10 @@ function listTimeLeft(item) {
 }
 // Glass has room for one line per movie, so it counts the changes instead of naming them.
 function changeCount(item) {
-  if (item.inspectionFailed) return '';
+  if (item.inspectionFailed || item.output && !item.tracks?.length) return '';
   if (isBlocked(item)) return 'Needs a choice';
   const changing = (item.tracks || []).filter(track => track.action !== 'copy'), added = changing.filter(track => track.keepOriginal).length;
-  if (!changing.length) return item.needsConversion ? 'Removes tracks' : 'No changes needed';
+  if (!changing.length) return item.needsConversion || item.output ? 'Removes tracks' : 'No changes needed';
   return `${added === changing.length ? 'Adds' : added ? 'Changes' : 'Replaces'} ${changing.length} ${changing.length === 1 ? 'track' : 'tracks'}`;
 }
 function planIntro(item) {
@@ -173,7 +173,7 @@ function patchRow(row, item) {
   row.classList.toggle('attention', attention); row.classList.toggle('muted', muted);
   const selected = selectedJobs.has(item.id);
   if (row.getAttribute('aria-selected') !== String(selected)) row.setAttribute('aria-selected', String(selected));
-  row.tabIndex = item.id === listActiveId ? 0 : -1;
+  row.tabIndex = item.id === listFocusId ? 0 : -1;
 }
 function renderList() {
   const all = listItems(), page = all.slice(listPage * listPageSize, (listPage + 1) * listPageSize);
@@ -183,6 +183,8 @@ function renderList() {
   for (const id of selectedJobs) if (!shown.has(id)) selectedJobs.delete(id);
   if (!selectedJobs.has(listActiveId)) { listActiveId = [...selectedJobs][0] || page[0]?.id || ''; if (listActiveId) selectedJobs.add(listActiveId); }
   const body = $('list').tBodies[0], wanted = new Set(page.map(item => item.id));
+  // The selected movie can be on another page; Tab must still reach this one.
+  listFocusId = wanted.has(listActiveId) ? listActiveId : page[0]?.id || '';
   for (const [id, row] of listRows) if (!wanted.has(id)) { row.remove(); listRows.delete(id); }
   for (const [i, item] of page.entries()) {
     const row = listRows.get(item.id) || createRow(item);
@@ -229,7 +231,7 @@ $('list').addEventListener('keydown', event => {
     if (row) { selectRow(row.dataset.id, { shiftKey: event.shiftKey }); row.focus(); row.scrollIntoView({ block: 'nearest' }); }
   } else if (command && event.key.toLowerCase() === 'a') {
     event.preventDefault(); for (const row of rows) selectedJobs.add(row.dataset.id); render();
-  } else if (['Delete', 'Backspace'].includes(event.key) && !listBusy()) {
+  } else if (['Delete', 'Backspace'].includes(event.key) && at >= 0 && !listBusy()) {
     event.preventDefault(); removeSelected();
   }
 });
