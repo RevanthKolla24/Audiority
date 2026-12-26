@@ -14,16 +14,24 @@
   <link rel="stylesheet" href="windows-desktop.css">
   <link rel="stylesheet" href="workspace.css">
   <link rel="stylesheet" href="list-design.css">
+  <link rel="stylesheet" href="receiver.css">
+  <link rel="stylesheet" href="glass.css">
   <script src="platform.js"></script>
 </head>
 <body>
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark" aria-hidden="true">a</span><strong>Audiority</strong></div>
+    <div id="sidebar-list" class="glass-only"></div>
     <nav id="library-nav" class="list-only" aria-label="Queue"><button type="button" data-view="queue">Queue<span></span></button><button type="button" data-view="converting">Converting<span></span></button><button type="button" data-view="finished">Finished<span></span></button><button type="button" data-view="attention">Needs attention<span></span></button></nav>
     <nav class="app-nav" aria-label="Application pages"><button id="nav-queue" aria-current="page">Convert</button><button id="nav-statistics">Activity</button><button id="nav-settings">Settings</button></nav>
     <div id="sidebar-profile" class="list-only"></div>
   </aside>
   <main>
+    <section id="deck" class="receiver-only" aria-label="Current movie" hidden>
+      <div class="deck-screen"><div class="deck-readout"><h2 id="deck-title"></h2><p id="deck-audio"></p><p id="deck-state"></p><p id="deck-detail"></p></div><div id="deck-meters" role="img"></div></div>
+      <div id="deck-keys"></div>
+      <div id="deck-dial" role="group" aria-label="Audio for this movie"><button type="button" data-choice="keep">Keep</button><button type="button" data-choice="profile"></button><button type="button" data-choice="replace">Replace</button><span class="deck-knob" aria-hidden="true"></span><p id="deck-note" role="status"></p></div>
+    </section>
     <header><h1 id="view-title">Create an audio profile</h1><div id="list-tools" class="list-only"><input id="list-search" type="search" placeholder="Search" aria-label="Search queue" autocomplete="off"><details id="list-menu"><summary>More</summary><div></div></details></div></header>
     <p id="startup-status" role="status" aria-live="polite" hidden></p>
     <div id="message" role="alert"></div>
@@ -133,7 +141,7 @@
           <h2>Subtitles</h2><p class="meta">MP4 text subtitles become SRT, because MKV can’t hold them. Their styling may be lost. Your original file is never changed.</p>
           <button id="settings-edit-profile" type="button">Edit active profile…</button>
         </section>
-        <section class="setup-card" data-settings-panel="appearance" hidden><h2>Design</h2><p class="meta">Both designs use the same queue, profiles and settings.</p><div id="design-choice" role="group" aria-label="Design"><button type="button" data-design="list">New</button><button type="button" data-design="classic">Classic</button></div><h2>Display</h2><div id="theme-presets" class="theme-presets"></div><label class="check"><input id="pref-compact" type="checkbox">Compact queue</label><label class="check"><input id="pref-reducedMotion" type="checkbox">Reduce animations and motion</label></section>
+        <section class="setup-card" data-settings-panel="appearance" hidden><h2>Design</h2><p class="meta">Every design uses the same queue, profiles and settings.</p><div id="design-choice" role="group" aria-label="Design"><button type="button" data-design="list">New</button><button type="button" data-design="classic">Classic</button><button type="button" data-design="receiver">Receiver</button><button type="button" data-design="glass">Glass</button></div><h2>Display</h2><div id="theme-presets" class="theme-presets"></div><label class="check"><input id="pref-compact" type="checkbox">Compact queue</label><label class="check"><input id="pref-reducedMotion" type="checkbox">Reduce animations and motion</label></section>
         <section class="setup-card" data-settings-panel="performance" hidden>
           <h2>Speed</h2><label>Movies at once<select id="pref-parallelJobs"><option value="0">Automatic</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
           <p class="meta">Automatic uses more on faster computers. Hard disks and network drives convert one movie at a time, because several at once would slow them down.</p>
@@ -217,6 +225,7 @@
   <script src="pages.js"></script>
   <script src="windows-desktop.js"></script>
   <script src="batch.js"></script>
+  <script src="receiver.js"></script>
   <script src="list-design.js"></script>
 </body>
 </html>

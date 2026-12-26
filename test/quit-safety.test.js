@@ -115,7 +115,7 @@ test('publication persistence failure preserves verified media and stops finaliz
   let handler, savedPublication = false;
   const updates = [];
   const item = { id: 'job', status: 'Ready', plan: { needsConversion: true, tracks: [] } };
-  const context = vm.createContext({ outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
+  const context = vm.createContext({ finishedSummary: require('../src/finished-summary').finishedSummary, outputState: async () => 'valid', failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
     handle: (_channel, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     settings: {}, outputDirectory: '/output', resumeQueue() {}, AbortController, performance,
     preferences: { statsEnabled: false }, items: new Map([['job', item]]), isQueuePaused: false,

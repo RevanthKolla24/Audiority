@@ -202,19 +202,23 @@ test('automatic classification uses decoder IDs and keeps hybrid WavPack uncerta
   assert.equal(classify({ codec_name: 'wavpack' }), 'unknown');
 });
 
-test('saved folder separators agree in forecasts and actual output paths', async t => {
-  const { resolveOutputDirectory } = require('../src/imports');
-  const root = await fs.realpath(await temp(t));
+test('folder names agree in forecasts and actual output paths, and never leave the output folder', async t => {
+  const { resolveOutputDirectory, outputFolderParts } = require('../src/imports');
+  const root = await fs.realpath(await temp(t)), windows = process.platform === 'win32';
   const preview = relativeDirectory => previewBatch([{ id:'a', name:'film.mkv', relativeDirectory, status:'Ready', plan:{ needsConversion:true, tracks:[] } }], root, { ...preferencesDefaults(), preserveFolders:true });
-  for (const relative of ['Show\\Season 1','Show/Season 1']) {
-    const dir = path.join(root, 'Show','Season 1');
+  // Finder shows "A:B" as "A/B". Windows allows neither character in a name.
+  const allowed = [['Show/Season 1', ['Show', 'Season 1']], ...(windows ? [['Show\\Season 1', ['Show', 'Season 1']]] : [['A:B Tests/AC\\DC', ['A:B Tests', 'AC\\DC']]])];
+  for (const [relative, parts] of allowed) {
+    const dir = path.join(root, ...parts);
     assert.equal(path.dirname((await preview(relative)).rows[0].destination), dir);
     assert.equal(await resolveOutputDirectory(root, relative), dir);
   }
-  for (const relative of ['C:\\outside', 'Show\\..\\other', '\\\\server\\share']) {
+  for (const relative of ['/outside', 'Show/../other', ...(windows ? ['C:\\outside', 'Show\\..\\other', '\\\\server\\share'] : [])]) {
     await assert.rejects(preview(relative), /Unsafe/);
     await assert.rejects(resolveOutputDirectory(root, relative), /Unsafe/);
   }
+  for (const relative of ['C:\\outside', 'C:outside', 'Show\\..\\other', '\\\\server\\share']) assert.throws(() => outputFolderParts(relative, 'win32'), /Unsafe/);
+  assert.deepEqual(outputFolderParts('Show\\Season 1/Extras', 'win32'), ['Show', 'Season 1', 'Extras']);
 });
 
 test('Windows namespaces attachment filenames without rewriting metadata', () => {

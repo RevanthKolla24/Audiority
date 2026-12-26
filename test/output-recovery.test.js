@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const vm = require('node:vm');
 const { sourceIdentity, validOutput, outputState } = require('../src/source-safety');
+const { snapshotQueue } = require('../src/queue-writer');
 const { validateQueue, saveQueue, loadQueue, cleanupOrphanedTempFiles, cleanupInterrupted } = require('../src/app-state');
 
 test('restart cleanup refreshes identities only for verified hard-linked outputs', async () => {
@@ -120,5 +121,38 @@ test('both recovery branches reject missing, empty, directory, symlink and repla
     const queue = { version: 1, items: [{ id: 'one', file: output, status: 'Complete', output, outputSnapshot: snapshot }] };
     assert.deepEqual(validateQueue(queue).items[0].outputSnapshot, snapshot);
     assert.throws(() => validateQueue({ ...queue, items: [{ ...queue.items[0], outputSnapshot: { size: 1 } }] }), /identity/);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('a finished job survives a file detail change, but not a content change', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-details-'));
+  try {
+    const output = path.join(dir, 'output.mkv'); await fs.writeFile(output, 'verified output');
+    const snapshot = await sourceIdentity(output), stat = await fs.lstat(output);
+    // A Finder tag or permission change moves only ctime; a remounted drive can change dev.
+    const seen = change => ({ lstat: async () => Object.assign(Object.create(stat), change) });
+    assert.equal(await outputState(output, snapshot, seen({ ctimeMs: stat.ctimeMs + 5000, dev: stat.dev + 1 })), 'valid');
+    for (const change of [{ size: stat.size + 1 }, { mtimeMs: stat.mtimeMs + 5000 }, { ino: stat.ino + 100000 }]) assert.equal(await outputState(output, snapshot, seen(change)), 'invalid');
+    // Moving an original to the Trash still needs an exact match.
+    assert.equal(await validOutput(output, snapshot), true);
+    assert.equal(await validOutput(output, { ...snapshot, ctimeMs: snapshot.ctimeMs - 5000 }), false);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('finished jobs keep their track details after a restart, and damaged details cost nothing else', async () => {
+  const { finishedSummary } = require('../src/finished-summary');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-finished-'));
+  try {
+    const track = { index: 1, action: 'encode', codec: 'ac3', layout: '5.1(side)', channels: 6, sourceFormat: 'dts', sourceLayout: '7.1', sourceChannels: 8, language: 'eng', keepOriginal: true, reason: 'x'.repeat(5000), bitrate: '640k' };
+    const item = { id: 'a', file: path.join(dir, 'a.mkv'), output: path.join(dir, 'b.mkv'), status: 'Complete', size: 5, duration: 9, plan: { tracks: [track] } };
+    item.finished = finishedSummary(item);
+    const job = async change => { await saveQueue(dir, snapshotQueue(new Map([['a', { ...item, ...change }]]))); return (await loadQueue(dir)).state.items[0]; };
+    const { bitrate: _bitrate, ...shown } = track;
+    assert.deepEqual((await job()).finished, { size: 5, duration: 9, tracks: [{ ...shown, reason: 'x'.repeat(1000) }] });
+    assert.equal((await job({ output: '' })).finished, undefined);
+    for (const finished of ['bad', { size: -1, duration: 0, tracks: [] }, { size: 1, duration: 1, tracks: [null] }, { size: 1, duration: 1, tracks: [{ action: 'delete', codec: 'ac3', index: 0 }] }]) {
+      const restored = await job({ finished });
+      assert.equal(restored.finished, undefined); assert.equal(restored.output, item.output);
+    }
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });

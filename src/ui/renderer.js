@@ -194,7 +194,7 @@ function itemWarnings(item) {
   const planned = new Set(item.outputPreview ? (item.tracks || []).filter(t => t.blocked || t.warning && t.action === 'copy').map(t => t.reason) : []);
   return (item.warnings || []).filter(warning => !profileWarningSet.has(warning) && !planned.has(warning));
 }
-// Errors, recovery actions and warnings for one job, shared by both designs.
+// Errors, recovery actions and warnings for one job, shared by every design.
 function messageNodes(item, warnings) {
   const region = document.createDocumentFragment();
   const choice = (text, name, retry) => {
@@ -503,6 +503,7 @@ api.onUpdate(update => {
   }
   if (update.type === 'queue-warning') $('message').textContent = update.message;
   if (update.type === 'item') items.set(update.item.id, update.item);
+  if (update.type === 'item-removed') { items.delete(update.id); selectedJobs.delete(update.id); expandedTracks.delete(update.id); }
   if (update.type === 'status' && items.has(update.id)) Object.assign(items.get(update.id), update);
   if (update.type === 'status' && ['Converting', 'Verifying', 'Publishing'].includes(update.status)) {
     patchProgress(update);

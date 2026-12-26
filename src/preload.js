@@ -12,7 +12,7 @@ const invoke = (...args) => ipcRenderer.invoke(...args).catch(error => {
 });
 contextBridge.exposeInMainWorld('audiority', {
   platform: process.platform,
-  design: process.argv.includes('--audiority-design=classic') ? 'classic' : 'list',
+  design: process.argv.find(value => value.startsWith('--audiority-design='))?.split('=')[1] || 'list',
   insetTitle: process.argv.includes('--audiority-inset-title'),
   getStartupState: () => invoke('get-startup-state'),
   getSetup: () => invoke('get-setup'),

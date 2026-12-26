@@ -83,6 +83,13 @@ test('design choice keeps its own default colors, never replaces a chosen theme,
   assert.deepEqual(mutateThemes(classic, { type: 'design', design: 'list' }), start);
   const chosen = mutateThemes(start, { type: 'select', id: 'graphite' });
   assert.equal(mutateThemes(chosen, { type: 'design', design: 'classic' }).activeId, 'graphite');
+  // Receiver and Glass bring their own colors and give the previous ones back.
+  for (const design of ['receiver', 'glass']) {
+    const next = mutateThemes(start, { type: 'design', design });
+    assert.deepEqual([next.design, next.activeId], [design, design]);
+    assert.equal(mutateThemes(next, { type: 'design', design: 'classic' }).activeId, 'warm-light');
+    assert.equal(mutateThemes(chosen, { type: 'design', design }).activeId, 'graphite');
+  }
   assert.throws(() => mutateThemes(start, { type: 'design', design: 'other' }), /design/);
   assert.throws(() => mutateThemes(start, { type: 'design' }), /design/);
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-design-'));
@@ -92,6 +99,10 @@ test('design choice keeps its own default colors, never replaces a chosen theme,
       await fs.writeFile(path.join(directory, 'appearance.json'), JSON.stringify({ version: 1, activeId: saved, custom: [] }));
       const { state, warning } = await loadThemes(directory);
       assert.deepEqual([state.design, state.activeId, warning], ['list', expected, '']);
+    }
+    for (const design of ['receiver', 'glass']) {
+      await saveThemes(directory, mutateThemes(start, { type: 'design', design }));
+      assert.equal((await loadThemes(directory)).state.design, design);
     }
     // Picking Warm Light in the new design is a real choice and survives a restart.
     await saveThemes(directory, mutateThemes(start, { type: 'select', id: 'warm-light' }));

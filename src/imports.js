@@ -95,10 +95,12 @@ async function* discoverMedia(paths, { outputDirectory = '', outputSuffix = '.au
   for (const file of paths) yield* visit(path.resolve(file), '', true);
   progress();
 }
-// Saved queues can use either platform's separators.
-function outputFolderParts(relative) {
-  if (typeof relative !== 'string' || path.win32.parse(relative).root) throw new Error('Unsafe output folder path.');
-  const parts = relative.split(/[\\/]/).filter(Boolean);
+// Windows accepts both separators. On a Mac, ":" and "\" are ordinary characters in a folder
+// name: Finder shows "A:B" as "A/B".
+function outputFolderParts(relative, platform = process.platform) {
+  const windows = platform === 'win32';
+  if (typeof relative !== 'string' || (windows ? path.win32 : path.posix).parse(relative).root) throw new Error('Unsafe output folder path.');
+  const parts = relative.split(windows ? /[\\/]/ : '/').filter(Boolean);
   if (parts.includes('..')) throw new Error('Unsafe output folder path.');
   return parts;
 }

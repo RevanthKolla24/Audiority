@@ -35,7 +35,7 @@ app.on('browser-window-created', (_event, window) => {
   const key = (name, extra = '') => run(`void document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true, cancelable: true${extra} }))`);
   // Names every control outside the window, so a failure on another system explains itself.
   const outside = `[...(document.documentElement.scrollWidth > innerWidth + 1 ? ['page is ' + document.documentElement.scrollWidth + ' wide in ' + innerWidth] : []),
-    ...[...document.querySelectorAll('#list-tools button, #list-menu > summary, #start, #folder, #inspector select')].filter(node => node.checkVisibility({ contentVisibilityAuto: true })).map(node => [node.id || node.textContent.slice(0, 20), node.getBoundingClientRect()])
+    ...[...document.querySelectorAll('#list-tools button, #list-menu > summary, #start, #folder, #inspector select, #library-nav button, #deck button, #inspector .track-choice button, #profile-picker, #import-files')].filter(node => node.checkVisibility({ contentVisibilityAuto: true })).map(node => [node.id || node.textContent.slice(0, 20), node.getBoundingClientRect()])
       .filter(([, box]) => box.left < -1 || box.right > innerWidth + 1).map(([name, box]) => name + ' ' + Math.round(box.left) + '–' + Math.round(box.right) + ' in ' + innerWidth)]`;
   window.webContents.once('did-finish-load', async () => {
     try {
@@ -89,14 +89,18 @@ app.on('browser-window-created', (_event, window) => {
       // The smallest allowed window is the hardest case, and smaller displays start there.
       const size = window.getSize(); window.setSize(960, 680);
       await check(`$('import-folder').offsetParent !== null`);
-      for (const zoom of [1, 1.5, 2, 3]) {
-        window.webContents.setZoomFactor(zoom); await new Promise(resolve => setTimeout(resolve, 150));
-        for (const open of [false, true]) {
-          await run(`$('list-menu').open = ${open}`);
-          assert.deepEqual(await run(outside), [], `Controls leave the window at ${zoom * 100}% zoom, menu ${open ? 'open' : 'closed'}`);
+      for (const design of ['receiver', 'glass', 'list']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        await check(`document.documentElement.dataset.design === '${design}' && $('list').tBodies[0].rows.length === 4 && $('inspector').textContent.includes('Audio tracks')`);
+        for (const zoom of [1, 1.5, 2, 3]) {
+          window.webContents.setZoomFactor(zoom); await new Promise(resolve => setTimeout(resolve, 150));
+          for (const open of [false, true]) {
+            await run(`$('list-menu').open = ${open}`);
+            assert.deepEqual(await run(outside), [], `${design}: controls leave the window at ${zoom * 100}% zoom, menu ${open ? 'open' : 'closed'}`);
+          }
         }
+        window.webContents.setZoomFactor(1);
       }
-      window.webContents.setZoomFactor(1);
       await run(`$('list-menu').open = false`); window.setSize(...size);
 
       // Classic and back: same queue, shared controls return to their places.
@@ -127,6 +131,19 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(fs.readdirSync(output).length, 3);
       assert.equal(files.every(file => fs.existsSync(file)), true);
 
+      // Tab reaches the movies on every page, and Delete never removes one that is out of sight.
+      await run(`{ window.realJobs = new Map(items); const [job] = items.values(); for (let i = 0; i < 250; i++) items.set('page-' + i, { ...job, id: 'page-' + i, name: 'Paged ' + i + '.mkv', output: '', status: 'Ready' }); document.querySelector('[data-view=queue]').click(); }`);
+      await waitFor(`$('list').tBodies[0].rows.length === 200 && $('list').tBodies[0].querySelectorAll('[tabindex="0"]').length === 1`);
+      await run(`$('list-pages').children[2].click()`);
+      await check(`$('list').tBodies[0].rows.length === items.size - 200 - [...items.values()].filter(item => item.output).length && $('list').tBodies[0].querySelectorAll('[tabindex="0"]').length === 1 && $('list').tBodies[0].rows[0].tabIndex === 0`);
+      await run(`$('list').tBodies[0].rows[0].focus()`); await key('Delete');
+      await check(`items.size === 250 + realJobs.size && $('message').textContent === ''`);
+      await key('ArrowDown');
+      await check(`listActiveId === $('list').tBodies[0].rows[0].dataset.id`);
+      // Finished movies saved by an older version have no track details, so none are claimed.
+      await check(`newAudio({ output: '/a.mkv', tracks: [] }) === '' && changeCount({ output: '/a.mkv', tracks: [] }) === ''`);
+      await run(`{ items.clear(); for (const [id, job] of realJobs) items.set(id, job); listPage = 0; render(); }`);
+
       // A file cut short in the middle fails with a plain explanation and converts once the user agrees.
       const whole = movie('Cut Short.mkv', [6, 'dca', 'eng']); fs.truncateSync(whole, Math.floor(fs.statSync(whole).size * .7));
       picked = [whole]; await run('api.pickFiles()');
@@ -148,7 +165,7 @@ app.on('browser-window-created', (_event, window) => {
       await run(`{ const old = $('inspector').querySelector('.export-failure-report'); old.replaceWith(old.cloneNode(true)); $('diagnostic-close').click(); }`);
       await waitFor(`document.activeElement.matches('#inspector .export-failure-report')`);
       assert.deepEqual(errors, []);
-      console.log('List design smoke test passed: rows, keyboard, track choices, search, menu, zoom, Classic switch, conversion, removal and a damaged file.');
+      console.log('List design smoke test passed: rows, keyboard, track choices, search, menu, zoom, design switches, conversion, removal and a damaged file.');
       clearTimeout(timeout); app.exit(0);
     } catch (error) { console.error(error, errors); clearTimeout(timeout); app.exit(1); }
   });

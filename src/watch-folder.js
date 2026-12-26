@@ -26,7 +26,7 @@ class WatchFolder {
       const stamp = `${info.size}:${info.mtimeMs}`;
       current.set(key, stamp);
       // Show and season folders are kept, but not the name of the watched folder itself.
-      if (info.size > 0 && this.previous.get(key) === stamp && this.added.get(key) !== stamp) ready.push({ file: candidate.file, relativeDirectory: candidate.relativeDirectory.split(path.sep).slice(1).join(path.sep) });
+      if (info.size > 0 && this.previous.get(key) === stamp && this.added.get(key) !== stamp) ready.push({ file: candidate.file, relativeDirectory: candidate.relativeDirectory.split(path.sep).slice(1).join(path.sep), changed: this.added.has(key) });
     }
     // Converted files are recognized by their name, so remember them before that name setting changes.
     for (const file of outputs) {
@@ -42,6 +42,8 @@ class WatchFolder {
   mark(files) {
     for (const file of files) { const key = fileKey(file), stamp = this.previous.get(key); if (stamp) this.added.set(key, stamp); }
   }
+  // Queued files keep the version they were added with, so a change is still noticed once it is stable.
+  markQueued(files) { this.mark(files.filter(file => !this.added.has(fileKey(file)))); }
   // Saved between launches, so movies that were converted and cleared do not come back.
   memory(folder) { return { version: 1, folder, added: Object.fromEntries(this.added) }; }
   restore(memory, folder) { if (memory.folder === folder) this.added = new Map(Object.entries(memory.added)); }
