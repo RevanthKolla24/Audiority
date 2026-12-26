@@ -104,7 +104,10 @@ function outputFolderParts(relative) {
 }
 async function resolveOutputDirectory(base, relative = '') {
   const parts = outputFolderParts(relative);
-  const root = await fs.realpath(base);
+  const root = await fs.realpath(base).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    throw Object.assign(new Error('The output folder can’t be found. Reconnect its drive or choose another folder, then try again.', { cause: error }), { code: 'ENOENT' });
+  });
   let current = root;
   for (const part of parts) {
     current = path.join(current, part);

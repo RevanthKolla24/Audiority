@@ -102,3 +102,8 @@ test('the tray shows what is happening and offers only what works', () => {
   menu.find(entry => /Pause/.test(entry.label)).click(); state.running = false; background.refresh(); assert.equal(tray.tip, 'Audiority: Finished'); assert.equal(tray.title, ''); assert.equal(menu.some(entry => /Pause|Resume/.test(entry.label)), false);
   menu.find(entry => /^Open/.test(entry.label)).click(); background.stop(); assert.equal(background.active, false); assert.deepEqual(calls, [true, 'open', 'destroy']);
 });
+
+test('a missing output folder is explained in plain words', async () => {
+  const { resolveOutputDirectory } = require('../src/imports');
+  await assert.rejects(resolveOutputDirectory(path.join(__dirname, 'no-such-folder')), error => /output folder can’t be found/.test(error.message) && error.code === 'ENOENT');
+});
