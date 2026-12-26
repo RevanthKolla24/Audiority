@@ -21,9 +21,10 @@ async function trashOriginal(item, result, { enabled, signal, trashItem }) {
   if (item.persistencePending || item.publicationPending || item.publicationIntent || item.outputUnavailable) return ['Original retained: output publication or recovery persistence is incomplete.'];
   if ((result.sidecars || []).length < (item.sidecars || []).length) return ['Original retained: not all external subtitles were copied successfully.'];
   try {
-    const source = await fs.lstat(item.file);
-    const output = await fs.lstat(result.output);
-    if (!source.isFile() || source.isSymbolicLink() || !output.isFile() || output.isSymbolicLink() || output.size === 0) throw new Error('Source/output is not a safe regular file.');
+    // Windows file IDs can exceed what a plain number holds, so two files could look like one.
+    const source = await fs.lstat(item.file, { bigint: true });
+    const output = await fs.lstat(result.output, { bigint: true });
+    if (!source.isFile() || source.isSymbolicLink() || !output.isFile() || output.isSymbolicLink() || output.size === 0n) throw new Error('Source/output is not a safe regular file.');
     if (await fs.realpath(item.file) === await fs.realpath(result.output) || (source.dev === output.dev && source.ino === output.ino)) throw new Error('Source and output refer to the same file.');
     if (!sameSource(result.sourceSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed since conversion or its identity was not recorded.');
     if (!result.outputSnapshot || !await validOutput(result.output, result.outputSnapshot)) throw new Error('Verified media output changed or its identity was not recorded.');

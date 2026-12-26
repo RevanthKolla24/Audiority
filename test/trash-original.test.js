@@ -103,3 +103,23 @@ test('auto-trash retains changed media, changed subtitles and unverified subtitl
     }
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+test('auto-trash tells apart files whose large Windows IDs round to the same number', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-trash-ids-'));
+  try {
+    const file = path.join(dir, 'original.mkv'), output = path.join(dir, 'converted.mkv');
+    await fs.writeFile(file, 'original'); await fs.writeFile(output, 'verified output');
+    const ids = new Map([[file, 2n ** 53n], [output, 2n ** 53n + 1n]]), lstat = fs.lstat;
+    t.mock.method(fs, 'lstat', async (target, options) => {
+      const stat = await lstat(target, options), id = ids.get(target);
+      if (id) stat.ino = options?.bigint ? id : Number(id);
+      return stat;
+    });
+    const result = { output, sidecars: [], sourceSnapshot: await sourceIdentity(file), outputSnapshot: await sourceIdentity(output) }, calls = [];
+    const options = { enabled: true, trashItem: async target => { calls.push(target); } };
+    assert.deepEqual(await trashOriginal({ file }, result, options), []);
+    assert.deepEqual(calls, [file]);
+    ids.set(output, ids.get(file));
+    assert.match((await trashOriginal({ file }, result, options))[0], /same file/);
+    assert.equal(calls.length, 1);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
