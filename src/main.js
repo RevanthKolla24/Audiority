@@ -6,7 +6,11 @@ const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImag
 const { autoUpdater } = require('electron-updater');
 const { startUpdates } = require('./updates');
 let stopUpdates = () => {};
-if (process.platform === 'win32') app.setAppUserModelId('app.audiority.desktop');
+if (process.platform === 'win32') {
+  app.setAppUserModelId('app.audiority.desktop');
+  // A fixed ID lets Windows find Audiority again from a notification it kept.
+  app.setToastActivatorCLSID('{EBC5C51E-A78F-4A6F-8CE5-CD4883E34B0C}');
+}
 // Only the owning instance may sweep temporary outputs or write queue state.
 const ownsInstance = app.requestSingleInstanceLock();
 const { runsFromDiskImage, offerInstall } = require('./mac-install');
@@ -345,7 +349,8 @@ app.whenReady().then(async () => {
     const { maximized: _maximized, ...windowOptions } = geometry;
     // The window frame is fixed at creation; both designs lay out correctly in either frame.
     const insetTitle = process.platform === 'darwin' && appearance.design === 'list';
-    window = new BrowserWindow({ icon: appIcon, ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 } } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    // Windows takes the app's own icon, which has a sharp version for each size.
+    window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 } } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     if (process.platform === 'win32') {
       const runtime = windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
       window.on('closed', () => runtime.dispose());
@@ -390,6 +395,8 @@ app.whenReady().then(async () => {
     state: () => ({ running, importing, paused: isQueuePaused, watching: preferences.watchEnabled, jobs: items.values() }) });
   app.on('activate', () => { if (!window || window.isDestroyed()) openWindow(); });
   await createWindow();
+  // Clicks in the Windows notification list arrive here, after the notification itself is gone.
+  if (process.platform === 'win32') Notification.handleActivation(() => openWindow());
   Menu.setApplicationMenu(Menu.buildFromTemplate(require('./app-menu').appMenu(command => window.isDestroyed() ? openWindow() : send('desktop-command', { command }))));
   handle('get-startup-state', () => startupState);
   handle('pick-files', async () => {
@@ -1042,7 +1049,7 @@ app.on('before-quit', event => {
   event.preventDefault();
   if (queueQuitPending) return;
   if (running || importing || sampleController) {
-    const choice = dialog.showMessageBoxSync({ type: 'question', buttons: ['Keep working', 'Cancel and quit'], defaultId: 0, cancelId: 0, message: 'Work is in progress. Cancel and quit?', detail: 'The queue will be saved. Interrupted conversions restart from the beginning.' });
+    const choice = dialog.showMessageBoxSync({ title: 'Audiority', type: 'question', buttons: ['Keep working', 'Cancel and quit'], defaultId: 0, cancelId: 0, message: 'Work is in progress. Cancel and quit?', detail: 'The queue will be saved. Interrupted conversions restart from the beginning.' });
     if (choice !== 1) return;
   }
   queueQuitPending = true;
@@ -1063,7 +1070,7 @@ app.on('before-quit', event => {
       queueQuitPending = false;
       watchStopping = false;
       scheduleWatchFolder();
-      dialog.showMessageBoxSync({ type: 'error', message: 'Queue Save Failed', detail: 'Could not save your queue before quitting! Check your disk space or permissions.\n\nError: ' + error.message });
+      dialog.showMessageBoxSync({ title: 'Audiority', type: 'error', message: 'Queue Save Failed', detail: 'Could not save your queue before quitting! Check your disk space or permissions.\n\nError: ' + error.message });
     }
   })();
 });
