@@ -16,7 +16,7 @@ const builtins = [
   { id: 'high-contrast', name: 'High Contrast', mode: 'dark', colors: palette(['#000000','#101010','#000000','#ffffff','#dddddd','#ffff66','#000000','#999999','#303030','#ffdd88','#221800','#ffbbaa','#221000']) }
 ];
 // Each design has its own default colors. Switching design swaps only these two.
-const designThemes = { list: 'clean-light', classic: 'warm-light' };
+const designThemes = { list: 'clean-light', classic: 'warm-light', receiver: 'receiver', glass: 'glass' };
 const extras = [
   ['clean-light', 'Clean Light', 'light', '#ffffff', '#ffffff', '#eceef1', '#1d1d1f', '#55565c', '#0a5fd1'],
   ['paper', 'Paper', 'light', '#f4f6f8', '#ffffff', '#e8edf1', '#24313a', '#53616c', '#31546b'],
@@ -34,6 +34,10 @@ for (const [id, name, mode, background, surface, sidebar, text, muted, accent] o
   builtins.push({ id, name, mode, colors: { ...base.colors, background, surface, sidebar, text, muted, accent, accentText: mode === 'light' ? '#ffffff' : '#182019', border: mode === 'light' ? '#c4c7ca' : '#52605d', hover: sidebar } });
 }
 Object.assign(builtins.find(theme => theme.id === 'clean-light').colors, { border: '#d4d6db', hover: '#e3e5ea' });
+builtins.push(
+  { id: 'receiver', name: 'Receiver', mode: 'dark', colors: palette(['#202528','#191d1e','#2b3134','#eef1f1','#a9b2b4','#a6f0dc','#0d1715','#3b4245','#2d3437','#e8bf7e','#392e20','#ffb1a5','#402722']) },
+  { id: 'glass', name: 'Glass', mode: 'light', colors: palette(['#f1f8fa','#ffffff','#e3eff3','#14252b','#3a4f59','#14252b','#ffffff','#b9c8cd','#e6eff2','#7a4e12','#fbf0dc','#9c3326','#fae4de']) }
+);
 // Validate theme: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateTheme(value) {
   if (!value || value.version !== 1 || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 80 || !['light','dark'].includes(value.mode)) throw new Error('Invalid theme: use version 1, a name (1–80 characters), and light/dark mode.');
@@ -106,4 +110,4 @@ function contrast(a, b) {
   };
   const x = luminance(a), y = luminance(b); return (Math.max(x,y) + 0.05) / (Math.min(x,y) + 0.05);
 }
-module.exports = { builtins, tokenNames, defaults, validateTheme, validateState, mutateThemes, loadThemes, saveThemes, contrast };
+module.exports = { builtins, designThemes, tokenNames, defaults, validateTheme, validateState, mutateThemes, loadThemes, saveThemes, contrast };

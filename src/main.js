@@ -101,7 +101,7 @@ async function pollWatchFolder() {
     }
   } finally { watchBusy = false; }
 }
-const { builtins, tokenNames, loadThemes, saveThemes, mutateThemes, validateTheme } = require('./themes');
+const { builtins, designThemes, tokenNames, loadThemes, saveThemes, mutateThemes, validateTheme } = require('./themes');
 const { preferencesDefaults, validatePreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
 let preferences = preferencesDefaults(), stats = statsDefaults(), preferencesWarning = '', statsWarning = '', appStateBusy = false;
 
@@ -343,14 +343,17 @@ app.whenReady().then(async () => {
     }
   }
   // Isolation keeps preload privileges separate; sandbox and no Node integration restrict UI code.
+  // Glass floats its sidebar inside the window, so the window buttons move in with it.
+  let insetWindow = false;
+  const windowButtons = () => appearance.design === 'glass' ? { x: 30, y: 30 } : { x: 18, y: 19 };
   async function createWindow() {
     const savedWindow = process.platform === 'win32' ? await loadWindowState(app.getPath('userData')) : null;
     const geometry = process.platform === 'win32' ? windowGeometry(savedWindow, [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter(display => display.id !== screen.getPrimaryDisplay().id)]) : { width: 1240, height: 850, minWidth: 960, minHeight: 680 };
     const { maximized: _maximized, ...windowOptions } = geometry;
-    // The window frame is fixed at creation; both designs lay out correctly in either frame.
-    const insetTitle = process.platform === 'darwin' && appearance.design === 'list';
+    // The window frame is fixed at creation; every design lays out correctly in either frame.
+    const insetTitle = insetWindow = process.platform === 'darwin' && appearance.design !== 'classic';
     // Windows takes the app's own icon, which has a sharp version for each size.
-    window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 } } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: windowButtons() } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     if (process.platform === 'win32') {
       const runtime = windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
       window.on('closed', () => runtime.dispose());
@@ -519,7 +522,7 @@ app.whenReady().then(async () => {
     if (!selection.canceled) await fs.writeFile(selection.filePath, JSON.stringify(snapshot.report, null, 2), { mode: 0o600 });
     return { saved: !selection.canceled };
   });
-  const appearanceState = () => ({ state: appearance, builtins, tokenNames, warning: appearanceWarning });
+  const appearanceState = () => ({ state: appearance, builtins, designThemes, tokenNames, warning: appearanceWarning });
   handle('get-appearance', appearanceState);
   handle('theme-operation', async action => {
     if (appearanceBusy) throw new Error('Wait for the previous appearance change.');
@@ -537,7 +540,10 @@ app.whenReady().then(async () => {
         if (!theme) throw new Error('Theme not found.');
         const selection = await dialog.showSaveDialog(window, { defaultPath: `${theme.name.replace(/[^a-zA-Z0-9 -]/g, '') || 'theme'}.json`, filters: [{ name: 'Audiority theme', extensions: ['json'] }] });
         if (!selection.canceled) await fs.writeFile(selection.filePath, JSON.stringify(validateTheme({ ...theme, version: 1 }), null, 2));
-      } else appearance = await saveThemes(app.getPath('userData'), mutateThemes(appearance, action));
+      } else {
+        appearance = await saveThemes(app.getPath('userData'), mutateThemes(appearance, action));
+        if (process.platform === 'darwin' && action.type === 'design' && insetWindow) window.setWindowButtonPosition(windowButtons());
+      }
       return appearanceState();
     } finally { appearanceBusy = false; }
   });

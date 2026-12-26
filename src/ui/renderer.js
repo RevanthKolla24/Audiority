@@ -194,7 +194,7 @@ function itemWarnings(item) {
   const planned = new Set(item.outputPreview ? (item.tracks || []).filter(t => t.blocked || t.warning && t.action === 'copy').map(t => t.reason) : []);
   return (item.warnings || []).filter(warning => !profileWarningSet.has(warning) && !planned.has(warning));
 }
-// Errors, recovery actions and warnings for one job, shared by both designs.
+// Errors, recovery actions and warnings for one job, shared by every design.
 function messageNodes(item, warnings) {
   const region = document.createDocumentFragment();
   const choice = (text, name, retry) => {

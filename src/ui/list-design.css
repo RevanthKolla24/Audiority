@@ -1,13 +1,13 @@
-/* New design. Every rule is scoped so Classic keeps its own layout. */
-html:not([data-design=list]) .list-only { display: none !important; }
+/* New design, and the shared base for Receiver and Glass. Every rule is scoped so Classic keeps its own layout. */
+html:not([data-layout=list]) .list-only { display: none !important; }
 #design-choice { display: flex; gap: 8px; margin: 8px 0 20px; }
 #design-choice button { min-width: 110px; }
 #design-choice button[aria-pressed=true] { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); font-weight: 600; }
-html[data-inset-title]:not([data-design=list]) body .sidebar { padding-top: 48px; }
+html[data-inset-title]:not([data-layout=list]) body .sidebar { padding-top: 48px; }
 html[data-inset-title] :is(.sidebar, main > header) { -webkit-app-region: drag; }
 html[data-inset-title] :is(button, input, select, summary, details) { -webkit-app-region: no-drag; }
 
-html:root[data-design=list][data-platform] body {
+html:root[data-layout=list][data-platform] body {
   display: grid; grid-template-columns: 208px minmax(0, 1fr); height: 100vh; overflow: hidden; font-size: 14px;
 
   button, select, input:not([type=checkbox], [type=color]) { min-height: 32px; font-size: 14px; border-radius: 7px; }
@@ -144,10 +144,10 @@ html:root[data-design=list][data-platform] body {
   .settings-save-bar { padding: 12px 0; }
   .settings-explanation, #settings-page details { border: 0; padding: 0; }
 }
-html:root[data-design=list][data-platform][data-inset-title] body .sidebar { padding-top: 52px; }
-html:root[data-design=list][data-platform].compact body #list tbody > tr > * { padding-block: 5px; }
+html:root[data-layout=list][data-platform][data-inset-title] body .sidebar { padding-top: 52px; }
+html:root[data-layout=list][data-platform].compact body #list tbody > tr > * { padding-block: 5px; }
 @media (max-width: 1080px) {
-  html:root[data-design=list][data-platform] body {
+  html:root[data-layout=list][data-platform] body {
     grid-template-columns: 176px minmax(0, 1fr);
     main.with-inspector { padding-right: 256px; }
     #inspector { width: 256px; padding: 16px 14px; }
@@ -159,7 +159,7 @@ html:root[data-design=list][data-platform].compact body #list tbody > tr > * { p
 }
 /* Large text or browser zoom: stack the panel under the list and let the page scroll. */
 @media (max-width: 800px) {
-  html:root[data-design=list][data-platform] body {
+  html:root[data-layout=list][data-platform] body {
     display: block; height: auto; overflow: auto;
     .sidebar { height: auto; }
     main { height: auto; overflow: visible; }
@@ -176,5 +176,5 @@ html:root[data-design=list][data-platform].compact body #list tbody > tr > * { p
   }
 }
 @media (forced-colors: active) {
-  html:root[data-design=list] #list tbody tr[aria-selected=true] > * { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  html:root[data-layout=list] #list tbody tr[aria-selected=true] > * { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

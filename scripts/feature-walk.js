@@ -1,4 +1,4 @@
-// Uses every feature the way a person would, in the real app and in both designs. A control only counts
+// Uses every feature the way a person would, in the real app and in every design. A control only counts
 // when it is visible and enabled. Failures are collected, so one run lists everything that is broken.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -23,7 +23,12 @@ if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
     } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
     return failed;
   };
-  Promise.all(['list', 'classic'].map(walk)).then(failures => { if (failures.some(Boolean)) process.exitCode = 1; else console.log('Feature walk passed in both designs.'); });
+  (async () => {
+    const failures = [];
+    // Two at a time: every walk converts real movies.
+    for (const pair of [['list', 'classic'], ['receiver', 'glass']]) failures.push(...await Promise.all(pair.map(walk)));
+    if (failures.some(Boolean)) process.exitCode = 1; else console.log('Feature walk passed in every design.');
+  })();
 } else runPhase();
 
 function runPhase() {
@@ -32,7 +37,7 @@ function runPhase() {
   const { execFileSync } = require('node:child_process');
   const { toolPaths } = require('../src/tools');
   const option = name => process.argv.find(value => value.startsWith(`--${name}=`)).slice(name.length + 3);
-  const root = fs.realpathSync.native(option('root')), design = option('walk'), first = option('phase') === 'first', list = design === 'list';
+  const root = fs.realpathSync.native(option('root')), design = option('walk'), first = option('phase') === 'first', list = design !== 'classic';
   const windows = process.platform === 'win32', folder = (...names) => { const made = path.join(root, ...names); fs.mkdirSync(made, { recursive: true }); return made; };
   app.setPath('userData', folder('state'));
   const media = folder('media'), out = folder('converted'), trashed = folder('trashed'), exportsFolder = folder('exports'), watched = folder('watched');
@@ -119,8 +124,8 @@ function runPhase() {
     const steps = {
       async first() {
         await feature('First launch opens on creating a profile', () => until(`!$('setup').hidden && $('workspace').hidden`));
-        if (!list) await feature('Settings > Appearance > Classic switches the design', async () => {
-          await settings('appearance'); await press('[data-design=classic]'); await until(`document.documentElement.dataset.design === 'classic'`); await press('#nav-queue');
+        if (design !== 'list') await feature('Settings > Appearance switches the design', async () => {
+          await settings('appearance'); await press(`[data-design=${design}]`); await until(`!themePending && document.documentElement.dataset.design === '${design}'`); await press('#nav-queue');
         });
         await feature('The first question sets up a profile, or steps aside', async () => {
           await until(`$('quick-answers').children.length === 6 && !$('profile-name').checkVisibility() && !$('setup-save').checkVisibility()`);
@@ -196,7 +201,9 @@ function runPhase() {
         await feature('Leave one track alone, then follow the profile again', async () => {
           const place = await open('Loose.mkv'), index = await run(`${job('Loose.mkv')}.tracks[0].index`);
           const toggle = async keep => {
-            if (list) await run(`void (node => { node.value = '${keep ? 'keep' : 'profile'}'; node.dispatchEvent(new Event('change', { bubbles: true })); })($('inspector').querySelector('select[data-track="${index}"]'))`);
+            const button = { receiver: '#deck-dial', glass: '#inspector' }[design];
+            if (button) await press(`${button} [data-choice=${keep ? 'keep' : 'profile'}]`);
+            else if (list) await run(`void (node => { node.value = '${keep ? 'keep' : 'profile'}'; node.dispatchEvent(new Event('change', { bubbles: true })); })($('inspector').querySelector('select[data-track="${index}"]'))`);
             else { await open('Loose.mkv'); await press(`${place} .copy-only`); }
             await until(`!!${job('Loose.mkv')}.tracks[0].copyOnly === ${keep}`);
           };
@@ -331,10 +338,10 @@ function runPhase() {
           saveTo = path.join(exportsFolder, 'theme.json'); await press('#theme-export'); await until('!themePending'); assert.equal(JSON.parse(fs.readFileSync(saveTo, 'utf8')).name, 'Walk two');
           await press('#theme-delete'); await until(`!themePending && ![...$('theme-select').options].some(option => option.textContent === 'Walk two')`);
           picked = [saveTo]; await press('#theme-import'); await until(`!themePending && [...$('theme-select').options].some(option => option.textContent === 'Walk two')`);
-          await press('#theme-reset'); await until(`!themePending && document.documentElement.dataset.theme === '${list ? 'clean-light' : 'warm-light'}'`);
+          await press('#theme-reset'); await until(`!themePending && document.documentElement.dataset.theme === '${{ list: 'clean-light', classic: 'warm-light' }[design] || design}'`);
         });
-        await feature('Switch to the other design and back', async () => {
-          for (const next of list ? ['classic', 'list'] : ['list', 'classic']) { await press(`[data-design=${next}]`); await until(`!themePending && document.documentElement.dataset.design === '${next}'`); }
+        await feature('Switch to the other designs and back', async () => {
+          for (const next of [...['classic', 'receiver', 'list', 'glass'].filter(other => other !== design), design]) { await press(`[data-design=${next}]`); await until(`!themePending && document.documentElement.dataset.design === '${next}'`); }
         });
         await feature('Privacy: version, updates and a diagnostic export without media paths', async () => {
           await press('[data-settings=privacy]'); assert.match(await run(`$('app-version').textContent`), /Audiority \d/); assert.match(await run(`$('update-status').textContent`), /installed|Ready|up to date/);

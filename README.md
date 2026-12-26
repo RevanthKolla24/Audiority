@@ -16,7 +16,7 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 - **Efficient DTS / Dolby Digital conversion** — profile-aware decisions, compatible DTS-core extraction and PCM stereo output.
 - **DTS → Dolby Digital mode** — add AC-3 versions of DTS/DTS-HD audio without receiver setup, retain original DTS, and move a default DTS track’s default flag to its AC-3 version. Bigger layouts such as 7.1 get a 5.1 version, and the original always stays. Other audio is copied and language filtering still applies.
 - **Custom playback profiles** — save named receiver, player and connection setups with custom rules.
-- **Two designs** — a compact list with a side panel for the selected movie, or the Classic cards. Switch any time in Settings → Appearance.
+- **Four designs** — a compact list with a side panel for the selected movie, the Classic cards, a hi-fi Receiver with a display and dial, or frosted Glass panels over a landscape. Switch any time in Settings → Appearance.
 - **Custom themes** — 13 presets, custom palettes and theme-matched runtime window/Dock icons.
 - **Whole-show imports and watch folders** — recursive season discovery, deduplication and optional background MKV imports.
 - **Anime-friendly preservation** — preserve and verify ASS/SSA subtitles and embedded fonts; copy matching subtitle sidecars.
@@ -361,7 +361,7 @@ npm run test:ui
 npm audit
 ```
 
-`npm run test:features` opens the app in both designs, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
+`npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
 
 ### Conversion policy
 

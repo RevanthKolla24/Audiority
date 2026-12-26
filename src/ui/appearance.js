@@ -37,6 +37,7 @@ function applyTheme(theme) {
   for (const [name, color] of Object.entries(theme.colors)) document.documentElement.style.setProperty(`--theme-${name}`, color);
   document.documentElement.style.colorScheme = theme.mode;
   document.documentElement.dataset.theme = theme.id || 'preview';
+  document.documentElement.dataset.mode = theme.mode;
   scheduleThemeIcon(theme);
 }
 // Refresh themes: receives no explicit arguments (uses current state). Updates state or visible controls; callers use the side effect.
@@ -93,7 +94,7 @@ $('theme-edit').addEventListener('click', () => editTheme(true));
 $('theme-delete').addEventListener('click', () => { if (window.confirm(`Delete custom theme “${activeTheme().name}”?`)) changeTheme({ type: 'delete', id: activeTheme().id }); });
 $('theme-import').addEventListener('click', () => changeTheme({ type: 'import' }));
 $('theme-export').addEventListener('click', () => changeTheme({ type: 'export', id: activeTheme().id }));
-$('theme-reset').addEventListener('click', () => changeTheme({ type: 'select', id: appearanceData.state.design === 'classic' ? 'warm-light' : 'clean-light' }));
+$('theme-reset').addEventListener('click', () => changeTheme({ type: 'select', id: appearanceData.designThemes[appearanceData.state.design] }));
 $('theme-discard').addEventListener('click', discardTheme);
 $('theme-form').addEventListener('input', previewTheme);
 $('theme-form').addEventListener('submit', event => { event.preventDefault(); changeTheme({ type: 'save', id: themeEditingId, theme: themeDraft() }); });
