@@ -298,9 +298,11 @@ function runPhase() {
         });
         await feature('Activity counts, refreshes, exports and resets', async () => {
           await press('#nav-statistics'); await until(`currentPage === 'statistics' && $('stats-cards').children.length > 4`); assert.match(await run(`$('stats-recent').textContent`), /Loose\.mkv/);
-          await press('#stats-refresh'); saveTo = path.join(exportsFolder, 'stats.json'); await press('#stats-export'); await idle();
+          // Each action redraws the cards once the app is done with it; only then is the next one allowed.
+          const act = async id => { await run(`void ($('stats-cards').firstElementChild.id = 'walk-before')`); await press(id); await until(`!$('walk-before')`, `${id} to finish`); };
+          await act('#stats-refresh'); saveTo = path.join(exportsFolder, 'stats.json'); await act('#stats-export');
           assert.equal((await exported()).totals.completed > 5, true);
-          answer = 0; await press('#stats-reset'); await new Promise(resolve => setTimeout(resolve, 150)); assert.notEqual(await run(`$('stats-cards').querySelector('strong').textContent`), '0');
+          answer = 0; await act('#stats-reset'); assert.notEqual(await run(`$('stats-cards').querySelector('strong').textContent`), '0');
           answer = 1; await press('#stats-reset'); await until(`$('stats-cards').querySelector('strong').textContent === '0'`);
         });
         await feature('Auto-Trash asks first, then moves only the original', async () => {
