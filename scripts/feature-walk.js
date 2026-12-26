@@ -25,9 +25,10 @@ if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
   };
   (async () => {
     const failures = [];
-    // Two at a time: every walk converts real movies.
-    for (const pair of [['list', 'classic'], ['receiver', 'glass']]) failures.push(...await Promise.all(pair.map(walk)));
-    if (failures.some(Boolean)) process.exitCode = 1; else console.log('Feature walk passed in every design.');
+    // Two at a time: every walk converts real movies. Name designs to walk only those.
+    const chosen = process.argv.slice(2), pairs = chosen.length ? [chosen] : [['list', 'classic'], ['receiver', 'glass']];
+    for (const pair of pairs) failures.push(...await Promise.all(pair.map(walk)));
+    if (failures.some(Boolean)) process.exitCode = 1; else console.log(`Feature walk passed: ${pairs.flat().join(', ')}.`);
   })();
 } else runPhase();
 
@@ -125,7 +126,7 @@ function runPhase() {
       async first() {
         await feature('First launch opens on creating a profile', () => until(`!$('setup').hidden && $('workspace').hidden`));
         if (design !== 'list') await feature('Settings > Appearance switches the design', async () => {
-          await settings('appearance'); await press(`[data-design=${design}]`); await until(`!themePending && document.documentElement.dataset.design === '${design}'`); await press('#nav-queue');
+          await settings('appearance'); await press(`[data-design=${design}]`); await until(`!themePending && document.documentElement.dataset.design === '${design}'`); await press(list ? '[data-view=queue]' : '#nav-queue'); await until(`!$('setup').hidden`);
         });
         await feature('The first question sets up a profile, or steps aside', async () => {
           await until(`$('quick-answers').children.length === 6 && !$('profile-name').checkVisibility() && !$('setup-save').checkVisibility()`);
