@@ -86,7 +86,7 @@ async function changeTheme(action) {
   controls.forEach(control => { control.disabled = true; });
   try { appearanceData = await api.themeOperation(action); discardTheme(); refreshThemes(); }
   catch (error) { $('theme-error').textContent = error.message; }
-  finally { themePending = false; controls.forEach(control => { control.disabled = false; }); if (appearanceData) { const custom = appearanceData.state.custom.some(t => t.id === appearanceData.state.activeId); $('theme-edit').disabled = !custom; $('theme-delete').disabled = !custom; } }
+  finally { themePending = false; controls.forEach(control => { control.disabled = false; }); renderPresetThemes(); if (appearanceData) { const custom = appearanceData.state.custom.some(t => t.id === appearanceData.state.activeId); $('theme-edit').disabled = !custom; $('theme-delete').disabled = !custom; } }
 }
 $('theme-select').addEventListener('change', () => changeTheme({ type: 'select', id: $('theme-select').value }));
 $('theme-create').addEventListener('click', () => editTheme(false));

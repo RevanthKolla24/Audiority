@@ -35,7 +35,7 @@ const { parallelLimit, hasRoom } = require('./parallel');
 const { previewBatch } = require('./batch-preflight');
 const { removeQueueItems, setTrackCopyOnly } = require('./queue-actions');
 const { trashOriginal } = require('./trash-original');
-const { validOutput, outputState, sourceIdentity, sameSource } = require('./source-safety');
+const { validOutput, outputState, sourceIdentity, sameContent } = require('./source-safety');
 const { finishedSummary } = require('./finished-summary');
 const { toolPaths } = require('./tools');
 const { publicationHelperPath, recoverPublicationIntents } = require('./publication');
@@ -98,6 +98,7 @@ async function pollWatchFolder() {
     watchBusy = false;
     await convertWatched();
     watchWarning = '';
+    for (let i = waitingWarnings.length; i--;) if (waitingWarnings[i].startsWith('Watch folder: ')) waitingWarnings.splice(i, 1);
   } catch (error) {
     if (!watchStopping && error.message !== watchWarning) {
       watchWarning = error.message; send('queue-warning', { message: `Watch folder: ${error.message}` });
@@ -105,7 +106,7 @@ async function pollWatchFolder() {
   } finally { watchBusy = false; }
 }
 const { builtins, designThemes, tokenNames, loadThemes, saveThemes, mutateThemes, validateTheme } = require('./themes');
-const { preferencesDefaults, validatePreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
+const { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
 let preferences = preferencesDefaults(), stats = statsDefaults(), preferencesWarning = '', statsWarning = '', appStateBusy = false;
 
 let window, engine, outputDirectory = '', running = false, importing = false, profileBusy = false, controller, settings = null, settingsWarning = '', library = emptyLibrary();
@@ -148,10 +149,14 @@ const { createQueueWriter, snapshotQueue } = require('./queue-writer');
 const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: snapshot => saveQueue(app.getPath('userData'), snapshot),
   onError: error => send('queue-warning', { message: `Queue could not be saved: ${error.message}` }) });
 function persistQueue(required = false) { return queuePersistence.save(required); }
+// The page has one line for these, so several at once are sent together.
+const waitingWarnings = [];
+let pageLoaded = false;
+function sendWarnings(messages) { if (messages.length) send('queue-warning', { message: [...new Set(messages)].join('\n') }); }
 function send(type, data) {
   if (type === 'status' && items.has(data.id)) {
     const item = items.get(data.id); const changed = item.status !== data.status;
-    const { failureReports: _reports, diagnostic: _diagnostic, hasDiagnostic: _hasDiagnostic, ...change } = data;
+    const { failureReports: _reports, diagnostic: _diagnostic, hasDiagnostic: _hasDiagnostic, publicationIntent: _intent, ...change } = data;
     Object.assign(item, change);
     if (changed || data.output) persistQueue();
   }
@@ -163,7 +168,9 @@ function send(type, data) {
   windowsRuntime?.refresh();
   background?.refresh();
   if (data.finished) announceFinish(data.finished, { window, open: openWindow, app, Notification, enabled: preferences.notifyFinished && !queueQuitPending });
-  if (window && !window.isDestroyed()) window.webContents.send('update', { type, ...data });
+  if (window && !window.isDestroyed() && (pageLoaded || type !== 'queue-warning')) window.webContents.send('update', { type, ...data });
+  // Work goes on with the window closed. Keep what went wrong until there is a window to show it in.
+  else if (type === 'queue-warning' && !waitingWarnings.includes(data.message)) waitingWarnings.push(data.message);
 }
 function handle(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
@@ -244,12 +251,12 @@ app.whenReady().then(async () => {
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(appIcon);
   engine = new Engine(toolPaths(app.isPackaged ? process.resourcesPath : null), { helperPath: publicationHelperPath(app.isPackaged ? process.resourcesPath : null) });
   await require('./sample').cleanSample(app.getPath('userData')).catch(error => { console.warn('Sample cleanup failed', error.message); });
-  const loadedPreferences = await loadState(app.getPath('userData'), 'app-settings.json', preferencesDefaults, validatePreferences);
+  const loadedPreferences = await loadState(app.getPath('userData'), 'app-settings.json', preferencesDefaults, validatePreferences, { label: 'settings', repair: repairPreferences });
   preferences = loadedPreferences.state; preferencesWarning = loadedPreferences.warning;
   engine.setPreferences(preferences);
   watcher.restore((await loadState(app.getPath('userData'), 'watch-folder.json', () => watcher.memory(''), validateMemory)).state, preferences.watchFolder);
   outputDirectory = preferences.rememberOutput ? preferences.outputDirectory : '';
-  const loadedStats = await loadState(app.getPath('userData'), 'statistics.json', statsDefaults, validateStats);
+  const loadedStats = await loadState(app.getPath('userData'), 'statistics.json', statsDefaults, validateStats, { label: 'activity' });
   stats = loadedStats.state; statsWarning = loadedStats.warning;
   async function purgeStatisticsNames() {
     // If startup fell back to empty defaults, don't replace unreadable history.
@@ -277,7 +284,7 @@ app.whenReady().then(async () => {
   const cleanupDirectories = [outputDirectory, ...recovered.state.items.flatMap(item =>
     [item.temporaryOutput, item.output].filter(Boolean).map(file => path.dirname(file)))];
   await cleanupOrphanedTempFiles(cleanupDirectories, { items: recovered.state.items });
-  const recoveryWarnings = [...publicationWarnings, ...(recovered.warning ? [recovered.warning] : [])];
+  const recoveryWarnings = [preferencesWarning, settingsWarning, appearanceWarning, statsWarning, recovered.warning, ...publicationWarnings].filter(Boolean);
   // Keep every saved record in memory before exposing the window. A cancelled
   // startup must never replace the queue with just the jobs inspected so far.
   for (const saved of recovered.state.items) {
@@ -348,7 +355,7 @@ app.whenReady().then(async () => {
       initializing = false;
       startupProgress({ busy: false, phase: startupController.signal.aborted ? 'Queue recovery stopped.' : '' });
       if (!startupController.signal.aborted) for (const item of items.values()) publishItem(item);
-      for (const message of recoveryWarnings) send('queue-warning', { message });
+      sendWarnings(recoveryWarnings);
       recoveringIds.clear();
       send('tool-capabilities', { encoderThreading: engine.contract?.encoderThreading || null });
     }
@@ -372,13 +379,16 @@ app.whenReady().then(async () => {
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
     window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    pageLoaded = false;
+    window.webContents.on('did-start-loading', () => { pageLoaded = false; });
     window.webContents.on('did-finish-load', () => {
       send('startup-state', { state: startupState });
       send('recovery-busy', { value: appStateBusy, sampling: !!sampleController });
       // A reloaded window must still offer Pause and Cancel for work already under way.
       for (const [type, value] of Object.entries({ running, paused: isQueuePaused, importing })) if (value) send(type, { value });
       for (const item of items.values()) publishItem(item);
-      for (const message of recoveryWarnings) send('queue-warning', { message });
+      pageLoaded = true;
+      sendWarnings(waitingWarnings.splice(0));
     });
     window.on('close', event => {
       // Keep the window alive until before-quit has successfully saved the queue.
@@ -577,7 +587,7 @@ app.whenReady().then(async () => {
     const { signal } = current;
     previewJobs.add(current);
     try {
-      if (!sameSource(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Retry inspection before previewing.');
+      if (!sameContent(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Retry inspection before previewing.');
       signal.throwIfAborted();
       const probe = structuredClone(item.probe);
       await engine.prepareDtsCores(item.file, probe, { profile, signal });
@@ -637,7 +647,7 @@ app.whenReady().then(async () => {
     appStateBusy = true;
     const previous = { trackSelection: item.trackSelection, plan: item.plan, status: item.status, error: item.error };
     try {
-      if (!sameSource(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Retry inspection first.');
+      if (!sameContent(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Retry inspection first.');
       item.trackSelection = { ...item.trackSelection, identity: item.inspectionSnapshot, copyOnly: item.trackSelection?.copyOnly || [], [option]: true };
       engine.replan(item); item.status = item.plan.blocked ? 'Needs attention' : item.plan.needsConversion ? 'Ready' : 'Unchanged'; item.error = '';
       await persistQueue(true); publishItem(item);
@@ -789,7 +799,7 @@ app.whenReady().then(async () => {
     const notifyOutput = item => send('status', { id: item.id, status: item.status, output: item.output,
       outputUnavailable: !!item.outputUnavailable, outputChanged: !!item.outputChanged, error: item.error || '',
       persistencePending: !!item.persistencePending, persistenceWarning: item.persistenceWarning || '',
-      publicationPending: !!item.publicationPending, warnings: item.warnings || [] });
+      publicationPending: !!item.publicationPending, publicationIntent: item.publicationIntent || null, warnings: item.warnings || [] });
     const retryOutputSave = async candidates => {
       const pending = [];
       for (const item of candidates) {
@@ -848,7 +858,7 @@ app.whenReady().then(async () => {
         const warnings = await recoverPublicationIntents(candidates);
         const published = candidates.filter(item => item.output && !item.publicationIntent);
         for (const item of candidates) if (!published.includes(item)) publishItem(item);
-        for (const message of warnings) send('queue-warning', { message });
+        sendWarnings(warnings);
         if (published.length) await retryOutputSave(published);
         else await persistQueue(true);
       } finally { appStateBusy = false; send('recovery-busy', { value: false }); }
@@ -985,7 +995,7 @@ app.whenReady().then(async () => {
             await record('completed', item, started, item.outputSnapshot?.size || 0);
           } else {
             const diagnostic = item.diagnostic;
-            send('status', { id: item.id, status: item.publicationIntent ? 'Needs attention' : controller.signal.aborted ? 'Cancelled' : 'Error', error: item.publicationIntent ? item.error : error.message, diagnostic, failureReports: item.failureReports });
+            send('status', { id: item.id, status: item.publicationIntent ? 'Needs attention' : controller.signal.aborted ? 'Cancelled' : 'Error', error: item.publicationIntent ? item.error : error.message, publicationIntent: item.publicationIntent || null, diagnostic, failureReports: item.failureReports });
             await record(controller.signal.aborted ? 'cancelled' : 'failed', item, started);
             if (error.code === 'ENOSPC') {
               if (!stopped) send('queue-warning', { message: 'Queue stopped because destination space is insufficient. Free space or change destination before retrying.' });

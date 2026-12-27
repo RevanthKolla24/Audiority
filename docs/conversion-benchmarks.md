@@ -19,7 +19,7 @@ AUDIORITY_FFMPEG=./legal-tools/ffmpeg AUDIORITY_FFPROBE=./legal-tools/ffprobe np
 
 This generates disposable video, distinct per-channel tones in a 5.1 main track
 and two stereo tracks, plus one subtitle. It retains the original main track and
-adds its compatibility version, alternating Balanced/Adaptive order. Its private
+adds its compatibility version. Its private
 temporary directory is removed on success or failure. It does not load personal
 settings or delete/import user media. JSON output includes raw runs, stage medians,
 tool versions, planned audio actions, sizes and parent CPU measurements.
@@ -30,11 +30,9 @@ across reloads. Reports describe files, not selected player tracks or passthroug
 
 Limitations: short synthetic media, no fonts, one conversion at a time, no cache
 flush, no child CPU/disk-byte measurement. It is not a representative movie,
-parallel queue, Windows or receiver-playback benchmark. Adaptive may not have
-time to ramp up. Do not infer audio quality or full-film throughput from it.
+parallel queue, Windows or receiver-playback benchmark. Do not infer audio quality or full-film throughput from it.
 
-Initial mono-fixture local 15-second/three-repeat sample: Balanced total median 0.236 s,
-Adaptive 0.268 s. Raw report: `/tmp/audiority-stage-benchmark.json` (ephemeral).
+Initial mono-fixture local 15-second/three-repeat sample: total median 0.236 s. Raw report: `/tmp/audiority-stage-benchmark.json` (ephemeral).
 The test suite ran alongside this sample, so it is instrumentation validation,
 not an isolated performance comparison. Full-content verification remains enabled.
 

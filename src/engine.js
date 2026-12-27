@@ -16,9 +16,8 @@ const { sourceFormat } = require('./profiles');
 const os = require('node:os');
 const { resolveOutputDirectory } = require('./imports');
 const { validatePreferences, preferencesDefaults } = require('./app-state');
-const { sourceIdentity, sameSource } = require('./source-safety');
+const { sourceIdentity, sameSource, sameContent } = require('./source-safety');
 const { checkSpace } = require('./batch-preflight');
-const { createResourceBudget } = require('./resource-budget');
 const { audioOutputMap, compatibilityTitle } = require('./audio-output-map');
 const { isGeneratedAc3, ac3ChecksumArgs, explainAc3Damage } = require('./generated-ac3');
 const { compareCoverage, needsDecodedCoverage } = require('./audio-coverage');
@@ -36,7 +35,7 @@ const { compareTiming } = require('./stream-timing');
 const { coverageTolerance } = require('./audio-coverage');
 const { isTimedVideo } = require('./stream-types');
 const { ownedOutputTransport } = require('./owned-output');
-const { reportsDamage, salvageArguments, verifySalvage } = require('./damaged-source');
+const { reportsDamage, withoutVideoStartup, salvageArguments, verifySalvage } = require('./damaged-source');
 // A title is a hint only for retained embedded subtitles, never audio or fonts.
 function needsForcedSubtitleFlag(stream) {
   return stream.codec_type === 'subtitle' && /\bforced\b/i.test(stream.tags?.title || '') && stream.disposition?.forced !== 1;
@@ -263,7 +262,10 @@ class Engine {
   // Accepts executable paths; initializes this worker without starting any conversion.
   constructor(tools, { helperPath = publicationHelperPath() } = {}) {
     this.tools = tools; this.helperPath = helperPath; this.capabilities = null; this.profile = null; this.keepOriginal = false;
-    this.mediaRun = (binary, args, options) => run(binary, mediaArguments(args), options);
+    this.mediaRun = async (binary, args, options) => {
+      const result = await run(binary, mediaArguments(args), options);
+      return { ...result, stderr: withoutVideoStartup(result.stderr) };
+    };
   }
   // Accepts global settings; stores original-retention behavior for later planning.
   setPreferences(preferences) { this.keepOriginal = !!preferences.keepOriginal; this.preferences = preferences; }
@@ -289,7 +291,7 @@ class Engine {
     return { ...plan, videoOnly, subtitleConversions: container.subtitleConversions, blocked: plan.blocked || container.problems.length > 0,
       omittedStreams: container.omitted, canLeaveOut: container.canLeaveOut,
       droppedStreams: removed, streamsToDrop: removed.map(index => `0:${index}`), needsConversion,
-      warnings: [...plan.warnings, ...container.problems, ...(videoOnly ? ['The language filter removes every audio track. This video will be silent.'] : []), ...(container.subtitleConversions.length ? ['MP4 text subtitles become SRT in the new file. Dialogue and timing are checked; styling may be lost.'] : []), ...(dropped.length ? [`Language filter removes ${dropped.length} embedded audio/subtitle stream(s).`] : [])] };
+      warnings: [...plan.warnings, ...container.problems, ...(needsConversion && probe.audiorityHiddenStart ? [`This movie was trimmed without re-encoding. The ${probe.audiorityHiddenStart.toFixed(1)} seconds of video hidden before the cut will be visible in the new file. Original retained.`] : []), ...(videoOnly ? ['The language filter removes every audio track. This video will be silent.'] : []), ...(container.subtitleConversions.length ? ['MP4 text subtitles become SRT in the new file. Dialogue and timing are checked; styling may be lost.'] : []), ...(dropped.length ? [`Language filter removes ${dropped.length} embedded audio/subtitle stream(s).`] : [])] };
   }
   // Accepts resolved playback constraints; stores them for subsequent jobs.
   setProfile(profile) { this.profile = profile; }
@@ -302,7 +304,7 @@ class Engine {
     return !!(track.keepOriginal || this.keepOriginal);
   }
   replan(item, profile = this.profile) {
-    if (item.trackSelection && !sameSource(item.trackSelection.identity, item.inspectionSnapshot)) {
+    if (item.trackSelection && !sameContent(item.trackSelection.identity, item.inspectionSnapshot)) {
       delete item.trackSelection;
       item.importWarnings = [...(item.importWarnings || []), 'Source changed since individual track choices were saved. Those choices were reset.'];
     }
@@ -332,8 +334,21 @@ class Engine {
   }
   async probe(file, signal, idleTimeoutMs = 0) {
     // Probe container, streams and chapters as JSON; -v error hides informational chatter.
-    const result = await this.mediaRun(this.tools.ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-show_chapters', '-show_data_hash', 'sha256', '-of', 'json', file], { signal, idleTimeoutMs });
+    const result = await this.mediaRun(this.tools.ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-show_chapters', '-show_data_hash', 'sha256', '-of', 'json', file], { signal, idleTimeoutMs })
+      .catch(error => { throw /not on whitelist/i.test(error.message) ? new Error('This is not a movie or audio format Audiority opens. Its contents do not match its file name.') : error; });
     return JSON.parse(result.stdout);
+  }
+  // Trimming an MP4 without re-encoding leaves the frames before the cut in the file and hides them.
+  // MKV has no way to hide them, so measure how much would come back.
+  async measureHiddenStart(file, probe, signal) {
+    const video = probe.streams.find(isTimedVideo);
+    if (!video || !probe.format?.format_name?.split(',').includes('mov')) return;
+    const { parsePacket } = require('./packet-records');
+    const result = await this.mediaRun(this.tools.ffprobe, ['-v', 'error', '-select_streams', String(video.index), '-read_intervals', '%+#1',
+      '-show_packets', '-show_entries', 'packet=pts_time,flags', '-of', 'compact=p=0:nk=0', file], { signal, idleTimeoutMs: 120000 });
+    const first = parsePacket(result.stdout.trim().split(/\r?\n/)[0]);
+    const hidden = (Number(video.start_time) || 0) - first.pts;
+    if (first.hidden && hidden > 0.04) probe.audiorityHiddenStart = hidden;
   }
   // A late stream may have no packets within FFprobe's initial analysis window.
   // Read a few real encoded frames instead of inferring the bitrate from the request.
@@ -400,24 +415,25 @@ class Engine {
     await this.initialize({ signal });
     const probe = await this.probe(file, signal);
     await require('./audio-input-check').checkAudioInputs(this, file, probe, signal);
+    await this.measureHiddenStart(file, probe, signal);
     await this.prepareDtsCores(file, probe, { signal });
     const { plan } = this.replan({ probe });
     if (!probe.streams.some(s => s.codec_type === 'audio')) throw new Error('No audio tracks found.');
     const subtitles = probe.streams.filter(s => s.codec_type === 'subtitle');
     const attachments = probe.streams.filter(s => s.codec_type === 'attachment');
     const fonts = attachments.filter(s => /\.(ttf|otf|ttc)$/i.test(s.tags?.filename || '') || /font|truetype|opentype/i.test(s.tags?.mimetype || ''));
-    if (!sameSource(inspectionSnapshot, await sourceIdentity(file))) throw new Error('Source changed during inspection. Import it again once writing has finished.');
+    if (!sameContent(inspectionSnapshot, await sourceIdentity(file))) throw new Error('Source changed during inspection. Import it again once writing has finished.');
     const duration = Number(probe.format?.duration);
     return { file, inspectionSnapshot, name: path.basename(file), size: stat.size, duration: Number.isFinite(duration) && duration > 0 ? duration : 0, probe, plan,
       subtitleInfo: { count: subtitles.length, ass: subtitles.filter(s => ['ass', 'ssa'].includes(s.codec_name)).length, fonts: fonts.length, attachments: attachments.length } };
   }
   // Accepts job/output/signal; compares content and metadata with bounded parallel probes, throwing on mismatch.
-  async verifyCopiedStreams(item, outputFile, signal, onVerification, budget, outputProbe) {
-    return verifyCopiedStreams(item, outputFile, outputProbe || await this.probe(outputFile, signal, 120000), { tools: this.tools, run: this.mediaRun, signal, onVerification, budget });
+  async verifyCopiedStreams(item, outputFile, signal, onVerification, outputProbe) {
+    return verifyCopiedStreams(item, outputFile, outputProbe || await this.probe(outputFile, signal, 120000), { tools: this.tools, run: this.mediaRun, signal, onVerification });
   }
   // Hash complete extracted bitstreams, not just their initial probe properties.
   // The hash muxer streams packet payloads without writing another media copy.
-  async verifyChangedAudio(item, outputFile, signal, onVerification = () => {}, coverage, budget) {
+  async verifyChangedAudio(item, outputFile, signal, onVerification = () => {}, coverage) {
     const entries = audioOutputMap(item).filter(entry => entry.track.action !== 'copy' &&
       (!entry.track.keepOriginal || entry.compatibility));
     if (!entries.length) return;
@@ -478,12 +494,10 @@ class Engine {
           const source = () => decode('source', item.file, decoded.map(entry => entry.source.index));
           const output = () => decode('output', outputFile, decoded.map(entry => outputAudio[entry.ordinal].index),
             decoded.filter(isGeneratedAc3).map(entry => outputAudio[entry.ordinal].index));
-          if ((budget?.limit() || 2) > 1) {
-            // Wait for both so no decoder outlives a failure in the other.
-            const results = await Promise.allSettled([source(), output()]);
-            if (failure) throw failure;
-            [beforeDecoded, afterDecoded] = results.map(result => result.value);
-          } else { beforeDecoded = await source(); afterDecoded = await output(); }
+          // Wait for both so no decoder outlives a failure in the other.
+          const results = await Promise.allSettled([source(), output()]);
+          if (failure) throw failure;
+          [beforeDecoded, afterDecoded] = results.map(result => result.value);
         }
         let clock = coverage.clock;
         if (!clock && decoded.length && !item.probe.streams.some(stream => isTimedVideo(stream) && !(item.plan.droppedStreams || []).includes(stream.index))) {
@@ -529,7 +543,7 @@ class Engine {
     await this.initialize({ signal });
     preferences = validatePreferences(preferences);
     checkPlanContract(this.contract, item, track => require('./audio-processing').audioFilters(track, preferences, this.profile));
-    return require('./sample').testSample(this, item, position, { signal, preferences, registry, appendAudioOptions, verifyAudioPlan });
+    return require('./sample').testSample(this, item, position, { signal, preferences, registry, appendAudioOptions, verifyAudioPlan, decoderArguments });
   }
   // Accepts a planned job, folder and callbacks; returns verified output paths, warnings and size after publication.
   async convert(item, directory, options = {}) {
@@ -553,7 +567,7 @@ class Engine {
     await this.initialize({ signal });
     checkPlanContract(this.contract, item, track => require('./audio-processing').audioFilters(track, preferences, this.profile));
     const sourceSnapshot = await sourceIdentity(item.file);
-    if (item.inspectionSnapshot && !sameSource(item.inspectionSnapshot, sourceSnapshot)) throw new Error('Source changed since inspection. Remove and re-import this file before converting.');
+    if (item.inspectionSnapshot && !sameContent(item.inspectionSnapshot, sourceSnapshot)) throw new Error('Source changed since inspection. Remove and re-import this file before converting.');
     directory = await resolveOutputDirectory(directory, preferences.preserveFolders ? item.relativeDirectory || '' : '');
     const directoryStat = await fs.stat(directory);
     if (!directoryStat.isDirectory()) throw new Error('Output destination is not a folder.');
@@ -569,9 +583,10 @@ class Engine {
     // -i opens the source; -n refuses overwrite; -nostdin forbids interactive prompts.
     // -map 0 selects ALL streams from input zero, not just FFmpeg's automatic favorites.
     // Metadata/chapters come from input zero; -c copy avoids decoding/encoding by default.
+    // -copyinkf keeps the frames before the first full picture, as in a recording that starts mid-scene.
     // Later per-audio options override copy. Extra mappings append compatibility streams,
     // so stream indices must be matched carefully during verification, not assumed unchanged.
-    const args = ['-hide_banner', '-nostdin', '-v', 'warning', '-xerror', '-n', '-i', item.file, '-map', '0', '-map_metadata', '0', '-map_chapters', '0', '-c', 'copy'];
+    const args = ['-hide_banner', '-nostdin', '-v', 'warning', '-xerror', '-n', ...decoderArguments(item), '-i', item.file, '-map', '0', '-map_metadata', '0', '-map_chapters', '0', '-c', 'copy', '-copyinkf'];
     for (const stream of artworkStreams(item)) args.push('-map', `-0:${stream.index}`);
     // Negative absolute stream maps remove only selected audio/subtitle streams.
     for (const stream of item.plan.streamsToDrop || []) args.push('-map', `-${stream}`);
@@ -611,7 +626,6 @@ class Engine {
         outputBytes: conversionContext.outputBytes, lastActivitySecondsAgo: (now - lastProgressActivityAt) / 1000 });
       if (progressHistory.length > 32) progressHistory.shift();
     };
-    const budget = createResourceBudget(preferences.performanceMode);
     const activity = conversionActivity(onActivity, { duration });
     try {
       if (artworkStreams(item).length) {
@@ -690,15 +704,15 @@ class Engine {
       // Legacy separate stage keys remain readable; these scans are now combined.
       timings.video = 0; timings.subtitlesAndAttachments = 0;
       // A damaged source cannot be compared packet by packet, so only the new file is checked.
-      const coverage = salvage ? { packetScans: 0 } : await measure('integrity', () => this.verifyCopiedStreams(item, temp, signal, onVerification, budget, output));
+      const coverage = salvage ? { packetScans: 0 } : await measure('integrity', () => this.verifyCopiedStreams(item, temp, signal, onVerification, output));
       const salvageWarning = await measure('audio', async () => salvage ? verifySalvage(this, item, temp, { signal, onVerification })
-        : this.verifyChangedAudio(item, temp, signal, onVerification, coverage, budget));
+        : this.verifyChangedAudio(item, temp, signal, onVerification, coverage));
       const conversionReport = require('./conversion-report').conversionReport(item, output, preferences, this.profile);
       const unconfirmedPcmLayout = copiedStreamMap(item, output).some(({ source, output: actual, type }) =>
         type === 'audio' && source.codec_name?.startsWith('pcm_') && source.channels > 2 && source.channel_layout && actual.channel_layout !== source.channel_layout);
 
       await assertSnapshot(temp, expected);
-      if (!sameSource(sourceSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed during processing. Output was not published; re-import the source.');
+      if (!sameContent(sourceSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed during processing. Output was not published; re-import the source.');
       executionPhase = 'publication';
       onStage('Publishing', 'Publishing verified output…');
       activity.start('publication');
@@ -763,7 +777,6 @@ class Engine {
       throw error;
     } finally {
       activity.close();
-      budget.close();
       // A second unlink after snapshotting would change the hard-linked output's
       // ctime. Leave a failed cleanup for startup rather than invalidating identity.
       if (staging && !publicationCleanupAttempted) await removeOwned(temp, staging.creation).catch(() => {});
@@ -778,6 +791,11 @@ class Engine {
   }
 }
 
+// FFmpeg loses frames when several threads decode ALAC or FLAC from a trimmed MP4. One thread is still
+// far faster than playback, and video is never decoded.
+function decoderArguments(item) {
+  return item.probe.format?.format_name?.split(',').includes('mov') ? ['-threads', '1'] : [];
+}
 // Samples and full conversions share the exact audio mappings, filters and dispositions.
 function appendAudioOptions(args, item, preferences, profile) {
   let addedAudioCount = 0;
@@ -844,6 +862,9 @@ function verifyAudioPlan(item, output) {
     // Matroska PCM often omits a layout field; its two-channel output uses
     // standard interleaved left/right order. Never infer multichannel layouts.
     const actualLayout = require('./audio-formats').audioLayout(actual);
+    // MKV does not store the layout of copied surround PCM. The samples are still compared, and the
+    // finished job says the layout cannot be confirmed and keeps the original.
+    if (track.action === 'copy' && actual.codec_name.startsWith('pcm_') && actual.channels > 2 && !actualLayout) continue;
     if (track.layout && actualLayout !== track.layout) throw new Error(`Verification failed: channel layout changed for audio track ${i + 1}.`);
   }
 }
@@ -863,12 +884,16 @@ function verifyOutput(item, output) {
     if (covers.has(source.index) && (copy.disposition?.attached_pic !== 1 || Object.entries(artworkTags(source)).some(([key, value]) => !['duration', 'encoder'].includes(key.toLowerCase()) && actualTags[key.toLowerCase()] !== value))) throw new Error('Verification failed: cover artwork attachment or metadata changed.');
   }
   const outputDuration = Number(output.format?.duration);
+  // MKV cannot hide the frames an MP4 trim leaves before its start, so they add to the length. The
+  // writer can count that stretch twice in the header when the hidden part of an audio track is copied too.
+  const hidden = item.probe.audiorityHiddenStart || 0;
+  const reappeared = hidden > 0 && outputDuration >= item.duration && outputDuration <= item.duration + 2 * hidden + 1;
   const durationTolerance = Math.max(1, item.duration * .001);
   const clockShift = Number(output.format?.start_time || 0) - Number(item.probe.format?.start_time || 0);
   // Filtering can intentionally remove the longest stream. Some containers also
   // report end PTS as duration after a common timestamp shift. The full packet
   // and per-track coverage checks below remain authoritative for those cases.
-  if (item.duration && !item.plan.droppedStreams?.length && !item.plan.subtitleConversions?.length &&
+  if (item.duration && !reappeared && !item.plan.droppedStreams?.length && !item.plan.subtitleConversions?.length &&
       (!Number.isFinite(outputDuration) || Math.abs(outputDuration - item.duration) > durationTolerance && Math.abs(outputDuration - item.duration - clockShift) > durationTolerance)) throw new Error('Verification failed: output duration differs from input.');
 }
 
@@ -899,34 +924,35 @@ function verifyContainerMetadata(source, output) {
   const tags = value => {
     const normalized = new Map();
     for (const [key, raw] of Object.entries(value || {})) {
-      const lower = key.toLowerCase(), canonical = Object.hasOwn(aliases, lower) ? aliases[lower] : lower;
+      // The MKV writer stores spaces as underscores.
+      const lower = key.toLowerCase().replaceAll(' ', '_'), canonical = Object.hasOwn(aliases, lower) ? aliases[lower] : lower;
       const entry = canonical === 'creation_time' ? creationTime(raw) : raw;
-      if (normalized.has(canonical) && normalized.get(canonical) !== entry) {
-        throw new Error(`Verification failed: conflicting metadata aliases (${canonical}).`);
-      }
-      normalized.set(canonical, entry);
+      if (!normalized.has(canonical)) normalized.set(canonical, []);
+      normalized.get(canonical).push(entry);
     }
     return normalized;
   };
   const checkTags = (before, after) => {
     const actual = tags(after);
-    for (const [key, value] of tags(before)) {
-      if (['encoder', 'duration', 'major_brand', 'minor_version', 'compatible_brands'].includes(key)) continue;
-      if (!actual.has(key) || actual.get(key) !== value) throw new Error(`Verification failed: container/chapter metadata changed (${key}).`);
+    for (const [key, values] of actual) if (values.some(value => value !== values[0])) throw new Error(`Verification failed: conflicting metadata aliases (${key}).`);
+    for (const [key, values] of tags(before)) {
+      if (['encoder', 'encoding_tool', 'duration', 'major_brand', 'minor_version', 'compatible_brands'].includes(key)) continue;
+      // Two source names can share one MKV field, which then holds one of their values.
+      const kept = name => actual.has(name) && values.includes(actual.get(name)[0]);
+      // A language ending may come back as the other code for the same language, such as fra and fre.
+      const language = key.match(/^(.+)-[a-z]{2,3}$/)?.[1];
+      if (!kept(key) && !(language && [...actual.keys()].some(name => (name === language || name.startsWith(`${language}-`) && /^[a-z]{3}$/.test(name.slice(language.length + 1))) && kept(name)))) throw new Error(`Verification failed: container/chapter metadata changed (${key}).`);
     }
   };
   checkTags(source.format?.tags, output.format?.tags);
-  const before = source.chapters || [], after = output.chapters || [];
+  // Copying moves every stream so the file starts at zero, and chapters move with them.
+  const start = Number(source.format?.start_time) || 0, moved = (Number(output.format?.start_time) || 0) - start;
+  const after = output.chapters || [], before = (source.chapters || []).filter(chapter => !(Number(chapter.end_time) < start));
   if (before.length !== after.length) throw new Error('Verification failed: chapter count changed.');
-  before.forEach((chapter, index) => {
-    for (const key of ['start_time', 'end_time']) {
-      const expected = Number(chapter[key]), actual = Number(after[index][key]);
-      if (!Number.isFinite(expected) || !Number.isFinite(actual) || Math.abs(expected - actual) > 0.002) {
-        throw new Error('Verification failed: chapter timing changed.');
-      }
-    }
-    checkTags(chapter.tags, after[index].tags);
-  });
+  const timed = shift => before.every((chapter, index) => ['start_time', 'end_time'].every(key =>
+    Math.abs(Math.max(0, Number(chapter[key]) + shift) - Number(after[index][key])) <= 0.002));
+  if (![-start, moved].some(timed)) throw new Error('Verification failed: chapter timing changed.');
+  before.forEach((chapter, index) => checkTags(chapter.tags, after[index].tags));
 }
 
 module.exports = { Engine, run, parseCapabilities, verifyOutput, hashFile, publishOutput, publishSidecar };

@@ -13,7 +13,6 @@ async function main() {
   if (!Number.isInteger(duration) || duration < 1 || duration > 600 || !Number.isInteger(repeats) || repeats < 1 || repeats > 10) {
     throw new Error('Usage: node scripts/benchmark-conversion.js [seconds:1-600] [repeats:1-10]');
   }
-  const variants = ['balanced', 'adaptive'];
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-media-benchmark-'));
   try {
     const tools = toolPaths(), engine = new Engine(tools);
@@ -34,25 +33,19 @@ async function main() {
     const before = await hashFile(input);
     const runs = [];
     for (let repeat = 0; repeat < repeats; repeat++) {
-      // Alternate order to reduce systematic first-run/cache bias; caches are not flushed.
-      for (const mode of repeat % 2 ? [...variants].reverse() : variants) {
-        const output = path.join(root, `${repeat}-${mode}`); await fs.mkdir(output);
-        const cpu = process.cpuUsage();
-        const result = await engine.convert(item, output, { preferences: { ...preferencesDefaults(), performanceMode: mode, keepOriginal: true } });
-        const used = process.cpuUsage(cpu);
-        runs.push({ repeat: repeat + 1, mode, timings: result.timings, parentCpuSeconds: (used.user + used.system) / 1e6,
-          verificationMetrics: result.verificationMetrics, outputBytes: result.outputBytes, warnings: result.warnings, conversionReport: result.conversionReport });
-        await fs.rm(output, { recursive: true });
-      }
+      const output = path.join(root, String(repeat)); await fs.mkdir(output);
+      const cpu = process.cpuUsage();
+      const result = await engine.convert(item, output, { preferences: { ...preferencesDefaults(), keepOriginal: true } });
+      const used = process.cpuUsage(cpu);
+      runs.push({ repeat: repeat + 1, timings: result.timings, parentCpuSeconds: (used.user + used.system) / 1e6,
+        verificationMetrics: result.verificationMetrics, outputBytes: result.outputBytes, warnings: result.warnings, conversionReport: result.conversionReport });
+      await fs.rm(output, { recursive: true });
     }
     const medians = {};
-    for (const mode of variants) {
-      medians[mode] = {};
-      for (const stage of Object.keys(runs[0].timings)) {
-        const values = runs.filter(run => run.mode === mode).map(run => run.timings[stage]).sort((a, b) => a - b);
-        const middle = Math.floor(values.length / 2);
-        medians[mode][stage] = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
-      }
+    for (const stage of Object.keys(runs[0].timings)) {
+      const values = runs.map(run => run.timings[stage]).sort((a, b) => a - b);
+      const middle = Math.floor(values.length / 2);
+      medians[stage] = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
     }
     if (before !== await hashFile(input)) throw new Error('Benchmark modified its source fixture.');
     console.log(JSON.stringify({ sourceUnchanged: true, note: 'Generated short media; not movie throughput evidence. Filesystem caches are not flushed. Parent CPU excludes FFmpeg/FFprobe. Disk bytes and child CPU are not measured.',

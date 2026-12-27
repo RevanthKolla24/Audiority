@@ -98,7 +98,7 @@ Each queued file shows its plan before you start, such as “Keep English FLAC 5
 
 ### 2. Import files or a show folder
 
-Use the import buttons or drag media onto the import area. Folder imports discover season subfolders. Expand a file’s Details to review its output audio and warnings. Select **Copy only for this file** to skip conversion of an individual audio track while keeping it in the MKV. Choices are saved with that queued source and reset if the source changes.
+Use the import buttons or drop media anywhere on the queue page. Folder imports discover season subfolders. Expand a file’s Details to review its output audio and warnings. Select **Copy only for this file** to skip conversion of an individual audio track while keeping it in the MKV. Choices are saved with that queued source and reset if the source changes.
 
 Choose an output folder in **Settings → Files & queue**, or use **Output folder** at the bottom of Convert. Same-folder imports and exports are supported.
 
@@ -170,7 +170,7 @@ Filters only change the view: **Convert** still runs all eligible jobs.
 **Retry failed** runs only eligible Error jobs; it does not start Ready or Cancelled
 jobs. **Clear completed** and **Remove selected** remove queue entries only,
 never source or output media. Jobs with pending recovery saves or inaccessible
-outputs must be resolved before targeted removal. Retry queue save and Recheck outputs verify the recorded output again after saving. Missing or changed outputs remain Needs attention; inaccessible outputs retain their saved references for reconnection. These recovery actions never retry Auto-Trash. Selection lasts for the current
+outputs must be resolved before targeted removal. A job whose output could not be confirmed can be removed with **Remove selected** after you have looked at the files. Retry queue save and Recheck outputs verify the recorded output again after saving. Missing or changed outputs remain Needs attention; inaccessible outputs retain their saved references for reconnection. These recovery actions never retry Auto-Trash. Selection lasts for the current
 window session and can include jobs hidden by a filter.
 
 Expand **Destinations & disk space** and refresh to see planned paths, existing-name
@@ -226,6 +226,16 @@ MKV cannot hold MP4 `mov_text` subtitles, so they become SubRip whenever a new f
 
 If the source has read errors, the job stops and says so. **Convert what can be read** makes a new file from the readable part. That file cannot be compared with its damaged source, so only its own structure and new audio are checked, the finished job says how much was recovered, and Auto-Trash keeps the original.
 
+A recording that starts in the middle of a scene is not damaged. Every frame is copied, including the first ones, which players skip until the next full picture.
+
+### Trimmed MP4 files
+
+Trimming an MP4 without re-encoding leaves the video before the cut in the file and hides it. MKV cannot hide it, so up to a few seconds of video come back at the start of the new file. The plan and the finished job say how much, sound stays in step with the picture, and Auto-Trash keeps the original.
+
+### Damaged saved files
+
+If a settings, profile, queue, appearance or activity file cannot be read completely, Audiority keeps every part that is still valid. If none of it can be read, the last good copy is used. A message says what was reset, restored or left out, and a copy of the damaged file is kept beside the new one as `<name>.damaged-…`.
+
 ### Queue priority
 
 Click **↑ Move to Top** on a Ready item to prioritize it. Most recently prioritized items appear first on page 1 and are chosen first when the runner selects its next job. The current conversion is never interrupted. Unprioritized jobs keep their insertion order.
@@ -271,7 +281,7 @@ The chosen receiver, player/connection restrictions, confirmed path formats and 
 
 Create as many named profiles as you need: there is no artificial profile-count limit (available memory/storage still applies). The profile picker sits beside **Edit** and **New profile**. Each profile independently stores receiver, playback path, custom rules, and codec limits. **Edit** changes the active profile. **Manage** holds **Rename**, **Duplicate**, and **Delete**. Names are limited to 100 characters; duplicate names are allowed and profiles are identified by unique IDs.
 
-Settings are saved locally in Electron's user-data directory as `playback-profiles.json`, using validated main-process IPC and atomic file replacement. The previous valid library is retained as `playback-profiles.json.backup`. An existing single `playback-profile.json` is automatically migrated to a profile named **My playback setup**, with the legacy file left intact. Corrupt libraries are not overwritten; restore the backup or move the damaged file aside before saving.
+Settings are saved locally in Electron's user-data directory as `playback-profiles.json`, using validated main-process IPC and atomic file replacement. The previous valid library is retained as `playback-profiles.json.backup`. An existing single `playback-profile.json` is automatically migrated to a profile named **My playback setup**, with the legacy file left intact. See [Damaged saved files](#damaged-saved-files) for what happens when it cannot be read.
 
 Subsequent launches restore the active profile. Switching profiles or editing active conversion settings recalculates unfinished plans while preserving completed outputs, their execution reports and recovery state. Renaming alone does not reset results. Profile operations are rejected during imports/conversions. Deleting the active profile selects the first remaining profile; deleting the last returns to setup. Canceling an edit/new profile discards the draft. Conversion uses one active profile for the entire queue; there is no automatic multi-profile batch export or per-file profile selection.
 
@@ -307,7 +317,7 @@ Theme files use version 1, a name, light/dark mode, and the 13 color tokens show
 
 #### Folder imports and anime subtitles
 
-Use **Import folder** or drop a folder onto the import area to recursively discover media, including season subfolders. There is no fixed file-count cap; discovery is cancelable and inspection uses bounded concurrency, while queue memory still limits very large libraries. Overlapping imports are deduplicated. Hidden directory entries and generated outputs matching the current suffix or standard Audiority/partial filenames are skipped. The output folder itself is not excluded, so importing from the same folder is supported; other unmarked media in that folder is eligible for import. Folder discovery uses a media-extension allowlist; individual file selection can still probe other extensions.
+Use **Import folder** or drop a folder on the queue page to recursively discover media, including season subfolders. There is no fixed file-count cap; discovery is cancelable and inspection uses bounded concurrency, while queue memory still limits very large libraries. Overlapping imports are deduplicated. Hidden directory entries and generated outputs matching the current suffix or standard Audiority/partial filenames are skipped. The output folder itself is not excluded, so importing from the same folder is supported; other unmarked media in that folder is eligible for import. Folder discovery uses a media-extension allowlist; individual file selection can still probe other extensions.
 
 The output preserves the selected root folder and its season paths. For example, importing `Anime/Season 01/Episode 01.mkv` from the `Anime` folder writes `Converted/Anime/Season 01/Episode 01.audiority.mkv`. Already compatible files are skipped rather than copied, so the destination is not necessarily a complete duplicate of the show.
 

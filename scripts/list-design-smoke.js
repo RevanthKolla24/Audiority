@@ -101,7 +101,37 @@ app.on('browser-window-created', (_event, window) => {
         }
         window.webContents.setZoomFactor(1);
       }
-      await run(`$('list-menu').open = false`); window.setSize(...size);
+      // Adding files shows a count and Cancel, which must not push the other controls over each other.
+      await run(`$('list-menu').open = false; importing = true; render(); $('import-progress').textContent = '1,204 found · 1,180 inspected · 24 skipped'`);
+      for (const width of [960, 1240]) {
+        window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 150));
+        assert.deepEqual(await run(`(() => {
+          const nodes = [$('view-title'), $('list-search'), ...document.querySelectorAll('#list-tools button, #import-progress, #list-menu > summary')].filter(node => node.checkVisibility()).map(node => [node.id || node.textContent, node.getBoundingClientRect()]).sort((a, b) => a[1].left - b[1].left);
+          return nodes.flatMap(([name, box], i) => i && box.left < nodes[i - 1][1].right - 1 ? [name + ' covers ' + nodes[i - 1][0]] : []).concat(${outside});
+        })()`), [], `header while adding files at ${width}`);
+      }
+      await run(`importing = false; $('import-progress').textContent = ''; render()`); window.setSize(...size);
+
+      // Files can be dropped anywhere on the queue page, and nowhere else.
+      for (const [design, target] of [['receiver', '#deck-detail'], ['glass', '.sidebar'], ['list', '#view-title']]) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        await check(`[...$('theme-presets').querySelectorAll('button')].every(button => !button.disabled)`);
+        const drop = () => run(`(() => { const add = importFiles; let dropped = 0; importFiles = () => { dropped++; };
+          const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File(['x'], 'movie.mkv'));
+          for (const type of ['dragover', 'drop']) document.querySelector('${target}').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+          importFiles = add; return dropped; })()`);
+        assert.equal(await drop(), 1, design);
+        if (design === 'receiver') {
+          // The label is white, so the key has to stay dark under the pointer.
+          const at = await run(`(() => { const key = $('start'); key.hidden = key.disabled = false; key.classList.add('primary'); const box = key.getBoundingClientRect(); return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }; })()`);
+          window.webContents.sendInputEvent({ type: 'mouseMove', ...at }); await waitFor(`$('start').matches(':hover')`);
+          await check(`(() => { const style = getComputedStyle($('start')); return style.backgroundImage.match(/\\d+, \\d+, \\d+/g).every(color => contrastRatio('#' + color.split(', ').map(value => Number(value).toString(16).padStart(2, '0')).join(''), '#ffffff') >= 4.5); })()`);
+          window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 }); await run('render()');
+        }
+        await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
+        assert.equal(await drop(), 0, `${design} settings`);
+        await run(`$('nav-queue').click()`); await waitFor(`!$('workspace').hidden`);
+      }
 
       // Classic and back: same queue, shared controls return to their places.
       await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
@@ -110,6 +140,10 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'appearance.json'), 'utf8')).design, 'classic');
       await run(`$('nav-queue').click()`);
       await waitFor(`$('queue').querySelectorAll('.item').length === 4`);
+      // An error stays on screen however far down the page it happens.
+      await run(`document.body.style.minHeight = '4000px'; document.querySelector('main').style.minHeight = '4000px'; $('message').textContent = 'Something went wrong'; scrollTo(0, 2000)`);
+      await check(`(() => { const box = $('message').getBoundingClientRect(); return scrollY > 1000 && box.top >= 0 && box.bottom <= innerHeight; })()`);
+      await run(`document.body.style.minHeight = document.querySelector('main').style.minHeight = ''; $('message').textContent = ''; scrollTo(0, 0)`);
       await check(`!!$('workspace').querySelector('.workspace-profile') && !!$('workspace').querySelector('.import-controls') && !!$('queue-section').querySelector('.queue-tools') && $('list-view').offsetParent === null && $('view-title').textContent === 'Convert'`);
       await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
       await run(`document.querySelector('#design-choice [data-design=list]').click()`);

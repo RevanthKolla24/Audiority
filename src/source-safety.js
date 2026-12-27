@@ -11,7 +11,7 @@ function sameSource(before, after) {
   return !!before && ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'].every(key => before[key] === after[key]);
 }
 
-// A finished file keeps its job when only its details change. Finder tags, "last opened" dates and
+// A file is still the same movie when only its details change. Finder tags, "last opened" dates and
 // permissions move ctime, and a remounted drive can get a new device number, without touching the media.
 function sameContent(before, after) {
   return !!before && ['ino', 'size', 'mtimeMs'].every(key => before[key] === after[key]);
@@ -44,4 +44,4 @@ function validateIdentity(value) {
   return Object.fromEntries(['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'].map(key => [key, value[key]]));
 }
 
-module.exports = { sourceIdentity, sameSource, validOutput, outputState, validateIdentity };
+module.exports = { sourceIdentity, sameSource, sameContent, validOutput, outputState, validateIdentity };

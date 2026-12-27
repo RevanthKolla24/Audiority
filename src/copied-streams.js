@@ -38,7 +38,8 @@ function copiedStreamMap(item, outputProbe) {
 function checkCopiedHeaders(entries, { normalization = false, converted = [] } = {}) {
   for (const { source, output, type } of entries) {
     const convertedSubtitle = type === 'subtitle' && converted.includes(source.index);
-    const fields = normalization && ['h264', 'hevc', 'theora'].includes(source.codec_name) ? videoFields.filter(field => field !== 'extradata_hash') : videoFields;
+    // Containers store codec headers differently. A changed one is compared with an independent copy below.
+    const fields = normalization ? videoFields.filter(field => field !== 'extradata_hash') : videoFields;
     if (type === 'video' && !sameFields(source, output, fields)) throw new Error(`Verification failed: copied video format changed (stream ${source.index}).`);
     if (type === 'subtitle' || type === 'attachment') {
       if (!(convertedSubtitle ? source.codec_name === 'mov_text' && output.codec_name === 'subrip' : sameFields(source, output, ['codec_name', 'extradata_hash'])) || !sameFields(source.tags || {}, output.tags || {}, subtitleTags)) {
@@ -70,7 +71,7 @@ function packetFingerprints(indices) {
   };
 }
 
-async function verifyCopiedStreams(item, outputFile, outputProbe, { tools, run, signal, budget, onVerification = () => {} }) {
+async function verifyCopiedStreams(item, outputFile, outputProbe, { tools, run, signal, onVerification = () => {} }) {
   const entries = copiedStreamMap(item, outputProbe);
   const converted = item.plan.subtitleConversions || [];
   checkCopiedHeaders(entries, { normalization: true, converted });
@@ -93,11 +94,12 @@ async function verifyCopiedStreams(item, outputFile, outputProbe, { tools, run, 
     try {
       const size = (await fs.stat(file)).size;
       const result = await run(tools.ffprobe, ['-v', 'error', '-show_packets', '-show_data_hash', 'sha256', '-show_entries',
-        'packet=stream_index,pos,pts_time,dts_time,duration_time,data_hash:packet_side_data=', '-of', 'compact=p=0:nk=0', file], {
+        'packet=stream_index,pos,pts_time,dts_time,duration_time,flags,data_hash:packet_side_data=', '-of', 'compact=p=0:nk=0', file], {
         signal: controller.signal, idleTimeoutMs: 120000, onLine: line => {
           if (!line.trim()) return;
           const record = parsePacket(line), { index } = record;
-          hashes.packet(record); const writing = coverage.packet(record); timing.packet(record); packets++;
+          hashes.packet(record); // Part of a hidden packet can still be heard, so that track is measured by decoding it.
+          const writing = coverage.packet(record.hidden ? { index } : record); timing.packet(record); packets++;
           let cue, packet;
           if (copied.has(index)) packet = timelines.append(`${side}-packet-${index}`, [record.pts ?? null, record.dts ?? null]);
           if (subtitles.has(index)) {
@@ -120,17 +122,15 @@ async function verifyCopiedStreams(item, outputFile, outputProbe, { tools, run, 
   let source, output;
   try {
     timelines = await verificationTimelines();
-    if ((budget?.limit() || 2) > 1) {
-      const results = await Promise.allSettled([scan(item.file, true), scan(outputFile, false)]);
-      if (failure) throw failure;
-      [source, output] = results.map(result => { if (result.status === 'rejected') throw result.reason; return result.value; });
-    } else { source = await scan(item.file, true); output = await scan(outputFile, false); }
+    const results = await Promise.allSettled([scan(item.file, true), scan(outputFile, false)]);
+    if (failure) throw failure;
+    [source, output] = results.map(result => { if (result.status === 'rejected') throw result.reason; return result.value; });
     const normalized = [], filtered = [];
     for (const entry of entries.filter(entry => entry.type !== 'attachment')) {
       const before = source.hashes.get(entry.source.index), after = output.hashes.get(entry.output.index);
       const different = !before || !after || before.count !== after.count || before.hash !== after.hash;
       if (different && (entry.type === 'audio' && entry.source.codec_name === 'aac' || entry.type === 'subtitle' && entry.source.codec_name === 'hdmv_pgs_subtitle')) { filtered.push(entry); continue; }
-      if (entry.type === 'audio' && (entry.source.codec_name === 'wavpack' || entry.source.codec_name === 'flac' && item.probe.format?.format_name === 'nut') && different || converted.includes(entry.source.index) || entry.type === 'video' && ['h264', 'hevc', 'theora'].includes(entry.source.codec_name) && (different || entry.source.extradata_hash !== entry.output.extradata_hash)) { normalized.push(entry); continue; }
+      if (entry.type === 'audio' && (entry.source.codec_name === 'wavpack' || entry.source.codec_name === 'flac' && item.probe.format?.format_name === 'nut') && different || converted.includes(entry.source.index) || entry.type === 'video' && (different && ['h264', 'hevc', 'theora'].includes(entry.source.codec_name) || entry.source.extradata_hash !== entry.output.extradata_hash)) { normalized.push(entry); continue; }
       if (!before || !after || entry.type !== 'subtitle' && before.count === 0 || before.count !== after.count || before.hash !== after.hash) {
         throw new Error(`Verification failed: copied ${entry.type} content changed or is empty (stream ${entry.source.index}).`);
       }

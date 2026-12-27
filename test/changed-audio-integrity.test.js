@@ -72,7 +72,11 @@ test('metadata accepts only equivalent valid creation times and recognized Matro
     assert.throws(() => verifyOutput(invalid, output(equivalent)), /metadata changed/);
   }
   const conflict = structuredClone(item); conflict.probe.format.tags.LEAD_PERFORMER = 'Conflicting';
-  assert.throws(() => verifyOutput(conflict, output(equivalent)), /conflicting metadata aliases/);
+  // MKV keeps one of two source names that share a field; anything else in it is a change.
+  verifyOutput(conflict, output(equivalent));
+  verifyOutput(conflict, output({ ...equivalent, LEAD_PERFORMER: 'Conflicting' }));
+  assert.throws(() => verifyOutput(conflict, output({ ...equivalent, LEAD_PERFORMER: 'Neither' })), /metadata changed/);
+  assert.throws(() => verifyOutput(item, output({ ...equivalent, performer: 'Conflicting' })), /conflicting metadata aliases/);
 });
 
 test('complete core payload verification rejects wrong-track and truncated DTS; decode rejects invalid audio', { timeout: 60000 }, async () => {

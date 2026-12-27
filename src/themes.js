@@ -2,10 +2,8 @@
  * themes.js
  * Background palettes and safe custom-theme validation used by main.js. Guide: tokens/presets; validation; mutations; persistence; readability contrast. Imports are colors, not executable CSS.
  */
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const { retryWindows } = require('./fs-retry');
 const crypto = require('node:crypto');
+const { loadState, saveState } = require('./app-state');
 
 const tokenNames = ['background', 'surface', 'sidebar', 'text', 'muted', 'accent', 'accentText', 'border', 'hover', 'warning', 'warningBackground', 'danger', 'dangerBackground'];
 const palette = values => Object.fromEntries(tokenNames.map((name, i) => [name, values[i]]));
@@ -86,23 +84,21 @@ function mutateThemes(state, action) {
   } else throw new Error('Unknown theme operation.');
   return validateState(next);
 }
+// Keep the design and every readable theme. Themes are colors only, so a damaged one is simply left out.
+function repairThemes(value) {
+  if (value?.version !== 1) return undefined;
+  const state = defaults();
+  if (Object.hasOwn(designThemes, value.design)) Object.assign(state, { design: value.design, activeId: designThemes[value.design] });
+  const saved = Array.isArray(value.custom) ? value.custom : [];
+  for (const theme of saved) try { state.custom = validateState({ ...state, custom: [...state.custom, theme] }).custom; } catch { /* Left out. */ }
+  try { validateState({ ...state, activeId: value.activeId }); state.activeId = value.activeId; } catch { /* The design's own colors are used. */ }
+  const lost = saved.length - state.custom.length;
+  return { state, note: lost ? `${lost === 1 ? '1 custom theme was' : `${lost} custom themes were`} left out.` : 'The design or colors may have gone back to their defaults.' };
+}
 // Load themes: receives directory. Returns loaded state plus recovery/default information.
-async function loadThemes(directory) {
-  try { return { state: validateState(JSON.parse(await fs.readFile(path.join(directory, 'appearance.json'), 'utf8'))), warning: '' }; }
-  catch (error) { return { state: defaults(), warning: error.code === 'ENOENT' ? '' : 'Appearance settings could not be read. Using the default colors; the damaged file will not be overwritten.' }; }
-}
+const loadThemes = directory => loadState(directory, 'appearance.json', defaults, validateState, { label: 'appearance', repair: repairThemes });
 // Save themes: receives directory, state. Completes after validated data has been written; failures reject the Promise.
-async function saveThemes(directory, state) {
-  const next = validateState(state);
-  await fs.mkdir(directory, { recursive: true });
-  const target = path.join(directory, 'appearance.json');
-  try { validateState(JSON.parse(await fs.readFile(target, 'utf8'))); }
-  catch (error) { if (error.code !== 'ENOENT') throw new Error('Appearance settings are unreadable. Move appearance.json aside before saving.'); }
-  const temp = `${target}.${crypto.randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }); await retryWindows(() => fs.rename(temp, target)); }
-  finally { await fs.unlink(temp).catch(() => {}); }
-  return next;
-}
+const saveThemes = (directory, state) => saveState(directory, 'appearance.json', state, validateState);
 function contrast(a, b) {
   const luminance = hex => {
     const rgb = hex.slice(1).match(/../g).map(v => parseInt(v, 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);

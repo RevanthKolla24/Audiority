@@ -28,7 +28,7 @@ async function fixture(t, { save = async () => {}, state = outputState, trash = 
     reconcileTemporary: async () => {}, captureFailure, recoverPublicationIntents,
     handle: (name, handler) => { handlers[name] = handler; },
     persistQueue: async required => { await save(required, item, saves); saves.push(structuredClone(item)); },
-    send: (type, data) => { events.push({ type, ...structuredClone(data) }); if (type === 'status') Object.assign(context.items.get(data.id), data); },
+    sendWarnings() {}, send: (type, data) => { events.push({ type, ...structuredClone(data) }); if (type === 'status') Object.assign(context.items.get(data.id), data); },
     trashOriginal: async () => { trashes++; await trash(output); return []; },
     engine: { convert: async (_item, _directory, options) => {
       conversions++; await options.onPublished({ output, outputSnapshot: snapshot });

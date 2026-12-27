@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const { sourceIdentity, sameSource } = require('./source-safety');
+const { sourceIdentity, sameContent } = require('./source-safety');
 const { reserveStaging, assertOwned, removeOwned, matchesCreation, validateCreation } = require('./staging');
 const { ownedOutputTransport } = require('./owned-output');
 const { estimatedAudioBytes } = require('./conversion-estimates');
@@ -47,10 +47,10 @@ async function removeRecordedSample({ file, creation }) {
   await fs.rmdir(dir).catch(error => { if (!['ENOENT', 'ENOTEMPTY'].includes(error.code)) throw error; });
 }
 
-async function testSample(engine, item, position, { signal, preferences, registry, appendAudioOptions, verifyAudioPlan }) {
+async function testSample(engine, item, position, { signal, preferences, registry, appendAudioOptions, verifyAudioPlan, decoderArguments }) {
   const { start, seconds } = sampleWindow(item.duration, position);
   const checkSource = async () => {
-    if (!sameSource(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Re-import before testing.');
+    if (!sameContent(item.inspectionSnapshot, await sourceIdentity(item.file))) throw new Error('Source changed. Re-import before testing.');
   };
   await checkSource();
   const root = path.resolve(os.tmpdir());
@@ -61,7 +61,7 @@ async function testSample(engine, item, position, { signal, preferences, registr
   if (limit < needed * 1.1) throw new Error('Insufficient space on the temporary drive for this test.');
   const video = item.probe.streams.filter(isTimedVideo);
   const args = ['-nostdin', '-v', 'error', '-xerror', '-n', ...(start ? ['-ss', String(start)] : []),
-    '-i', item.file, '-t', String(seconds), '-map_chapters', '-1', '-c', 'copy'];
+    ...decoderArguments(item), '-i', item.file, '-t', String(seconds), '-map_chapters', '-1', '-c', 'copy'];
   for (const stream of [...video, ...item.plan.tracks]) args.push('-map', '0:' + stream.index);
   appendAudioOptions(args, item, preferences, engine.profile);
   const transport = ownedOutputTransport();

@@ -7,6 +7,8 @@
 .sidebar .app-nav button[aria-current] { background: var(--theme-hover); color: var(--theme-text); font-weight: 600; }
 :root body main > header { margin: 0 0 18px; }
 :root body h1 { font-size: 28px; margin: 0; letter-spacing: -.5px; }
+/* The queue and Settings can be scrolled a long way from the top of the page. */
+html:not([data-layout=list]) #message:not(:empty) { position: sticky; top: 8px; z-index: 7; max-height: 40vh; overflow: auto; }
 #message:empty, #message:empty + #dismiss-message, #summary:empty { display: none; }
 .workspace-profile, .import-controls, .queue-tools, .settings-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .workspace-profile { margin-bottom: 18px; }

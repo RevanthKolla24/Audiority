@@ -537,7 +537,6 @@ app.on('browser-window-created', (_event, window) => {
       dialog.showOpenDialog = originalDialog;
       await execute(`document.getElementById('nav-settings').click()`);
       await waitFor(`!document.getElementById('settings-page').hidden && document.querySelectorAll('#theme-presets button').length === 15`);
-      assert.equal(await execute(`$('pref-performanceMode').closest('.setup-card') === $('pref-threads').closest('.setup-card') && $('pref-performanceMode').selectedOptions[0].textContent === 'Balanced' && [...$('pref-performanceMode').options].some(option => option.textContent.includes('experimental'))`), true);
       await execute(`$('pref-outputSuffix').value='.unsaved-test'; $('pref-outputSuffix').dispatchEvent(new Event('input', { bubbles: true }))`);
       assert.equal(await execute(`$('settings-dirty').textContent === 'Unsaved changes' && !$('settings-discard').hidden`), true);
       await execute(`showSettingsCategory('audio'); showSettingsCategory('files')`);
@@ -560,9 +559,6 @@ app.on('browser-window-created', (_event, window) => {
       fs.writeFileSync(path.join(os.tmpdir(), 'audiority-settings-preview.png'), (await capture('settings')).toPNG());
       const prefs = JSON.parse(fs.readFileSync(path.join(userData, 'app-settings.json'), 'utf8'));
       assert.equal(prefs.compact, true); assert.equal(prefs.inspectionConcurrency, 3); assert.equal(prefs.storeFilenames, false);
-      await execute(`$('pref-performanceMode').value='adaptive'; $('app-settings-form').requestSubmit()`);
-      await waitFor(`$('settings-result').textContent === 'Settings saved.' && !$('settings-save').disabled && preferencesData.preferences.performanceMode === 'adaptive'`);
-      assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'app-settings.json'), 'utf8')).performanceMode, 'adaptive');
       const outputFolder = path.join(userData, 'Converted'); fs.mkdirSync(outputFolder);
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [outputFolder] });
       await execute(`document.getElementById('settings-pick-output').click()`);

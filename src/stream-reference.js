@@ -11,7 +11,7 @@ async function streamReference(item, entries, { tools, run, signal, fingerprints
   const indices = entries.map((_, index) => index), hashes = fingerprints(indices);
   const timing = packetTiming(indices, entries.flatMap((entry, index) => entry.type === 'subtitle' ? [index] : []));
   const headers = new Map();
-  const args = ['-v', 'error', '-nostdin', '-copyts', '-i', item.file, ...entries.flatMap(entry => ['-map', `0:${entry.source.index}`]), '-c', 'copy'];
+  const args = ['-v', 'error', '-nostdin', '-copyts', '-i', item.file, ...entries.flatMap(entry => ['-map', `0:${entry.source.index}`]), '-c', 'copy', '-copyinkf'];
   entries.filter(entry => entry.type === 'subtitle').forEach((_entry, ordinal) => args.push(`-c:s:${ordinal}`, 'subrip'));
   args.push('-progress', 'pipe:3', '-nostats', '-f', 'matroska', 'pipe:1');
   let failure, packets = 0, reported = 0;
@@ -54,7 +54,7 @@ async function filteredReference(item, entries, { tools, run, signal, fingerprin
   const indices = entries.map((_, index) => index), hashes = fingerprints(indices), timing = packetTiming(indices);
   const timebases = new Map();
   let audio = 0, subtitles = 0, packets = 0, reported = 0;
-  const args = ['-v', 'error', '-nostdin', '-xerror', '-copyts', '-i', item.file, ...entries.flatMap(entry => ['-map', `0:${entry.source.index}`]), '-c', 'copy'];
+  const args = ['-v', 'error', '-nostdin', '-xerror', '-copyts', '-i', item.file, ...entries.flatMap(entry => ['-map', `0:${entry.source.index}`]), '-c', 'copy', '-copyinkf'];
   for (const entry of entries) {
     if (entry.type === 'audio') args.push(`-bsf:a:${audio++}`, 'aac_adtstoasc');
     else args.push(`-bsf:s:${subtitles++}`, 'pgs_frame_merge');

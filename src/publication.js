@@ -76,7 +76,7 @@ async function recoverPublicationIntents(items, io = fs) {
       item.error = 'Publication was interrupted before completion. Original retained; retry the conversion.';
     } else {
       item.status = 'Needs attention';
-      item.error = 'Publication could not be confirmed. Original retained. Recheck outputs or remove this queue entry after reviewing the files; queue removal does not delete files.';
+      item.error = 'Publication could not be confirmed. Original retained. Reconnect the output drive and choose Recheck outputs, or look at the files yourself and remove this queue entry. Removing it does not delete any files.';
       warnings.push(item.error);
     }
   }

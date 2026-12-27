@@ -25,7 +25,7 @@ test('themes validate colors, strip code, persist edits and restore default on d
     assert.ok(contrast('#ffffff','#000000') > 20);
     await fs.writeFile(path.join(directory,'appearance.json'), 'broken');
     assert.ok((await loadThemes(directory)).warning);
-    await assert.rejects(saveThemes(directory,state), /unreadable/);
+    await saveThemes(directory, state); assert.deepEqual(await loadThemes(directory), { state, warning: '' });
   } finally { await fs.rm(directory,{recursive:true,force:true}); }
 });
 

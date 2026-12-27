@@ -86,7 +86,7 @@ async function compareTimeline(before, after, { shift = 0, tolerance, audio = fa
 async function comparePacketTimeline(before, after, { shift = 0, tolerance, signal } = {}) {
   const source = before[Symbol.asyncIterator](), output = after[Symbol.asyncIterator]();
   try {
-    while (true) {
+    for (let packet = 0; ; packet++) {
       if (signal?.aborted) throw new Error('Cancelled');
       const [a, b] = await Promise.all([source.next(), output.next()]);
       if (a.done || b.done) {
@@ -95,8 +95,9 @@ async function comparePacketTimeline(before, after, { shift = 0, tolerance, sign
       }
       for (let i = 0; i < a.value.length; i++) {
         if (a.value[i] === null && b.value[i] === null) continue;
-        // Some demuxers cannot reconstruct DTS at the beginning of a stream.
-        if (i > 0 && (a.value[i] === null || b.value[i] === null)) continue;
+        // MKV stores no decode times. Readers work them out from the display times checked here,
+        // and get the first few wrong until they have seen enough reordered frames.
+        if (i > 0 && (a.value[i] === null || b.value[i] === null || packet < 16)) continue;
         if (a.value[i] === null || b.value[i] === null || Math.abs(b.value[i] - a.value[i] - shift) > tolerance) {
           throw new Error('Verification failed: copied packet timing changed within the stream.');
         }

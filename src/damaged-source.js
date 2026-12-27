@@ -1,6 +1,18 @@
 // Cut-short or scratched files: recognise the damage, and convert the readable part once the user agrees.
 const { audioOutputMap } = require('./audio-output-map');
-const reportsDamage = text => /File ended prematurely|Packet corrupt|PES packet size mismatch|Invalid data found when processing input|Error submitting packet to decoder|partial file/i.test(text || '');
+const reportsDamage = text => /File ended prematurely|Packet corrupt|PES packet size mismatch|Invalid data found when processing input|Error submitting packet to decoder|partial file|non-existing [SPV]PS|no frame!|Invalid frame dimensions/i.test(text || '');
+// A recording that starts in the middle of a scene has no picture settings until the next one. The tools
+// try to decode a little video when they open a file and complain about that. Audiority never decodes the
+// video: it copies and compares every packet, so these messages say nothing about the result.
+const videoStartup = /^\s*\[(?:h264|hevc|mpeg2video|mpegvideo|vc1|mpeg4) @ [^\]]+\] (?:non-existing [SPV]PS \d+ referenced|no frame!|[SPV]PS id out of range(?:: \d+)?|[SPV]PS \d+ does not exist|Invalid frame dimensions 0x0\.?|decode_slice_header error|Missing reference picture.*|Could not find ref with POC -?\d+)\s*$/i;
+function withoutVideoStartup(text) {
+  let ignored = false;
+  return String(text || '').split(/\r?\n/).filter(line => {
+    if (/^\s*Last message repeated \d+ times\s*$/.test(line)) return !ignored;
+    ignored = videoStartup.test(line);
+    return !ignored;
+  }).join('\n');
+}
 // Read past damage instead of stopping at the first error.
 const salvageArguments = args => args.filter(arg => arg !== '-xerror');
 
@@ -25,4 +37,4 @@ async function verifySalvage(engine, item, file, { signal, onVerification }) {
   const cut = item.duration - seconds > 1 ? ` It is ${time(seconds)} long instead of ${time(item.duration)}.` : '';
   return `The original file is damaged, so the new file may skip or glitch where the damage is.${cut} Keep the original.`;
 }
-module.exports = { reportsDamage, salvageArguments, verifySalvage };
+module.exports = { reportsDamage, withoutVideoStartup, salvageArguments, verifySalvage };

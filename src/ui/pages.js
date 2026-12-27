@@ -43,7 +43,6 @@ function fillPreferences(data) {
   $('pref-allowedLanguages').value = (data.preferences.allowedLanguages || []).join(', ');
   for (const key of preferenceBooleans) $(`pref-${key}`).checked = data.preferences[key];
   for (const key of ['parallelJobs', 'threads', 'inspectionConcurrency', 'outputSuffix']) $(`pref-${key}`).value = data.preferences[key];
-  $('pref-performanceMode').value = data.preferences.performanceMode || 'balanced';
   renderThreadingCapabilities(data.encoderThreading);
   $('settings-output').textContent = data.outputDirectory || 'No output folder selected';
   $('settings-result').textContent = data.warning || '';
@@ -133,7 +132,6 @@ $('app-settings-form').addEventListener('submit', event => { event.preventDefaul
   for (const key of ['parallelJobs', 'threads', 'inspectionConcurrency']) value[key] = Number($(`pref-${key}`).value);
   value.allowedLanguages = $('pref-allowedLanguages').value.split(',').map(s => s.trim()).filter(Boolean);
   value.outputSuffix = $('pref-outputSuffix').value;
-  value.performanceMode = $('pref-performanceMode').value;
   $('settings-save').disabled = true;
   $('settings-discard').disabled = true;
   updateWatchControls();
@@ -147,6 +145,7 @@ $('app-settings-form').addEventListener('submit', event => { event.preventDefaul
       $('settings-result').textContent = 'Submitted settings saved. Your newer edits are not saved yet.';
     }
   }
+  catch (error) { $('settings-result').textContent = error.message; throw error; }
   finally { $('settings-save').disabled = false; $('settings-discard').disabled = false; updateWatchControls(); }
 }); });
 $('settings-pick-output').addEventListener('click', () => safe(chooseOutputFolder));

@@ -12,6 +12,7 @@ const { hashFile } = require('./engine');
 async function trashOriginal(item, result, { enabled, signal, trashItem }) {
   if (!enabled) return [];
   if (item.trackSelection?.replaceOriginal?.length) return ['Original retained: a track was converted without embedding its original.'];
+  if (item.probe?.audiorityHiddenStart) return ['Original retained: the new file shows video that was cut from the start of the original.'];
   if (result.protectSource) return [item.trackSelection?.salvage ? 'Original retained: it is damaged, so the new file could not be compared with it.' : 'Original retained: speaker layout of copied PCM is unconfirmed.'];
   if (item.plan?.subtitleConversions?.length) return ['Original retained: text subtitle conversion can lose styling.'];
   if (signal?.aborted) return ['Original retained: queue was canceled before moving it to Trash.'];

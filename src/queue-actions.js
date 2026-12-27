@@ -4,7 +4,9 @@ async function removeQueueItems(items, action, persist) {
   if (action.type === 'selected' && (!Array.isArray(action.ids) || action.ids.some(id => typeof id !== 'string' || !items.has(id)))) throw new Error('Unknown queue selection.');
   const selected = new Set(action.ids || []);
   const removed = [...items.values()].filter(item => action.type === 'completed' ? item.status === 'Complete' : selected.has(item.id));
-  if (removed.some(item => item.persistencePending || item.publicationPending || item.publicationIntent || item.outputUnavailable)) throw new Error('Resolve output recovery and pending saves before removing these jobs.');
+  // An output that can never be confirmed, such as one deleted by hand, would otherwise hold its job forever.
+  const reviewed = item => action.type === 'selected' && item.status === 'Needs attention' && !item.output;
+  if (removed.some(item => item.persistencePending || item.publicationPending || item.publicationIntent && !reviewed(item) || item.outputUnavailable)) throw new Error('Resolve output recovery and pending saves before removing these jobs.');
   const previous = new Map(items);
   try {
     for (const item of removed) items.delete(item.id);

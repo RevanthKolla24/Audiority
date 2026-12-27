@@ -476,9 +476,16 @@ $('import-folder').addEventListener('click', () => importFiles(() => api.pickImp
 $('cancel-import').addEventListener('click', () => safe(() => api.cancelImport()));
 document.addEventListener('dragover', event => event.preventDefault());
 document.addEventListener('drop', event => event.preventDefault());
-$('workspace').addEventListener('dragover', event => { if (!$('import-folder').disabled && event.dataTransfer.types.includes('Files')) $('workspace').classList.add('drag'); });
-$('workspace').addEventListener('dragleave', event => { if (!$('workspace').contains(event.relatedTarget)) $('workspace').classList.remove('drag'); });
-$('workspace').addEventListener('drop', event => { $('workspace').classList.remove('drag'); if (!event.dataTransfer.files.length) return; if ($('import-folder').disabled) { $('message').textContent = 'Wait for the current work to finish, then add those files.'; return; } importFiles(() => api.addFiles(Array.from(event.dataTransfer.files))); });
+// Receiver and Glass keep parts of the queue page outside #workspace, so the whole window takes files.
+const acceptsDrop = event => !$('workspace').hidden && !document.querySelector('dialog[open]') && event.dataTransfer?.types.includes('Files');
+document.addEventListener('dragover', event => { $('workspace').classList.toggle('drag', acceptsDrop(event) && !$('import-folder').disabled); });
+document.addEventListener('dragleave', event => { if (!event.relatedTarget) $('workspace').classList.remove('drag'); });
+document.addEventListener('drop', event => {
+  $('workspace').classList.remove('drag');
+  if (!acceptsDrop(event) || !event.dataTransfer.files.length) return;
+  if ($('import-folder').disabled) { $('message').textContent = 'Wait for the current work to finish, then add those files.'; return; }
+  importFiles(() => api.addFiles(Array.from(event.dataTransfer.files)));
+});
 $('folder').addEventListener('click', () => safe(chooseOutputFolder));
 $('clear').addEventListener('click', () => safe(async () => { if ([...items.values()].some(item => !['Complete', 'Unchanged'].includes(item.status)) && !window.confirm('Clear the unfinished queue? Media files will stay on disk.')) return; await api.clear(); items.clear(); expandedTracks.clear(); if (typeof selectedJobs !== 'undefined') selectedJobs.clear(); if (typeof invalidateDiagnosticPreview === 'function') invalidateDiagnosticPreview(); if (typeof invalidateBatchPreview === 'function') invalidateBatchPreview(); render(); }));
 $('start').addEventListener('click', () => safe(() => api.start()));
