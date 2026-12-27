@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "timeout": 5, "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/handoff.sh\"; [ ! -f \"$f\" ] || /bin/sh \"$f\" prompt || true" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "timeout": 5, "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/handoff.sh\"; [ ! -f \"$f\" ] || /bin/sh \"$f\" stop || true" }] }
+    ],
+    "StopFailure": [
+      { "hooks": [{ "type": "command", "timeout": 5, "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/handoff.sh\"; [ ! -f \"$f\" ] || /bin/sh \"$f\" failure || true" }] }
+    ],
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "timeout": 5, "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/handoff.sh\"; [ ! -f \"$f\" ] || /bin/sh \"$f\" start || true" }] }
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+# Commands Codex may not run in this repository. Claude and the user decide what
+# is merged and released. Rules match the start of a command, so this is a guard
+# against mistakes, not a barrier: GitHub branch protection would be that.
+
+prefix_rule(
+    pattern = ["git", "tag"],
+    decision = "forbidden",
+    justification = "A v* tag publishes a public release.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["--tags", "--force", "-f", "--mirror", "--delete"]],
+    decision = "forbidden",
+    justification = "No tag, forced, mirrored or deleting pushes.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", "origin", ["main", "HEAD:main"]],
+    decision = "forbidden",
+    justification = "Never push to main. Open a draft pull request.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["-u", "--set-upstream"], "origin", ["main", "HEAD:main"]],
+    decision = "forbidden",
+    justification = "Never push to main. Open a draft pull request.",
+)
+
+prefix_rule(
+    pattern = ["gh", "pr", ["merge", "ready"]],
+    decision = "forbidden",
+    justification = "Claude reviews and the user approves before a merge.",
+)
+
+prefix_rule(
+    pattern = ["gh", "release"],
+    decision = "forbidden",
+    justification = "Releases are not fallback work.",
+)
+
+prefix_rule(
+    pattern = ["gh", "workflow", "run", "release.yml"],
+    decision = "forbidden",
+    justification = "This publishes a release.",
+)
