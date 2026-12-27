@@ -161,12 +161,11 @@ html:root[data-layout=list][data-platform].compact body #list tbody > tr > * { p
     #list-tools button, #list-menu > summary { padding-inline: 9px; }
   }
 }
-/* Zoomed in, but not yet stacked: the header needs the room more than the two sides do. */
+/* Zoomed in, but not yet stacked: the header needs the room more than the side panel does. */
 @media (max-width: 900px) {
   html:root[data-design=list][data-platform] body {
-    grid-template-columns: 150px minmax(0, 1fr);
-    main.with-inspector { padding-right: 220px; }
-    #inspector { width: 220px; }
+    main.with-inspector { padding-right: 208px; }
+    #inspector { width: 208px; }
   }
 }
 /* Large text or browser zoom: stack the panel under the list and let the page scroll. */

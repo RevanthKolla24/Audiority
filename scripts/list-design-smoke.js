@@ -38,11 +38,11 @@ app.on('browser-window-created', (_event, window) => {
     ...[...document.querySelectorAll('#list-tools button, #list-menu > summary, #start, #folder, #inspector select, #library-nav button, #deck button, #inspector .track-choice button, #profile-picker, #import-files')].filter(node => node.checkVisibility({ contentVisibilityAuto: true })).map(node => [node.id || node.textContent.slice(0, 20), node.getBoundingClientRect()])
       .filter(([, box]) => box.left < -1 || box.right > innerWidth + 1).map(([name, box]) => name + ' ' + Math.round(box.left) + '–' + Math.round(box.right) + ' in ' + innerWidth)]`;
   // Header controls that cover each other, or whose label no longer fits.
-  const covered = `[$('view-title'), ...document.querySelectorAll('#list-tools :is(button, input, #import-progress), #list-menu > summary, #deck-keys button')].filter(node => node.checkVisibility()).flatMap((node, i, all) => {
+  const covered = `[...document.querySelectorAll('.sidebar, #inspector')].filter(node => node.checkVisibility() && node.scrollWidth > node.clientWidth + 1).map(node => (node.id || node.className) + ' scrolls sideways').concat([$('view-title'), ...document.querySelectorAll('#list-tools :is(button, input, #import-progress), #list-menu > summary, #deck-keys button')].filter(node => node.checkVisibility()).flatMap((node, i, all) => {
     const name = node.id || node.textContent, box = node.getBoundingClientRect();
     return [...(node.tagName === 'BUTTON' && node.id !== 'folder' && node.scrollWidth > node.clientWidth + 1 ? [name + ' is cut off'] : []),
       ...all.slice(i + 1).filter(other => { const b = other.getBoundingClientRect(); return box.right - 1 > b.left && b.right - 1 > box.left && box.bottom - 1 > b.top && b.bottom - 1 > box.top; }).map(other => name + ' covers ' + (other.id || other.textContent))];
-  })`;
+  }))`;
   window.webContents.once('did-finish-load', async () => {
     try {
       const files = [movie('Harbor Lights S01E01.mkv', [6, 'dca', 'eng']), movie('Harbor Lights S01E02.mkv', [6, 'dca', 'eng'], [2, 'aac', 'eng']),
