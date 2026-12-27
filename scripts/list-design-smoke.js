@@ -37,6 +37,12 @@ app.on('browser-window-created', (_event, window) => {
   const outside = `[...(document.documentElement.scrollWidth > innerWidth + 1 ? ['page is ' + document.documentElement.scrollWidth + ' wide in ' + innerWidth] : []),
     ...[...document.querySelectorAll('#list-tools button, #list-menu > summary, #start, #folder, #inspector select, #library-nav button, #deck button, #inspector .track-choice button, #profile-picker, #import-files')].filter(node => node.checkVisibility({ contentVisibilityAuto: true })).map(node => [node.id || node.textContent.slice(0, 20), node.getBoundingClientRect()])
       .filter(([, box]) => box.left < -1 || box.right > innerWidth + 1).map(([name, box]) => name + ' ' + Math.round(box.left) + '–' + Math.round(box.right) + ' in ' + innerWidth)]`;
+  // Header controls that cover each other, or whose label no longer fits.
+  const covered = `[$('view-title'), ...document.querySelectorAll('#list-tools :is(button, input, #import-progress), #list-menu > summary, #deck-keys button')].filter(node => node.checkVisibility()).flatMap((node, i, all) => {
+    const name = node.id || node.textContent, box = node.getBoundingClientRect();
+    return [...(node.tagName === 'BUTTON' && node.id !== 'folder' && node.scrollWidth > node.clientWidth + 1 ? [name + ' is cut off'] : []),
+      ...all.slice(i + 1).filter(other => { const b = other.getBoundingClientRect(); return box.right - 1 > b.left && b.right - 1 > box.left && box.bottom - 1 > b.top && b.bottom - 1 > box.top; }).map(other => name + ' covers ' + (other.id || other.textContent))];
+  })`;
   window.webContents.once('did-finish-load', async () => {
     try {
       const files = [movie('Harbor Lights S01E01.mkv', [6, 'dca', 'eng']), movie('Harbor Lights S01E02.mkv', [6, 'dca', 'eng'], [2, 'aac', 'eng']),
@@ -101,14 +107,20 @@ app.on('browser-window-created', (_event, window) => {
         }
         window.webContents.setZoomFactor(1);
       }
+      // The widths between a normal window and the stacked layout, as at 125% or 150% zoom.
+      await run(`$('list-menu').open = false`); window.setMinimumSize(400, 400);
+      for (const design of ['receiver', 'glass', 'list']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        for (const width of [1240, 960, 900, 860, 827, 810]) {
+          window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 100));
+          assert.deepEqual(await run(covered), [], `${design} header at ${width}`);
+        }
+      }
       // Adding files shows a count and Cancel, which must not push the other controls over each other.
       await run(`$('list-menu').open = false; importing = true; render(); $('import-progress').textContent = '1,204 found · 1,180 inspected · 24 skipped'`);
       for (const width of [960, 1240]) {
         window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 150));
-        assert.deepEqual(await run(`(() => {
-          const nodes = [$('view-title'), $('list-search'), ...document.querySelectorAll('#list-tools button, #import-progress, #list-menu > summary')].filter(node => node.checkVisibility()).map(node => [node.id || node.textContent, node.getBoundingClientRect()]).sort((a, b) => a[1].left - b[1].left);
-          return nodes.flatMap(([name, box], i) => i && box.left < nodes[i - 1][1].right - 1 ? [name + ' covers ' + nodes[i - 1][0]] : []).concat(${outside});
-        })()`), [], `header while adding files at ${width}`);
+        assert.deepEqual(await run(`${covered}.concat(${outside})`), [], `header while adding files at ${width}`);
       }
       await run(`importing = false; $('import-progress').textContent = ''; render()`); window.setSize(...size);
 

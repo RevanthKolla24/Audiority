@@ -54,7 +54,7 @@ html:root[data-layout=list][data-platform] body {
   #list-search { width: 150px; min-width: 70px; flex: 0 1 150px; }
   .import-controls { display: flex; flex-wrap: nowrap; order: -1; margin: 0; padding: 0; gap: 8px; border: 0; background: transparent; white-space: nowrap; }
   /* While files are being added, their buttons are off. Their room goes to the progress text. */
-  #list-tools .import-controls { min-width: 0; }
+  #list-tools .import-controls:has(#cancel-import:not([hidden])) { min-width: 0; }
   #list-tools .import-controls:has(#cancel-import:not([hidden])) :is(#import-files, #import-folder) { display: none; }
   #list-tools #import-progress { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #list-menu { position: relative; margin: 0; padding: 0; border: 0; }
@@ -159,6 +159,14 @@ html:root[data-layout=list][data-platform].compact body #list tbody > tr > * { p
     #list-search { flex: 0 1 96px; min-width: 60px; }
     #list-tools, .import-controls { gap: 6px; }
     #list-tools button, #list-menu > summary { padding-inline: 9px; }
+  }
+}
+/* Zoomed in, but not yet stacked: the header needs the room more than the two sides do. */
+@media (max-width: 900px) {
+  html:root[data-design=list][data-platform] body {
+    grid-template-columns: 150px minmax(0, 1fr);
+    main.with-inspector { padding-right: 220px; }
+    #inspector { width: 220px; }
   }
 }
 /* Large text or browser zoom: stack the panel under the list and let the page scroll. */

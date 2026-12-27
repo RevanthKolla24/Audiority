@@ -42,6 +42,7 @@ html:root[data-design=receiver][data-platform] body {
   #deck-keys button:hover:enabled { background: linear-gradient(#ffffff, #dadde0); filter: none; }
   #deck-keys button:active:enabled { box-shadow: inset 0 2px 3px #0004; }
   #deck-keys button.primary { background: linear-gradient(#2b6f60, #1b4f44); color: #ffffff; border-color: #163f37; }
+  @media (max-width: 900px) { #deck-keys button { flex-basis: auto; padding-inline: 6px; } }
   #deck-keys button.primary:hover:enabled { background: linear-gradient(#337a6a, #22594d); }
   /* Keys on a real panel stay where they are; the ones without work are greyed out. */
   #deck-keys :is(#start, #pause, #cancel)[hidden] { display: block !important; }
