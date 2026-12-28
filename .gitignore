@@ -33,3 +33,7 @@ coverage/
 *.exe
 !legal-tools-win/ffmpeg.exe
 !legal-tools-win/ffprobe.exe
+
+# Codex handoff notes and personal Claude settings stay local
+.ai/
+.claude/settings.local.json
