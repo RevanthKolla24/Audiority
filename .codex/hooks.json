@@ -1,0 +1,38 @@
+{
+  "description": "Keeps handoff notes while Codex leads. See docs/codex-lead.md.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 5,
+            "command": "f=\"$(git rev-parse --show-toplevel)/.claude/hooks/handoff.sh\"; [ ! -f \"$f\" ] || /bin/sh \"$f\" start codex || true"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 5,
+            "command": "f=\"$(git rev-parse --show-toplevel)/.claude/hooks/handoff.sh\"; [ ! -f \"$f\" ] || /bin/sh \"$f\" prompt codex || true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 5,
+            "command": "f=\"$(git rev-parse --show-toplevel)/.claude/hooks/handoff.sh\"; [ ! -f \"$f\" ] || /bin/sh \"$f\" stop codex || true"
+          }
+        ]
+      }
+    ]
+  }
+}

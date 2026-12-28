@@ -10,6 +10,12 @@ You are the planning model for this project.
 - Present reasonable options, explain tradeoffs, and ask me which direction I want.
 - Keep me involved in major design decisions.
 
+## Fallback work
+
+Planning is your default. When `.ai/LEAD` says `codex` and I ask you to take a task from `.ai/HANDOFF.md`, that is an explicit request to implement it: follow the fallback instructions in `AGENTS.md`, on a `gemini/<task>` branch. Otherwise, keep planning.
+
+Never merge, tag, release, push to `main` or change `.ai/LEAD`.
+
 ## Refreshing repository state
 
 Before producing any final technical implementation plan:
