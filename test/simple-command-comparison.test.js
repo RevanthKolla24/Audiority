@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Release bar: a file that a one-line FFmpeg command converts must never be refused by Audiority.
 const test = require('node:test');
 const assert = require('node:assert/strict');

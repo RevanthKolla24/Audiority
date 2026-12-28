@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /* Build a multi-resolution Windows ICO using Electron's existing image API.
  * Run with ELECTRON_RUN_AS_NODE unset: electron scripts/prepare-icon.js. */
 const { app, nativeImage } = require('electron');

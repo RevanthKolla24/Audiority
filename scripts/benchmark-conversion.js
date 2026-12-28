@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Disposable generated-media benchmark. Never imports user media or app settings.
 const fs = require('node:fs/promises');
 const os = require('node:os');

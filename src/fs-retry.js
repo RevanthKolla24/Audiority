@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const { setTimeout: sleep } = require('node:timers/promises');
 const DELAYS = [100, 250, 500, 1000];
 // Retry only sharing/access failures. Every operation must remain independently safe.

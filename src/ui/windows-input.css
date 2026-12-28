@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Revanth Kolla
+   SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* Explicit caret/selection contrast for themed Windows form controls.
  * The OS mouse I-beam is separate from the blinking insertion caret. */
 input:not([type=checkbox]):not([type=radio]):not([type=color]), textarea {

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Native menu; commands reuse the window's own buttons and their busy-state guards.
 function appMenu(sendCommand, platform = process.platform) {
   const mac = platform === 'darwin', separator = { type: 'separator' };

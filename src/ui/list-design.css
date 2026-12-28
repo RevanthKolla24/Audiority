@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Revanth Kolla
+   SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* New design, and the shared base for Receiver and Glass. Every rule is scoped so Classic keeps its own layout. */
 html:not([data-layout=list]) .list-only { display: none !important; }
 #design-choice { display: flex; gap: 8px; margin: 8px 0 20px; }

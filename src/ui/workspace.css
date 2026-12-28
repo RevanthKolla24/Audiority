@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Revanth Kolla
+   SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* Shared workspace layout. Colors come from the active theme. */
 :root body .sidebar { width: 156px; padding: 24px 12px; }
 :root body main { margin: 0 0 0 156px; max-width: 1180px; padding: 26px clamp(16px, 3vw, 40px) 0; }

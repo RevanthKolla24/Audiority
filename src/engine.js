@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * engine.js
  * Runs FFmpeg and FFprobe in the Node.js background process. Main.js supplies jobs; policy.js supplies decisions. Guide: subprocesses and hashes; capabilities; inspection; verification; conversion; safe publication.

@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Audiority</h1>
 <p align="center"><strong>Taking back the authority that your media has on your setup.</strong></p>
-<p align="center">macOS Apple Silicon · Windows x64 · Version 1.8.0 · MIT application license</p>
+<p align="center">macOS Apple Silicon · Windows x64 · Version 1.8.0 · Source-available, free for noncommercial use</p>
 
 ---
 
@@ -408,7 +408,7 @@ AC-3 can accept some back-surround inputs but signals side-surround on decode; t
 
 ### Package for macOS and Windows
 
-Target-specific cross-building is configured. Each target requires its prepared media tools and publication helper. Validation rejects nonfree builds but does not certify redistribution compliance. Review matching notices and corresponding-source obligations; the application MIT license does not replace third-party licenses. Native platform testing and signing remain outstanding.
+Target-specific cross-building is configured. Each target requires its prepared media tools and publication helper. Validation rejects nonfree builds but does not certify redistribution compliance. Review matching notices and corresponding-source obligations; the Audiority license does not replace third-party licenses. Native platform testing and signing remain outstanding.
 
 ```sh
 # Put arm64 macOS tools and ffmpeg-license.txt in legal-tools/ first.
@@ -423,13 +423,13 @@ npm run prepare:tools:windows
 npm run dist:win
 ```
 
-`npm run pack` validates the prepared host platform only and creates an unpacked application. Release targets are macOS DMG and Windows NSIS installer (a macOS ZIP is also generated for update delivery; Windows portable targets are excluded). Both explicitly reference `build/license.txt`, also bundled as a resource. This is a release-review draft containing the existing MIT license and a local-data notice, not an approved bespoke EULA or legal compliance certification; the owner must review it before distribution.
+`npm run pack` validates the prepared host platform only and creates an unpacked application. Release targets are macOS DMG and Windows NSIS installer (a macOS ZIP is also generated for update delivery; Windows portable targets are excluded). Both explicitly reference `build/license.txt`, also bundled as a resource. It contains the Audiority license and a local-data notice. When LICENSE changes, update it too; a test checks that they match.
 
 NSIS uses an assisted setup wizard with destination selection, defaults fresh installs to the current user, and offers all-users installation with elevation. Existing installation registry entries retain their scope and location. The app ID is unchanged, and uninstalling does not delete application data by default. DMG uses electron-builder's explicit license configuration for mount-time acknowledgement. macOS authorization when copying to Applications depends on account permissions and system configuration; a password prompt is not guaranteed.
 
 Release scripts validate the selected target before invoking electron-builder. `npm run prepare:tools` validates both target folders; `-- --host` selects the host and `-- mac` / `-- win` select an explicit target. Each validates its toolchain pins and native helper before packaging. macOS bundles `legal-tools/` and Windows bundles `legal-tools-win/` directly as `resources/tools`, including supplied notices. Environment overrides still select development/test tools but do not change release resources. `src/tools.js` already resolves this packaged location.
 
-Validation checks native executable headers and rejects embedded `--enable-nonfree`. Compatible host binaries are also executed; foreign Windows binaries on macOS receive static checks only. Cross-building is supported by the configuration, but successful Windows installation and conversion still require native Windows testing. Each target must have its own nonempty `ffmpeg-license.txt`; presence is not a legal compliance certification. Review matching source distribution, build configurations, third-party notices and applicable licensing before public distribution. Unsigned Windows builds are explicitly supported; signing/notarization would require a separately configured future change. The application agreement remains an owner-review draft. Newer FFmpeg compatibility-track mappings put attachments last and explicitly copy their codecs, preserving fonts rather than dropping them.
+Validation checks native executable headers and rejects embedded `--enable-nonfree`. Compatible host binaries are also executed; foreign Windows binaries on macOS receive static checks only. Cross-building is supported by the configuration, but successful Windows installation and conversion still require native Windows testing. Each target must have its own nonempty `ffmpeg-license.txt`; presence is not a legal compliance certification. Review matching source distribution, build configurations, third-party notices and applicable licensing before public distribution. Unsigned Windows builds are explicitly supported; signing/notarization would require a separately configured future change. Newer FFmpeg compatibility-track mappings put attachments last and explicitly copy their codecs, preserving fonts rather than dropping them.
 
 ### Publication helper and conversion checks
 
@@ -497,3 +497,13 @@ Manual profiles also offer additional input formats such as MP2, WavPack, TTA, M
 If normalization changes internal audio timing, the job fails before publication and offers **Retry without normalization**. That action retries only the affected file, retains its source-bound override across restart and leaves the saved profile intact. Converted and retained streams still receive full verification.
 
 Retained multichannel PCM may lack identifiable speaker positions in MKV. Audiority warns when that happens and protects the source from Auto-Trash, even when the sample payload matches. Review the converted track on the intended playback device.
+
+## 📄 License
+
+Copyright © 2026 Revanth Kolla. Audiority is source-available under the [Audiority Source-Available License 1.0](LICENSE). It is not open source. This summary does not replace the license.
+
+- **Allowed:** personal and other noncommercial use, reading the code, and changing it.
+- **Reusing any part in your own app:** credit Audiority, keep the app free, publish its full source and use this same license.
+- **Not allowed:** selling it, using it in paid or closed-source products, removing credit, or using it to train AI models. Competing apps may use it only under the reuse terms above.
+
+Versions up to 1.8.0, and source published before this license was added, remain under the MIT License. Bundled components keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). For other permissions, [open an issue](https://github.com/RevanthKolla24/Audiority/issues).

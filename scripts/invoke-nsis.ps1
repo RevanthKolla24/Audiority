@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Revanth Kolla
+# SPDX-License-Identifier: LicenseRef-Audiority-1.0
 param(
   [Parameter(Mandatory=$true)][string]$Installer,
   [ValidateSet('default','currentuser','allusers')][string]$Scope = 'default',

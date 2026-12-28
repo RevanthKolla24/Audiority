@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Drives the New design in the real app: list, side panel, conversion and switching to Classic.
 const { app, dialog } = require('electron');
 const assert = require('node:assert/strict');

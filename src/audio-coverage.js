@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Bounded timing state keyed by absolute stream index. Container duration is never a reference.
 function audioCoverage(indices, onInterval = () => {}) {
   const states = new Map(indices.map(index => [index, { packets: 0, first: Infinity, end: -Infinity, complete: true, run: null }]));

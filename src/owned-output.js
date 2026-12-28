@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Keep FFmpeg's URL, progress channel and child stdio in agreement. Media goes
 // directly to the exclusively reserved regular file; Node never buffers it.
 const descriptor = Object.freeze({

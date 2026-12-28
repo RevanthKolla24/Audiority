@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Byte positions describe scan work, not packet counts or media playback time.
 // Estimates are deliberately ranges: sparse streams and disk caching vary widely.
 function verificationProgress(total, now = Date.now) {

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * catalog.js
  * Offline receiver/device directory read by profile resolution and onboarding. Guide: format names; reviewed/user-reported presets; unverified directory models. Listing a model does not certify compatibility.

@@ -2,8 +2,8 @@
   "name": "audiority",
   "version": "1.8.0",
   "description": "Local, channel-safe video audio conversion",
-  "author": "Audiority contributors",
-  "license": "MIT",
+  "author": "Revanth Kolla",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "src/main.js",
   "scripts": {
     "start": "node scripts/run-electron.js .",
@@ -68,12 +68,17 @@
       "src/**/*",
       "!**/.DS_Store",
       "package.json",
-      "LICENSE"
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md"
     ],
     "extraResources": [
       {
         "from": "build/license.txt",
         "to": "license.txt"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.txt"
       }
     ],
     "mac": {

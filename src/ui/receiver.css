@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Revanth Kolla
+   SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* Receiver design: a brushed metal front panel above a dark queue. It builds on list-design.css.
  * The metal and the display keep their own colors; the queue below follows the chosen theme. */
 html:not([data-design=receiver]) .receiver-only { display: none !important; }

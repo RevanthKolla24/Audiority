@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const path = require('node:path');
 // The tools recognise a file by its contents, not its name.
 // Open self-contained movie and audio formats and nothing else.

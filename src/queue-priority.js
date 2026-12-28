@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * queue-priority.js
  * Orders jobs without interrupting the current conversion. Main.js selects the next eligible job. Guide: newest-priority comparison; attempted-job filtering.

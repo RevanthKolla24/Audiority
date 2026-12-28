@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Conservative additional audio allocation; copied input bytes are budgeted separately.
 function estimatedAudioBytes(item) {
   const duration = Number(item.duration);

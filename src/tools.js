@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * tools.js
  * Finds executables for main.js and engine.js. Guide: packaged resource paths; Windows suffix; development and environment overrides.
