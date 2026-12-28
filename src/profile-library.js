@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * profile-library.js
  * Manages named profiles for main.js. Guide: name/ID validation; edit/switch/delete actions; atomic saving; backup recovery and legacy migration.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * profiles.js
  * Validates user settings and resolves the entire playback path for policy.js. Guide: defaults; rules; receiver/device/connection intersection; PCM limits; source codec families.

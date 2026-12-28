@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * quick-setup.js
  * Answers to "What do you watch on?" for people who do not know audio formats. Each answer fills the

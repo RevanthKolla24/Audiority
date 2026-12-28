@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // FFmpeg conceals AC-3 frames that fail their checksum unless crccheck is set.
 // Require valid checksums only for tracks Audiority encoded: damaged originals
 // remain readable and are preserved as they were.

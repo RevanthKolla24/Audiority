@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * speaker-layouts.js
  * Fits layouts the target format cannot hold into quad, 5.0 or 5.1 with side speakers. FFmpeg's own

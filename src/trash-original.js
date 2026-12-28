@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * trash-original.js
  * Main-process safety checks before moving a verified job's source to the OS Trash.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const path = require('node:path');
 // Only known media operands are rewritten. Filter graphs, metadata, pipe URLs
 // and arbitrary subprocess arguments retain their exact original spelling.

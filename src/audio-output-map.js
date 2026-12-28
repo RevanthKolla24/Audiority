@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Shared command/verification contract. Output ordinals are audio-relative;
 // source indices remain absolute after language filtering removes other streams.
 function compatibilityTitle(track) {

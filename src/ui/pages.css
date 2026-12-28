@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Revanth Kolla
+   SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 .settings-save-bar{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px;padding:14px;background:var(--theme-surface);border-top:1px solid var(--theme-border)}
 .settings-save-bar #settings-result{flex:1 1 180px;margin:0;overflow-wrap:anywhere}
 #settings-dirty{font-weight:600}

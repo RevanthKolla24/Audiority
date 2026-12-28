@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Revanth Kolla
+   SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* Same-volume, no-replace publication. No shell, copying, or replacement fallback. */
 #include <stdio.h>
 #include <errno.h>

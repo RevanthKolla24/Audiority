@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const common = ['ac3', 'eac3', 'dts', 'dtshd', 'truehd', 'pcm', 'flac', 'alac', 'aac', 'mp3', 'opus', 'vorbis'];
 const codecs = require('./audio-codecs.json');
 const INPUTS = [...common, ...codecs.filter(codec => !common.includes(codec) && !codec.startsWith('pcm_'))];

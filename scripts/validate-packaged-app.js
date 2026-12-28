@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Inspect the actual packaged resources and execute their native media tools.
 // This is a packaging gate, not an installed-upgrade or packaged-GUI test.
 const fs = require('node:fs');

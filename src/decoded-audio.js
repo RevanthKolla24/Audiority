@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const { audioCoverage } = require('./audio-coverage');
 const { ac3ChecksumArgs } = require('./generated-ac3');
 

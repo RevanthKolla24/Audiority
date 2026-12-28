@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * Watch-folder stability tracking, used by the main process's polling timer.
  * Two matching observations reduce incomplete imports; a stalled copy can

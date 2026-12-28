@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Revanth Kolla
+   SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* Glass design: frosted panels over a landscape. It builds on list-design.css. The movie list
  * sits in the left panel, the selected movie fills the large one, and Convert has its own. */
 html:not([data-design=glass]) .glass-only { display: none !important; }

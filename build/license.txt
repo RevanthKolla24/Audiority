@@ -1,39 +1,180 @@
-AUDIORITY — APPLICATION LICENSE AND LOCAL DATA NOTICE
+AUDIORITY - LICENSE AND LOCAL DATA NOTICE
 
-Release-review draft: the project owner must review this document before
-public distribution. This notice is not a legal compliance certification.
+Audiority Source-Available License
+Version 1.0
 
-APPLICATION LICENSE
+Copyright (c) 2026 Revanth Kolla
+https://github.com/RevanthKolla24/Audiority
 
-MIT License
+This is a source-available license. It is not an open source license.
 
-Copyright (c) 2026 Audiority contributors
+1. Acceptance
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+To get any license under these terms, you must agree to them as both strict
+obligations and conditions of all your licenses.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. Definitions
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+"Licensor" means Revanth Kolla for Audiority, and each other person who
+licenses their own changes under these terms for those changes.
+
+"Software" means the source code, compiled application, artwork, text and
+documentation the licensor makes available under these terms, and any part of
+them.
+
+"You" means the person or organization agreeing to these terms, including
+every organization that controls it, is controlled by it, or is under common
+control with it.
+
+"Your product" means any software, product or service that contains, is based
+on, or is made by adapting any part of the software.
+
+"Share" means to give or make available to anyone else in any way, including
+by offering use of it over a network.
+
+"Noncommercial purpose" means a purpose that is not intended for or directed
+toward commercial advantage or payment. It includes personal use, study, hobby
+projects, and a school's or charity's own noncommercial use. Selling, charging
+for access or features, showing advertising, and use in the work of a business
+are commercial. Accepting voluntary donations that unlock nothing is not, by
+itself, commercial.
+
+"Competing product" means any software, product or service that has as a main
+purpose converting, extracting, remuxing or otherwise changing the audio
+tracks of video files.
+
+3. What you may do
+
+For any noncommercial purpose, the licensor grants you a worldwide,
+royalty-free, non-exclusive copyright license to download, run, read, copy and
+change the software. You may share the software or your product only as
+section 4 allows.
+
+4. Conditions for sharing
+
+You may share the software or your product only for a noncommercial purpose,
+and only if you do all of the following:
+
+(a) Offer it to everyone free of charge.
+
+(b) License it as a whole under these same terms, without adding
+    restrictions. Separate third-party components keep their own licenses.
+
+(c) Make the complete source code for the version you share publicly
+    available, free of charge, in the form preferred for making changes,
+    including the scripts used to build it.
+
+(d) Give the credit required by section 5.
+
+(e) Include a complete copy of these terms.
+
+These conditions apply however small the part of the software you use.
+
+5. Credit
+
+Keep every copyright, license and credit notice in the software. In your
+product's documentation and, if it has a user interface, in a place users can
+easily find in that interface, state:
+
+    Based on Audiority by Revanth Kolla
+    https://github.com/RevanthKolla24/Audiority
+
+Also state clearly that you changed the software. Do not suggest that the
+licensor endorses you or your product. These terms do not give you any right
+to use the Audiority name or logo as the name or branding of your product.
+
+6. What you may not do
+
+Except where section 9 says otherwise, you may not:
+
+(a) Sell, rent or charge for the software, or include any part of it in a paid
+    or commercial product or service.
+
+(b) Share any part of the software in a product whose source code is not
+    published as section 4 requires.
+
+(c) Remove, hide or change credit or license notices, or present the software
+    or any part of it as your own original work.
+
+(d) Decompile, disassemble or otherwise reverse engineer the compiled
+    application to avoid any of these terms.
+
+7. Competing products
+
+You may not use the software to build, test, benchmark or improve a competing
+product, unless that competing product is shared in full compliance with
+section 4.
+
+8. Machine learning
+
+You may not use the software, or permit others to use it, to train, fine-tune,
+distill or evaluate a machine learning or artificial intelligence model, or to
+build a dataset for any of those purposes. You may not run the software to
+produce or prepare material for those purposes.
+
+The licensor reserves all rights in the software for text and data mining to
+the fullest extent the law allows.
+
+Using an artificial intelligence tool to read or work on the software for a
+purpose these terms allow is not, by itself, a breach of this section.
+
+9. Limits of these terms
+
+(a) These terms do not limit fair use, fair dealing or any other right that
+    the law does not allow to be limited, including any such right to observe,
+    study, test or decompile software.
+
+(b) Third-party components, including FFmpeg, FFprobe and Electron, are
+    licensed only under their own licenses. Nothing here restricts rights
+    those licenses give you. Where the license of an included library requires
+    it, you may modify the application for your own use and reverse engineer it
+    to debug those modifications.
+
+(c) The licensor claims no rights in media files you convert.
+
+(d) Audiority versions up to and including 1.8.0, and source revisions
+    published before these terms were added, were released under the MIT
+    License. They remain available under it. These terms apply to everything
+    published since.
+
+10. Patents
+
+For the uses these terms allow, the licensor grants you a license under any
+patent claims the licensor can license that the software infringes. If you or
+your organization claim in writing that the software infringes a patent, this
+patent license ends immediately.
+
+11. Violations
+
+If you violate these terms, all your licenses end immediately. The first time
+you are notified in writing of a violation, your licenses are reinstated if,
+within 32 days of the notice, you fully comply and take practical steps to
+correct past violations. People who received copies from you keep their
+licenses while they comply.
+
+12. No other rights
+
+These terms do not allow you to sublicense or transfer your licenses, and they
+do not imply any other license. Anyone who receives the software from you gets
+a license directly from the licensor. For permission to do something these
+terms do not allow, ask at:
+https://github.com/RevanthKolla24/Audiority/issues
+
+If part of these terms cannot be enforced, the rest still applies.
+
+13. No liability
+
+As far as the law allows, the software comes as is, without any warranty or
+condition, and the licensor will not be liable to you for any damages arising
+out of these terms or the use or nature of the software, under any kind of
+legal claim.
 
 THIRD-PARTY SOFTWARE
 
-Electron, FFmpeg, FFprobe and other dependencies have their own licenses.
-This application license does not replace or restrict rights granted by those
-licenses. Reviewed FFmpeg/FFprobe notices and source-distribution information
-are bundled in the application's tools/notices resources directory. Review
-the notices included with the actual release for its build-specific terms.
+Electron, FFmpeg, FFprobe and other dependencies have their own licenses. The
+Audiority license does not replace or restrict rights granted by those
+licenses. See THIRD_PARTY_NOTICES.txt and the tools folder in the
+application's resources folder.
 
 LOCAL DATA AND PRIVACY NOTICE
 
@@ -61,11 +202,12 @@ or operating system, and lossy conversion does not preserve all information.
 
 INSTALLATION
 
-The Windows installer installs for all users and requests administrator
-authorization. This does not require running Audiority itself as administrator.
+The Windows installer installs for the current user by default. Installing for
+all users requests administrator authorization. This does not require running
+Audiority itself as administrator.
 macOS installation and file-access authorization are managed by macOS and
 depend on the destination, user account and system configuration.
 
-Acknowledging this document does not waive rights under the MIT license,
+Acknowledging this document does not waive rights under the Audiority license,
 third-party licenses or applicable law. The local-data notice describes the
 current application; future changes require review before release.

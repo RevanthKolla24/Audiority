@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Native menu commands press the window's own buttons, keeping their handlers and busy guards.
 api.onUpdate(update => {
   if (update.type !== 'desktop-command') return;

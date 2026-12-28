@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const { Writable } = require('node:stream');
 const { common } = require('./audio-formats');
 const { sourceFormat } = require('./profiles');

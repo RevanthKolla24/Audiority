@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Cut-short or scratched files: recognise the damage, and convert the readable part once the user agrees.
 const { audioOutputMap } = require('./audio-output-map');
 const reportsDamage = text => /File ended prematurely|Packet corrupt|PES packet size mismatch|Invalid data found when processing input|Error submitting packet to decoder|partial file/i.test(text || '');

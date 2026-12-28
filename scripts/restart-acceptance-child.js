@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const { app, dialog } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

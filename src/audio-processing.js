@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const { fitLayout } = require('./speaker-layouts');
 // Shared by command construction and reporting, so reports describe applied filters.
 function audioFilters(track, preferences = {}, profile) {

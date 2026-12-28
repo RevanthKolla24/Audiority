@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * ui/renderer.js
  * Renderer-side queue workspace with no Node.js access. Uses window.audiority for privileged operations. Guide: DOM helpers; ETA; incremental cards; pagination/actions; backend updates.

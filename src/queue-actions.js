@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Queue membership only: never touches media files. Restore exact order on save failure.
 async function removeQueueItems(items, action, persist) {
   if (!action || !['completed', 'selected'].includes(action.type)) throw new Error('Invalid queue action.');

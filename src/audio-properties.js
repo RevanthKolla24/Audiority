@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Prefer valid precision metadata, then the codec and decoded sample format.
 function audioPrecision(stream) {
   for (const value of [stream.bits_per_raw_sample, stream.bits_per_sample]) {

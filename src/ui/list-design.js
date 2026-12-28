@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * ui/list-design.js
  * The New design: one row per movie and a side panel for the selected one. Receiver and Glass

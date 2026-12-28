@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const { isPlayableStream } = require('./stream-types');
 const subtitleCodecs = new Set(['ass', 'ssa', 'subrip', 'webvtt', 'hdmv_pgs_subtitle', 'dvd_subtitle', 'dvb_subtitle']);
 // Data streams hold timecodes or chapter text, never picture or sound, so they are left out with a
