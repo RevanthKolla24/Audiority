@@ -4,7 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Claude is the lead on this repo: architecture, priorities and final review. `AGENTS.md` is for other agents, which act as fallback contributors.
 `.ai/HANDOFF.md` (local, ignored by Git) is the log shared with them.
-Branches named `codex/*` are merged only through `/handoff-review`.
+Branches named `codex/*` or `gemini/*` are merged only through `/handoff-review`.
+
+**Exception:** if `.ai/LEAD` says `codex`, the user has made Codex the lead. Say so before changing anything. When the user says "Claude takes the lead":
+
+1. Read **Now**, **Decisions** and the **Return log** in `.ai/HANDOFF.md`, and the newest file in `.ai/sessions/`.
+2. Compare them with `git log`, `git status`, all local and remote branches (Codex uses ordinary branch names while it leads) and open pull requests (`gh pr list`).
+3. Report uncommitted edits, unmerged branches and anything the notes do not explain.
+4. Write `claude` to `.ai/LEAD` and record the date under **Decisions**.
+
+`docs/agent-workflow.md` is the user's guide to switching.
 
 ## Windows Testing Rules
 - Never guess whether code builds or passes tests on Windows.
