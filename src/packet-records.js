@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Parse one FFprobe compact packet line once, then share it between checks.
 // Unavailable values such as N/A stay undefined; callers decide if that matters.
 function parsePacket(line) {

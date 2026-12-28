@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const crypto = require('node:crypto');
 const path = require('node:path');
 const os = require('node:os');

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Uses every feature the way a person would, in the real app and in every design. A control only counts
 // when it is visible and enabled. Failures are collected, so one run lists everything that is broken.
 const { spawn } = require('node:child_process');

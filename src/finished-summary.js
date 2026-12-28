@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // What a finished job shows after a restart, when its source is no longer inspected.
 // Display only: nothing here decides how a file is converted.
 const text = ['action', 'codec', 'layout', 'sourceFormat', 'sourceCodec', 'sourceProfile', 'sourceLayout', 'language', 'title', 'reason', 'compatibility'];

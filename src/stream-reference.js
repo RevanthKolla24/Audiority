@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const { PassThrough } = require('node:stream');
 const { packetTiming } = require('./stream-timing');
 const { parsePacket } = require('./packet-records');

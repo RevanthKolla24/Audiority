@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const { performance } = require('node:perf_hooks');
 function conversionActivity(callback, { duration = 0, now = () => performance.now(), tickMs = 1000 } = {}) {
   let phase = '', started = now(), last = started, bytesDone = 0, totalBytes = 0, mediaTimeSeconds = 0;

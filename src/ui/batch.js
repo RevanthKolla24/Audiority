@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Batch controls operate on queue membership only; they never delete media.
 const selectedJobs = new Set();
 let queueFilter = 'all', batchVersion = 0;

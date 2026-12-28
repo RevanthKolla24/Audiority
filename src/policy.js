@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * policy.js
  * Chooses copy, core extraction or encoding without writing media. Engine.js supplies probe/capability data; profiles.js supplies playback constraints. Guide: classification; defaults; profile rules; whole-file plans.

@@ -25,7 +25,7 @@ The "Windows Test" workflow mentioned above is `.github/workflows/validate-windo
 
 ## What this is
 
-Audiority is an Electron desktop app (macOS arm64, Windows x64) that converts the audio tracks in movies to formats a receiver or player supports. Video is copied, never re-encoded, into a new MKV. Everything is plain CommonJS JavaScript: no bundler, TypeScript, UI framework or linter.
+Audiority is an Electron desktop app (macOS arm64, Windows x64) that converts the audio tracks in movies to formats a receiver or player supports. Video is copied, never re-encoded, into a new MKV. Everything is plain CommonJS JavaScript: no bundler, TypeScript, UI framework or linter. The project is source-available, not open source. New source files start with the two SPDX lines used by the existing ones, and build/license.txt must contain the exact text of LICENSE.
 
 ## Commands
 

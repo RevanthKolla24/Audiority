@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -32,7 +34,9 @@ test('installer targets use explicit agreements and bundle prepared tools', asyn
   const firstImage = ico.readUInt32LE(18);
   assert.equal(firstImage, 6 + 9 * 16);
   assert.equal(ico.subarray(firstImage, firstImage + 8).toString('hex'), '89504e470d0a1a0a');
-  assert.ok(fs.readFileSync(path.join(root, build.dmg.license), 'utf8').includes('MIT License'));
+  const text = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n').trim();
+  assert.ok(text(build.dmg.license).includes(text('LICENSE')));
+  assert.ok(build.extraResources.some(r => r.from === 'THIRD_PARTY_NOTICES.md' && r.to === 'THIRD_PARTY_NOTICES.txt'));
   assert.ok(build.mac.extraResources.some(r => r.from === 'legal-tools' && r.to === 'tools'));
   assert.ok(build.win.extraResources.some(r => r.from === 'legal-tools-win' && r.to === 'tools'));
   for (const [target, folder] of [['mac', 'mac-arm64'], ['win', 'win-x64']]) assert.ok(build[target].extraResources.some(resource => resource.from === `build/native/${folder}` && resource.to === 'native' && resource.filter.includes('manifest.json')));

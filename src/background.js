@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * background.js
  * Keeps work going from the menu bar or system tray after the window closes. The window's web page is gone

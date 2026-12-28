@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Isolated, repeatable lifecycle measurements; never opens the user's profile.
 const { app } = require('electron');
 const fs = require('node:fs');

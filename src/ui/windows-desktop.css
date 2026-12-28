@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Revanth Kolla
+   SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* Windows controls share the workspace structure and theme tokens. Dimensions
  * are logical pixels; Windows/Electron retain control of display scaling. */
 html[data-platform=win32] { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; font-size: 14px; }

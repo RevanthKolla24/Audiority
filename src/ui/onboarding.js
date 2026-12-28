@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * ui/onboarding.js
  * Renderer-side format rules, equipment setup and profile management. The same draft drives editing, preview and saving.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Preview exactly one selected failure report. Saving never uploads it.
 let diagnosticJobId = '', diagnosticVersion = 0, diagnosticSelection = null;
 let diagnosticOpener;

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * parallel.js
  * Decides how many movies convert at once. One movie keeps about two processor cores busy, so more cores

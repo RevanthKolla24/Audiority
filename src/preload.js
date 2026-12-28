@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * preload.js
  * Isolated bridge between the UI and Electron. Exposes named operations instead of unrestricted Node.js access. Guide: request methods; dropped-file paths; backend update subscription.

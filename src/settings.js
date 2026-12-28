@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * settings.js
  * Legacy single-profile storage used during migration. Guide: validated loading with warnings; temporary-file save and replacement.

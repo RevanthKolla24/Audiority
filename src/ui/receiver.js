@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * ui/receiver.js
  * The Receiver design's front panel: a display for the current movie, one bar per speaker of its

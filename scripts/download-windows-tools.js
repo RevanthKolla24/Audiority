@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Both Windows validation and release use the same pinned upstream distribution.
 const fs = require('node:fs/promises');
 const syncFs = require('node:fs');

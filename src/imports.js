@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * imports.js
  * Discovers media and matching subtitle sidecars for main.js. Engine.js also uses its safe output-path helpers. Guide: path boundaries; subtitle index; recursive discovery; output directories.

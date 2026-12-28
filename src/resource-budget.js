@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const os = require('node:os');
 // Conservative experimental defaults: leave room for interactive work and avoid
 // rapid oscillation. These are scheduling thresholds, not CPU usage guarantees.

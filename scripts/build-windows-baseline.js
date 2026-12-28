@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Historical application source, packaged by the current audited builder, is a
 // state-compatibility fixture. It is never published or installed outside CI.
 const fs = require('node:fs/promises');

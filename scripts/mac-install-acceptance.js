@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // Upgrades the public 1.8.0 by opening the app inside a new disk image, on a disposable CI Mac.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');

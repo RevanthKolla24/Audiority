@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const fs = require('node:fs/promises');
 
 // A conservative change detector, not a content hash. Never follow a replaced symlink.

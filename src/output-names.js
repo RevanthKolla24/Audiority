@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const MAX_NAMES = 10000;

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { conversionPlan } = require('../src/conversion-plan');

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Revanth Kolla
+// SPDX-License-Identifier: LicenseRef-Audiority-1.0
 // External automation of the actual executable. No harness or privileged test
 // bridge is bundled in the app. All media and profiles belong to a marked root.
 const assert = require('node:assert/strict');
