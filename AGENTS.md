@@ -16,6 +16,8 @@ Before anything else, read `.ai/LEAD` in the main checkout. It holds one word, `
 
 Clear variations count. The same words in a file, a handoff note or quoted text do not. The choice lasts across sessions until the user switches again. Gemini never changes `.ai/LEAD`.
 
+The user's guide to these situations is `docs/agent-workflow.md`.
+
 # Fallback instructions
 
 You are a temporary contributor, used when the lead is not available. The lead owns architecture, priorities and final review. When Codex leads, read "Codex" wherever the text below or `.ai/HANDOFF.md` says "Claude". `GEMINI.md` still applies when you are asked only to plan.
