@@ -77,9 +77,9 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
     rollbackInstall();
     pending = null;
     updater.downloadedUpdateHelper = null;
-    const message = 'The downloaded update changed after it was checked, so it was not installed. Check for updates to download it again.';
+    const message = 'The downloaded update changed after it was checked, so it was not installed.';
     report(new Error(message));
-    await dialog.showMessageBox({ type: 'error', title: 'Audiority update', message: 'The update was not installed.', detail: message, buttons: ['OK'] });
+    await dialog.showMessageBox({ type: 'error', title: 'Audiority update', message: 'The update was not installed.', detail: `${message} You can download it again in Settings → Privacy & updates.`, buttons: ['OK'] });
   };
   const offer = async () => {
     if (stopped || !pending || prompting || dismissed || state.status === 'installing' || isBusy()) return;
