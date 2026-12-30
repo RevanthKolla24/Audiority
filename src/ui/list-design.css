@@ -38,6 +38,8 @@ html:root[data-layout=list][data-platform] body {
     &:hover { background: color-mix(in srgb, var(--theme-text) 6%, transparent); }
     &[aria-current] { background: color-mix(in srgb, var(--theme-text) 11%, transparent); font-weight: 600; }
     span { color: var(--theme-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+    /* The current item has a tinted background, where muted text is too faint. */
+    &[aria-current] span { color: var(--theme-text); }
   }
   #sidebar-profile { margin-top: auto; padding: 18px 0 0; }
   #sidebar-profile .workspace-profile { display: grid; grid-template-columns: auto 1fr; gap: 6px; margin: 0; }
@@ -80,6 +82,8 @@ html:root[data-layout=list][data-platform] body {
   .workspace-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   #queue-section { display: none; }
   :is(#trash-warning, #import-report) { flex: none; margin: 0; padding: 9px 16px; border: 0; border-bottom: 1px solid var(--theme-border); }
+  /* A long summary scrolls by itself, so it cannot push Convert out of the window. */
+  #import-report { max-height: 30vh; overflow: auto; }
   #drop { margin: auto; padding: 24px; border: 0; background: transparent; }
   #drop h2 { font-size: 22px; font-weight: 600; margin: 0; }
   #drop p { color: var(--theme-muted); }
@@ -101,6 +105,8 @@ html:root[data-layout=list][data-platform] body {
   #list tbody tr.attention > :last-child { color: var(--theme-warning); font-weight: 600; }
   #list tbody tr[aria-selected=true] > *, #list tbody tr[aria-selected=true] > :last-child { background: var(--theme-accent); color: var(--theme-accentText); }
   #list tbody tr:focus-visible > * { box-shadow: inset 0 2px var(--theme-text), inset 0 -2px var(--theme-text); }
+  /* The ring sits inside the fill: at the very edge it would look like part of the page around the row. */
+  #list tbody tr[aria-selected=true]:focus-visible > * { box-shadow: inset 0 2px var(--theme-accent), inset 0 4px var(--theme-accentText), inset 0 -2px var(--theme-accent), inset 0 -4px var(--theme-accentText); }
   #list-empty { margin: 0; padding: 56px 16px; text-align: center; color: var(--theme-muted); }
   #list-pages:not([hidden]) { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--theme-border); }
 

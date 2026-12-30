@@ -296,7 +296,7 @@ Subsequent launches restore the active profile. Switching profiles or editing ac
 
 #### Themes
 
-Open **Settings → Appearance** for the **Design** choice and grouped palette previews of 15 presets: Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate, Plum Dark, Receiver and Glass. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores the design's default colors: Clean Light for New, Warm Light for Classic. Switching design takes effect immediately and keeps the queue, profiles, settings and any theme you picked.
+Open **Settings → Appearance** for the **Design** choice and grouped palette previews of 15 presets: Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate, Plum Dark, Receiver and Glass. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores the design's default colors: Clean Light for New, Warm Light for Classic. Switching design takes effect immediately and keeps the queue, profiles, settings and any theme you picked, also when it is another design’s default. **Default colors** goes back to following the design. A theme you are still editing stays open while you export or cancel an import, and the editor warns about a link color that is too faint for its backgrounds.
 
 #### Application settings and statistics
 
@@ -377,7 +377,7 @@ npm run test:ui
 npm audit
 ```
 
-`npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
+`npm run test:ui:themes`, which `test:ui:list` runs too, checks the theme editor and measures the colors drawn for every built-in theme in every design. `npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
 
 ### Conversion policy
 

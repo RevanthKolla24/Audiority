@@ -9,7 +9,7 @@ html:root[data-design=receiver][data-platform] body {
   --metal: repeating-linear-gradient(#d2d6da 0 2px, #dde0e3 2px 3px);
 
   :is(.sidebar, #deck) {
-    --theme-text: #14191b; --theme-muted: #3b4549; --theme-surface: #f5f6f7; --theme-background: #f5f6f7; --theme-border: #7f898d; --theme-hover: #e6e9eb;
+    --theme-text: #14191b; --theme-muted: #3b4549; --theme-surface: #f5f6f7; --theme-background: #f5f6f7; --theme-border: #7f898d; --theme-field: #5f696d; --theme-hover: #e6e9eb;
     --theme-accent: #1f5a4d; --accent: #1f5a4d; --theme-accentText: #ffffff; --theme-danger: #97301f;
     color: var(--theme-text); color-scheme: light; background: var(--metal);
   }
@@ -41,6 +41,8 @@ html:root[data-design=receiver][data-platform] body {
   #deck-keys { display: flex; flex-wrap: wrap; gap: 8px; }
   #deck-keys :is(.import-controls, .queue-footer-actions) { display: contents; }
   #deck-keys button { flex: 1 1 0; min-width: 96px; min-height: 36px; margin: 0; white-space: nowrap; font-weight: 600; border: 1px solid #737d81; border-radius: 4px; background: linear-gradient(#f7f8f9, #cdd1d5); color: #14191b; box-shadow: 0 2px 2px #0004; }
+  /* The longest label sets this key's width, so it never spills over its edges. */
+  #deck-keys #cancel-import { min-width: max-content; }
   #deck-keys button:hover:enabled { background: linear-gradient(#ffffff, #dadde0); filter: none; }
   #deck-keys button:active:enabled { box-shadow: inset 0 2px 3px #0004; }
   #deck-keys button.primary { background: linear-gradient(#2b6f60, #1b4f44); color: #ffffff; border-color: #163f37; }
@@ -70,7 +72,9 @@ html:root[data-design=receiver][data-platform] body {
   #library-nav { order: -1; display: flex; margin-left: -10px; }
   #library-nav button { gap: 7px; white-space: nowrap; }
   #list-tools { margin-left: auto; }
-  #list-tools #folder { min-width: 80px; max-width: 220px; flex: 0 1 auto; margin: 0; border: 0; background: transparent; }
+  #list-tools #folder { min-width: 80px; max-width: 220px; flex: 0 1 auto; margin: 0; }
+  /* With no folder chosen this is the main button and keeps its fill; afterwards it is a quiet link. */
+  #list-tools #folder:not(.primary) { border: 0; background: transparent; }
   #list-tools #folder:not(.primary) { color: var(--theme-muted); }
   #destination { display: block; max-width: none; color: inherit; font-size: inherit; overflow: hidden; text-overflow: ellipsis; }
   .convert-bar { min-height: 0; }
@@ -83,6 +87,10 @@ html:root[data-design=receiver][data-platform] body {
   #list tbody tr:nth-child(even) > * { background: transparent; }
   #list tbody tr[aria-selected=true] > *, #list tbody tr[aria-selected=true] > :last-child { background: color-mix(in srgb, var(--theme-accent) 16%, var(--theme-surface)); color: var(--theme-text); }
   #list tbody tr.active > *, #list tbody tr.active > :last-child { color: var(--theme-accent); }
+  /* A bar at the start of the row marks the selection by shape, not only by its tint. */
+  #list tbody tr[aria-selected=true] > :first-child { box-shadow: inset 4px 0 var(--theme-accent); }
+  #list tbody tr[aria-selected=true]:focus-visible > * { box-shadow: inset 0 2px var(--theme-text), inset 0 -2px var(--theme-text); }
+  #list tbody tr[aria-selected=true]:focus-visible > :first-child { box-shadow: inset 4px 0 var(--theme-accent), inset 0 2px var(--theme-text), inset 0 -2px var(--theme-text); }
   #list :is(th, td):first-child { padding-left: 28px; position: relative; }
   #list tbody tr.active > :first-child::before { content: "▶"; position: absolute; left: 11px; font-size: 10px; line-height: 21px; }
   #list thead th:first-child { position: sticky; }

@@ -88,6 +88,22 @@ app.on('browser-window-created', (_event, window) => {
       await choose(0, 'keep');
       await waitFor(`${row('Voyage')}.cells[4].textContent === 'Ready' && !recoveryBusy`);
 
+      // At the smallest window, a long import summary scrolls by itself, and “Cancel import” stays inside its button.
+      const usual = window.getContentSize(); window.setContentSize(960, 680); await new Promise(r => setTimeout(r, 200));
+      for (const design of ['list', 'classic', 'receiver', 'glass']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        await waitFor(`document.documentElement.dataset.design === '${design}' && !themePending`);
+        await run(`void ($('import-report').hidden = false, $('import-report').open = true, $('import-result').textContent = Array.from({ length: 80 }, (_, i) => 'Movie ' + i + '.mkv could not be read.').join('\\n'))`);
+        if (design === 'list' || design === 'receiver') await check(`$('import-report').getBoundingClientRect().height <= innerHeight * .35 && $('import-report').scrollHeight > $('import-report').clientHeight`);
+        if (design === 'list') await check(`$('folder').getBoundingClientRect().bottom <= innerHeight`);
+        await run(`void (importing = true, updateControls())`);
+        await check(`(() => { const button = $('cancel-import'), box = button.getBoundingClientRect(); return !button.hidden && box.width > 0 && button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight && box.right <= innerWidth; })()`);
+        await run(`void (importing = false, updateControls(), $('import-report').open = false, $('import-report').hidden = true)`);
+      }
+      await run(`changeTheme({ type: 'design', design: 'list' })`);
+      await waitFor(`document.documentElement.dataset.design === 'list' && !themePending`);
+      window.setContentSize(...usual);
+
       // Profile editing hides the queue tools and returns to the same list.
       await run(`$('change-setup').click()`);
       await check(`!$('setup').hidden && $('list-tools').hidden && !document.querySelector('main').classList.contains('with-inspector')`);
@@ -148,6 +164,16 @@ app.on('browser-window-created', (_event, window) => {
         assert.deepEqual(await run(`${covered}.concat(${outside})`), [], `header while adding files at ${width}`);
       }
       await run(`importing = false; $('import-progress').textContent = ''; render()`); window.setSize(...size);
+
+      // Glass draws the ring and the selection bar on the row itself. Its cells stay clean.
+      await run(`changeTheme({ type: 'design', design: 'glass' })`);
+      // Focus styles apply even when this window is behind another one.
+      window.webContents.debugger.attach('1.3');
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      assert.deepEqual(await run(`(() => { const row = $('list').tBodies[0].rows[0]; row.click(); const chosen = $('list').querySelector('tr[aria-selected=true]'); chosen.focus({ focusVisible: true });
+        return [chosen.matches(':focus-visible'), [...new Set([...chosen.cells].map(cell => getComputedStyle(cell).boxShadow))]]; })()`), [true, ['none']], 'Glass cells of the selected, focused row have no shadow');
+      window.webContents.debugger.detach();
+      await run(`changeTheme({ type: 'design', design: 'list' })`);
 
       // Files can be dropped anywhere on the queue page, and nowhere else.
       for (const [design, target] of [['receiver', '#deck-detail'], ['glass', '.sidebar'], ['list', '#view-title']]) {
