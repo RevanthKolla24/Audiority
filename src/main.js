@@ -177,7 +177,8 @@ async function correctConfirmedJobs() {
       const size = item.size || (await fs.stat(item.file).catch(() => null))?.size || 0;
       await keepStats(confirmJob(stats, { item: { ...item, size }, destination: item.output, outputBytes: size && item.outputSnapshot?.size }));
     } catch (error) {
-      statsWarning = `Statistics could not be corrected: ${error.message}. Conversion results are unaffected.`;
+      // An unsaved-totals warning stays: the retry looks for it.
+      if (!statsWarning.startsWith(UNSAVED_STATS)) statsWarning = `Statistics could not be corrected: ${error.message}. Conversion results are unaffected.`;
       send('statistics-changed', {});
     }
   }

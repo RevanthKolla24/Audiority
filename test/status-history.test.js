@@ -200,6 +200,11 @@ test('a correction that fails stops neither a recheck nor startup, nor hides a q
   assert.equal(f.items.get('one').status, 'Complete');
   assert.match(f.context.statsWarning, /Statistics could not be corrected: unexpected history/);
 
+  // Totals still waiting to be saved keep their own warning, which is what brings the retry.
+  f.context.statsWarning = 'Statistics could not be saved: disk busy.';
+  await f.context.correctConfirmedJobs();
+  assert.match(f.context.statsWarning, /^Statistics could not be saved:/);
+
   const next = await runner(t, { root: f.root, ids: [] });
   next.context.confirmJob = broken;
   await saveQueue(f.root, f.items);
