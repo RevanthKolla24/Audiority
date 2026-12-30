@@ -392,7 +392,8 @@ function patchCardState(card, item) {
 function render() {
   const candidates = [...items.values()].filter(isRunnable).sort((a, b) => (b.priority || 0) - (a.priority || 0));
   runnableCount = candidates.length; firstRunnableId = candidates[0]?.id || '';
-  if (typeof currentPage !== 'undefined' && currentPage !== 'queue') { updateControls(); return; }
+  // The sidebar counts stay current while Settings or Activity is open.
+  if (typeof currentPage !== 'undefined' && currentPage !== 'queue') { if (typeof syncListNavigation === 'function') syncListNavigation(); updateControls(); return; }
   if (listDesign()) { renderList(); updateControls(); return; }
   const queue = $('queue');
   $('workspace').classList.toggle('has-jobs', !!items.size);
@@ -458,14 +459,20 @@ function updateControls() {
   $('pause').textContent = queuePaused ? 'Resume' : 'Pause';
   $('pause').setAttribute('aria-pressed', String(queuePaused));
   $('clear').disabled = recoveryBusy || profileOperationPending || running || importing;
+  // While the saved queue is being checked, adding files or changing profiles would be refused.
+  const checking = recoveryBusy || (typeof startupBusy !== 'undefined' && startupBusy);
   $('folder').disabled = recoveryBusy || running || importing;
   $('folder').classList.toggle('primary', !output && ready && !recoveryAction && !running);
   $('settings-pick-output').disabled = recoveryBusy || running || importing;
   if (typeof updateWatchControls === 'function') updateWatchControls();
-  $('import-folder').disabled = recoveryBusy || running || importing || profileOperationPending;
+  $('import-folder').disabled = checking || running || importing || profileOperationPending;
   $('import-files').disabled = $('import-folder').disabled;
   $('cancel-import').hidden = !importing;
-  $('change-setup').disabled = recoveryBusy || running || importing || profileOperationPending;
+  $('change-setup').disabled = checking || running || importing || profileOperationPending;
+  const editWait = running ? 'You can edit the profile when the conversion finishes.' : importing ? 'You can edit the profile when the files are added.'
+    : checking || profileOperationPending ? 'You can edit the profile in a moment.' : '';
+  $('settings-edit-profile').disabled = !!editWait;
+  $('settings-edit-profile-note').textContent = editWait;
   for (const id of ['rename-profile', 'duplicate-profile', 'delete-profile']) $(id).disabled = recoveryBusy || running || importing || profileOperationPending;
   if (typeof renderProfiles === 'function') renderProfiles();
   $('summary').textContent = running && queuePaused ? 'Queue Paused. Movies already converting will finish.' : running ? listDesign() ? '' : 'Processing locally' : blocked ? listDesign() ? 'Some movies need a choice before they can convert.' : 'Some jobs are blocked. Review their warnings.' : '';

@@ -141,7 +141,8 @@
           <label class="check"><input id="pref-dialogueBoost" type="checkbox">Raise the center channel on eligible 7.1 → 5.1 downmixes</label>
           <details><summary>How these audio settings apply</summary><p class="meta">Explicit profile retention overrides the global retention preference. Retaining originals increases output size. Normalization changes overall dynamics; center gain raises all center content and may increase peaks. Neither is required for compatibility.</p></details>
           <h2>Subtitles</h2><p class="meta">MP4 text subtitles become SRT, because MKV can’t hold them. Their styling may be lost. Your original file is never changed.</p>
-          <button id="settings-edit-profile" type="button">Edit active profile…</button>
+          <button id="settings-edit-profile" type="button" aria-describedby="settings-edit-profile-note">Edit active profile…</button>
+          <p id="settings-edit-profile-note" class="meta" role="status"></p>
         </section>
         <section class="setup-card" data-settings-panel="appearance" hidden><h2>Design</h2><p class="meta">Every design uses the same queue, profiles and settings.</p><div id="design-choice" role="group" aria-label="Design"><button type="button" data-design="list">New</button><button type="button" data-design="classic">Classic</button><button type="button" data-design="receiver">Receiver</button><button type="button" data-design="glass">Glass</button></div><h2>Display</h2><div id="theme-presets" class="theme-presets"></div><label class="check"><input id="pref-compact" type="checkbox">Compact queue</label><label class="check"><input id="pref-reducedMotion" type="checkbox">Reduce animations and motion</label></section>
         <section class="setup-card" data-settings-panel="performance" hidden>

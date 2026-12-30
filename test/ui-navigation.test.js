@@ -61,7 +61,7 @@ test('pending navigation never replaces a profile draft or clears it with a Queu
   const pending = vm.runInContext("navigatePage('settings')", context);
   context.profileEditing = true;
   resolve({}); await pending;
-  await vm.runInContext("navigatePage('queue')", context);
+  await assert.rejects(vm.runInContext("navigatePage('queue')", context), /Save or cancel the profile first/);
   await assert.rejects(vm.runInContext("navigatePage('settings')", context), /Save or cancel/);
   assert.equal(calls, 1);
 });
@@ -122,13 +122,15 @@ for (const transition of ['none', 'edit', 'navigate', 'reload']) {
     if (transition === 'reload') context.preferencesData = { preferences: {} };
     resolve({ preferences: { outputSuffix: '-submitted' } });
     await save;
-    assert.equal(filled.length, transition === 'none' ? 1 : 0);
+    // Leaving the page does not stop the form from taking the saved values.
+    assert.equal(filled.length, ['none', 'navigate'].includes(transition) ? 1 : 0);
     assert.equal($('settings-save').disabled, false);
     if (transition === 'edit') {
       assert.equal($('pref-outputSuffix').value, '-new-draft');
       assert.match($('settings-result').textContent, /newer edits are not saved/);
     }
-    if (['navigate', 'reload'].includes(transition)) assert.equal($('settings-result').textContent, '');
+    if (transition === 'navigate') assert.equal($('settings-result').textContent, 'Settings saved.');
+    if (transition === 'reload') assert.equal($('settings-result').textContent, '');
   });
 }
 

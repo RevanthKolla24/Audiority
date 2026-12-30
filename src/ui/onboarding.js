@@ -434,7 +434,7 @@ let profileRenderSignature = '';
 function renderProfiles() {
   if (!setupData) return;
   const picker = $('profile-picker');
-  const disabled = running || importing || recoveryBusy || managingProfiles || !$('setup').hidden;
+  const disabled = running || importing || recoveryBusy || (typeof startupBusy !== 'undefined' && startupBusy) || managingProfiles || !$('setup').hidden;
   picker.disabled = $('new-profile').disabled = disabled;
   const signature = JSON.stringify(setupData.library.profiles.map(({ id, name }) => [id, name]));
   picker.value = setupData.library.activeId || '';
