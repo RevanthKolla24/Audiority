@@ -82,6 +82,8 @@ html:root[data-layout=list][data-platform] body {
   .workspace-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   #queue-section { display: none; }
   :is(#trash-warning, #import-report) { flex: none; margin: 0; padding: 9px 16px; border: 0; border-bottom: 1px solid var(--theme-border); }
+  /* A long summary scrolls by itself, so it cannot push Convert out of the window. */
+  #import-report { max-height: 30vh; overflow: auto; }
   #drop { margin: auto; padding: 24px; border: 0; background: transparent; }
   #drop h2 { font-size: 22px; font-weight: 600; margin: 0; }
   #drop p { color: var(--theme-muted); }

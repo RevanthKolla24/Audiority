@@ -41,6 +41,8 @@ html:root[data-design=receiver][data-platform] body {
   #deck-keys { display: flex; flex-wrap: wrap; gap: 8px; }
   #deck-keys :is(.import-controls, .queue-footer-actions) { display: contents; }
   #deck-keys button { flex: 1 1 0; min-width: 96px; min-height: 36px; margin: 0; white-space: nowrap; font-weight: 600; border: 1px solid #737d81; border-radius: 4px; background: linear-gradient(#f7f8f9, #cdd1d5); color: #14191b; box-shadow: 0 2px 2px #0004; }
+  /* The longest label sets this key's width, so it never spills over its edges. */
+  #deck-keys #cancel-import { min-width: max-content; }
   #deck-keys button:hover:enabled { background: linear-gradient(#ffffff, #dadde0); filter: none; }
   #deck-keys button:active:enabled { box-shadow: inset 0 2px 3px #0004; }
   #deck-keys button.primary { background: linear-gradient(#2b6f60, #1b4f44); color: #ffffff; border-color: #163f37; }

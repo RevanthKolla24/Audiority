@@ -88,6 +88,22 @@ app.on('browser-window-created', (_event, window) => {
       await choose(0, 'keep');
       await waitFor(`${row('Voyage')}.cells[4].textContent === 'Ready' && !recoveryBusy`);
 
+      // At the smallest window, a long import summary scrolls by itself, and “Cancel import” stays inside its button.
+      const usual = window.getContentSize(); window.setContentSize(960, 680); await new Promise(r => setTimeout(r, 200));
+      for (const design of ['list', 'classic', 'receiver', 'glass']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        await waitFor(`document.documentElement.dataset.design === '${design}' && !themePending`);
+        await run(`void ($('import-report').hidden = false, $('import-report').open = true, $('import-result').textContent = Array.from({ length: 80 }, (_, i) => 'Movie ' + i + '.mkv could not be read.').join('\\n'))`);
+        if (design === 'list' || design === 'receiver') await check(`$('import-report').getBoundingClientRect().height <= innerHeight * .35 && $('import-report').scrollHeight > $('import-report').clientHeight`);
+        if (design === 'list') await check(`$('folder').getBoundingClientRect().bottom <= innerHeight`);
+        await run(`void (importing = true, updateControls())`);
+        await check(`(() => { const button = $('cancel-import'), box = button.getBoundingClientRect(); return !button.hidden && box.width > 0 && button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight && box.right <= innerWidth; })()`);
+        await run(`void (importing = false, updateControls(), $('import-report').open = false, $('import-report').hidden = true)`);
+      }
+      await run(`changeTheme({ type: 'design', design: 'list' })`);
+      await waitFor(`document.documentElement.dataset.design === 'list' && !themePending`);
+      window.setContentSize(...usual);
+
       // Profile editing hides the queue tools and returns to the same list.
       await run(`$('change-setup').click()`);
       await check(`!$('setup').hidden && $('list-tools').hidden && !document.querySelector('main').classList.contains('with-inspector')`);
