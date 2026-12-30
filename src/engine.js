@@ -795,7 +795,7 @@ class Engine {
       error.conversionContext = conversionContext;
       error.timings = { ...timings, total: (performance.now() - started) / 1000 };
       if (error.publicationUnpublished === false) publicationCleanupAttempted = true;
-      if (!signal?.aborted && !publicationCleanupAttempted) error.message += ' Temporary output was not published and is scheduled for cleanup; source media was not modified.';
+      if (!signal?.aborted && !publicationCleanupAttempted && !error.newFileUnreadable) error.message += ' Temporary output was not published and is scheduled for cleanup; source media was not modified.';
       throw error;
     } finally {
       activity.close();

@@ -96,7 +96,7 @@ test('a new file that cannot be read back is not blamed on the original', { time
   engine.mediaRun = (binary, args, options) => real(binary, binary === engine.tools.ffprobe ? args.map(value => String(value).endsWith('.partial.mkv') ? broken : value) : args, options);
   const before = await fs.readdir(directory);
   await assert.rejects(engine.convert(item, directory), error => {
-    assert.match(error.message, /^The new file could not be checked\. The original is unchanged\./);
+    assert.equal(error.message, 'The new file could not be checked. The original is unchanged.');
     assert.match(error.toolOutput, /ffprobe/);
     assert.equal(error.code, undefined);
     return true;
