@@ -423,6 +423,8 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(await execute(`$('appearance-panel').hidden && $('about-panel').hidden && !$('pref-outputSuffix').closest('[data-settings-panel]').hidden`), true);
       await execute(`document.querySelector('[data-settings="privacy"]').click()`);
       assert.equal(await execute(`!$('about-panel').hidden && $('pref-outputSuffix').closest('[data-settings-panel]').hidden`), true);
+      assert.doesNotMatch(await execute(`$('about-panel').textContent`), /one file at a time/i);
+      assert.match(await execute(`$('about-panel').textContent`), /Several movies can run at once, depending on your processor and drive\./);
       await execute(`document.querySelector('[data-settings="appearance"]').click()`);
       assert.equal(await execute(`!$('appearance-panel').hidden && $('about-panel').hidden && !$('theme-form').closest('#app-settings-form')`), true);
       await execute(`document.getElementById('theme-select').value='graphite'; document.getElementById('theme-select').dispatchEvent(new Event('change'))`);
