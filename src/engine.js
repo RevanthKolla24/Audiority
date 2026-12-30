@@ -237,9 +237,11 @@ function run(binary, args, { signal, onLine, onProgressLine, outputFd, outputTra
       else if (progressStalled) rejectWithExit(new Error(`Verification stalled: no advancing tool progress for ${progressTimeoutMs / 1000} seconds. Check that the media drive is connected and readable.${stderr.trim() ? ` ${stderr.trim()}` : ''}`));
       else if (timedOut) rejectWithExit(new Error(`Verification stalled: no tool activity for ${idleTimeoutMs / 1000} seconds. Check that the media drive is connected and readable.${stderr.trim() ? ` ${stderr.trim()}` : ''}`));
       else if (code !== 0) {
-        // Say what a damaged file means first; the tool's own words stay for the failure report.
+        // For a damaged file show only what it means; the tool's own words stay on toolOutput for failure reports.
         const damaged = /^ffprobe/i.test(path.basename(binary)) && /Invalid data found|moov atom not found|EBML header parsing failed/i.test(stderr);
-        const error = new Error(`${damaged ? 'This file can’t be read. It may be damaged or still downloading. ' : ''}Tool ${path.basename(binary)} exited with ${code}. ${stderr.trim() || 'No diagnostic output.'}`);
+        const output = `Tool ${path.basename(binary)} exited with ${code}. ${stderr.trim() || 'No diagnostic output.'}`;
+        const error = new Error(damaged ? 'This file can’t be read. It may be damaged or still downloading.' : output);
+        if (damaged) error.toolOutput = output;
         // FFmpeg reports filesystem errors through stderr rather than the child exit code.
         // Only classify explicit disk-full diagnostics; do not guess from other I/O failures.
         if (/\bNo space left on device\b|\bThere is not enough space on the disk\b|\bDisk full\b/i.test(stderr)) error.code = 'ENOSPC';
@@ -337,7 +339,7 @@ class Engine {
   async probe(file, signal, idleTimeoutMs = 0) {
     // Probe container, streams and chapters as JSON; -v error hides informational chatter.
     const result = await this.mediaRun(this.tools.ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-show_chapters', '-show_data_hash', 'sha256', '-of', 'json', file], { signal, idleTimeoutMs })
-      .catch(error => { throw /not on whitelist/i.test(error.message) ? new Error('This is not a movie or audio format Audiority opens. Its contents do not match its file name.') : error; });
+      .catch(error => { throw /not on whitelist/i.test(error.toolOutput || error.message) ? new Error('This is not a movie or audio format Audiority opens. Its contents do not match its file name.') : error; });
     return JSON.parse(result.stdout);
   }
   // Trimming an MP4 without re-encoding leaves the frames before the cut in the file and hides them.
@@ -767,7 +769,7 @@ class Engine {
     } catch (error) {
       if (/audio coverage has missing|changed audio.*timing changed/.test(error.message) &&
           item.plan.tracks.some(track => require('./audio-processing').audioFilters(track, preferences, this.profile).some(filter => filter.startsWith('dynaudnorm=')))) error.code = 'EAUDIO_NORMALIZATION_TIMING';
-      if (!error.code && !salvage && !signal?.aborted && ['conversion', 'structure', 'integrity', 'audio'].includes(executionPhase) && (sourceDamaged || reportsDamage(error.message))) error.code = 'EDAMAGED_SOURCE';
+      if (!error.code && !salvage && !signal?.aborted && ['conversion', 'structure', 'integrity', 'audio'].includes(executionPhase) && (sourceDamaged || reportsDamage(error.toolOutput || error.message))) error.code = 'EDAMAGED_SOURCE';
       conversionError = error;
       rememberProgress(true);
       conversionContext.phase = executionPhase;
