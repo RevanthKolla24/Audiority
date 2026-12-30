@@ -220,7 +220,10 @@ async function saveState(directory, name, state, validate, { backup = '.bak' } =
     catch { /* Invalid old state must not prevent saving a valid replacement. */ }
     if (validPrevious) {
       try { await fs.writeFile(`${target}${backup}`, previous, { mode: 0o600 }); }
-      catch (error) { throw new Error(`Cannot save ${name}: backup failed with OS error.`, { cause: error }); }
+      catch (error) {
+        const full = error.code === 'ENOSPC' ? { code: 'ENOSPC', systemDrive: true } : {};
+        throw Object.assign(new Error(`Cannot save ${name}: backup failed with OS error.`, { cause: error }), full);
+      }
     } else {
       try { await preserveDamagedState(target, previous); }
       catch (error) { throw new Error(`Cannot save ${name}: damaged data could not be preserved.`, { cause: error }); }
