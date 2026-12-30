@@ -190,6 +190,35 @@ test('running out of room for temporary files is marked as the system drive', as
   await assert.rejects(prepareArtwork({ probe: { streams: [{ index: 1, codec_type: 'video', codec_name: 'png', disposition: { attached_pic: 1 } }] }, plan: {} }, {}), { systemDrive: true });
 });
 
+test('a correction that fails stops neither a recheck nor startup, nor hides a queue save error', async t => {
+  const broken = () => { throw new Error('unexpected history'); };
+  const f = await runner(t, { convert: unplugged });
+  await f.start();
+  await reconnect(f);
+  f.context.confirmJob = broken;
+  await f.start();
+  assert.equal(f.items.get('one').status, 'Complete');
+  assert.match(f.context.statsWarning, /Statistics could not be corrected: unexpected history/);
+
+  const next = await runner(t, { root: f.root, ids: [] });
+  next.context.confirmJob = broken;
+  await saveQueue(f.root, f.items);
+  const recovered = await loadQueue(f.root, preferencesDefaults());
+  Object.assign(next.context, { recovered, recoveryWarnings: [], recoveringIds: new Set(), startupState: { completed: 0 }, initializing: true,
+    startupController: new AbortController(), cleanupInterrupted: async () => [], startupProgress() {}, validOutput: async () => true });
+  load(next.context, '  async function restoreSavedQueue()', '  // Isolation keeps preload');
+  await next.context.restoreSavedQueue();
+  assert.equal(next.context.initializing, false);
+  assert.match(next.context.statsWarning, /could not be corrected/);
+
+  const stuck = await runner(t, { convert: unplugged });
+  await stuck.start();
+  await reconnect(stuck);
+  stuck.context.confirmJob = broken;
+  stuck.context.persistQueue = async () => { throw new Error('queue drive gone'); };
+  await assert.rejects(stuck.start(), /queue drive gone/);
+});
+
 test('a full system drive is still recognised when the queue backup cannot be written', async t => {
   const root = await temporary(t);
   await saveQueue(root, new Map());

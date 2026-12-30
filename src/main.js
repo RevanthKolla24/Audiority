@@ -171,9 +171,15 @@ async function correctConfirmedJobs() {
     if (item.status !== 'Complete' || !item.output || item.outputUnavailable) continue;
     const job = latestJob(stats, item, item.output);
     if (!job || job.status === 'completed') continue;
-    // A job restored from the saved queue may not carry the source size.
-    const size = item.size || (await fs.stat(item.file).catch(() => null))?.size || 0;
-    await keepStats(confirmJob(stats, { item: { ...item, size }, destination: item.output, outputBytes: size && item.outputSnapshot?.size }));
+    // History is never worth stopping a recheck or startup for.
+    try {
+      // A job restored from the saved queue may not carry the source size.
+      const size = item.size || (await fs.stat(item.file).catch(() => null))?.size || 0;
+      await keepStats(confirmJob(stats, { item: { ...item, size }, destination: item.output, outputBytes: size && item.outputSnapshot?.size }));
+    } catch (error) {
+      statsWarning = `Statistics could not be corrected: ${error.message}. Conversion results are unaffected.`;
+      send('statistics-changed', {});
+    }
   }
 }
 // The page has one line for these, so several at once are sent together.
