@@ -187,6 +187,48 @@ for (const newline of ['\n', '\r\n']) test(`main-process install rollback restor
   assert.equal(await options.prepareInstall(), true);
 });
 
+test('a downloaded update that no longer matches what was published is not installed', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const crypto = require('node:crypto');
+  const directory = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'audiority-update-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const downloadedFile = path.join(directory, 'setup.exe');
+  const sha512 = crypto.createHash('sha512').update('published installer').digest('base64');
+  const info = { version: '2.0.0', sha512, files: [{ url: 'setup.exe', sha512 }], downloadedFile };
+  let rollbacks = 0;
+  // The dialog is answered only after the file has been changed.
+  let answer;
+  const messages = [];
+  const f = fixture({ verifyDownload: undefined, rollbackInstall: () => rollbacks++,
+    dialog: { showMessageBox: value => { messages.push(value); return value.type === 'error' ? Promise.resolve({ response: 0 }) : new Promise(resolve => { answer = resolve; }); } } });
+  const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+  try {
+    await flush();
+    f.updater.downloadedUpdateHelper = { file: downloadedFile };
+    await fs.writeFile(downloadedFile, 'published installer');
+    f.updater.emit('update-downloaded', info); await flush();
+    await fs.writeFile(downloadedFile, 'something else');
+    answer({ response: 0 }); await settle();
+    assert.equal(f.calls.installs, 0);
+    assert.equal(rollbacks, 1);
+    assert.equal(f.stop.getState().status, 'error');
+    assert.equal(f.stop.getState().canInstall, false);
+    assert.match(f.stop.getState().error, /was not installed/);
+    assert.equal(messages.at(-1).type, 'error');
+    assert.equal(await fs.readFile(downloadedFile, 'utf8'), 'something else', 'nothing is deleted');
+    // The next download must be checked again, not taken from what the updater remembers.
+    assert.equal(f.updater.downloadedUpdateHelper, null);
+    await f.stop.install(); assert.equal(f.calls.installs, 0);
+    // An unchanged file still installs.
+    await fs.writeFile(downloadedFile, 'published installer');
+    f.updater.emit('update-downloaded', info); await flush();
+    answer({ response: 0 }); await settle();
+    assert.equal(f.calls.installs, 1);
+    assert.equal(rollbacks, 1);
+  } finally { f.stop(); }
+});
+
 function fixture(overrides = {}) {
   const updater = new EventEmitter();
   const calls = { checks: 0, installs: 0, prepared: 0, dialogs: [], pages: [], warnings: [] };
@@ -194,6 +236,7 @@ function fixture(overrides = {}) {
   updater.quitAndInstall = (silent, restart) => { assert.equal(silent, true); assert.equal(restart, true); calls.installs++; };
   const options = {
     startupDelayMs: 0, app: { isPackaged: true }, updater, platform: 'win32',
+    verifyDownload: async () => true,
     dialog: { showMessageBox: async value => { calls.dialogs.push(value); return { response: 0 }; } },
     shell: { openExternal: async url => { calls.pages.push(url); } },
     isBusy: () => false,

@@ -40,7 +40,7 @@ test('Windows routing needs no stdout pipe or extra inherited descriptors and re
   const child = new EventEmitter(); let options;
   child.stdout = null; child.stderr = new EventEmitter(); child.stderr.setEncoding = () => {};
   child.kill = () => {};
-  const context = vm.createContext({ spawn: (_binary, _args, opts) => { options = opts; return child; }, ownedOutputTransport, Buffer, setTimeout, clearTimeout, path });
+  const context = vm.createContext({ spawn: (_binary, _args, opts) => { options = opts; return child; }, watchParent() {}, ownedOutputTransport, Buffer, setTimeout, clearTimeout, path });
   vm.runInContext(source.slice(source.indexOf('function run('), source.indexOf('// Accepts encoder help text;')), context);
   const progress = [];
   const result = context.run('ffmpeg.exe', [], { outputFd: 91, outputTransport: ownedOutputTransport('win32'), onProgressLine: line => progress.push(line) });

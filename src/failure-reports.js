@@ -63,6 +63,31 @@ function clippedMessage(value, bytes) {
   }
   return `${head}\n[diagnostic tail]\n${text.slice(-low).replace(/^[\uDC00-\uDFFF]/, '')}`;
 }
+// Names made only of these words say nothing about a person, and removing them would make a report
+// unreadable. Numbers and words of one or two letters count as common too.
+const commonWords = new Set(('the and for with from original audio video subtitle subtitles track main default forced full signs songs commentary description ' +
+  'english french german spanish italian japanese chinese korean portuguese russian hindi dutch eng fre fra ger deu spa ita jpn chi zho kor por rus hin und sdh ' +
+  'stereo mono surround atmos dolby digital plus truehd master lossless core dts ac3 eac3 aac flac pcm opus vorbis ass ssa srt pgs mkv mp4 ' +
+  'movie movies film films show shows series season episode disc part media library videos music downloads desktop documents pictures public shared home ' +
+  'users volumes private var tmp temp folders mnt drive data backup new old test sample source input output converted audiority').split(' '));
+const distinctive = name => name.trim().length >= 4 && name.toLowerCase().split(/[^\p{L}\p{N}]+/u).some(word => word.length > 2 && !/^\d+$/.test(word) && !commonWords.has(word));
+// Titles stored inside the media. Paths already carry the file and folder names.
+function mediaTitles(item) {
+  const probe = item.probe || {};
+  return [probe.format, ...(probe.streams || []), ...(probe.chapters || [])].flatMap(part => [part?.tags?.title, part?.tags?.filename])
+    .concat((item.plan?.tracks || []).map(track => track.title))
+    .filter(title => typeof title === 'string' && distinctive(title));
+}
+// File names without their extension, every parent folder, and the titles.
+function privateNames(paths, titles = []) {
+  const names = new Set(titles);
+  for (const file of paths) {
+    const parts = String(file).split(/[\\/]+/);
+    const base = parts.pop();
+    for (const name of [...parts, path.win32.parse(base).name]) if (distinctive(name)) names.add(name);
+  }
+  return [...names];
+}
 function validateFailureReports(value) {
   if (!Array.isArray(value) || value.length > 2) throw new Error('Invalid failure history.');
   return value.map(report => {
@@ -98,6 +123,10 @@ function validateFailureReports(value) {
       if (!command || typeof command.binary !== 'string' || command.binary.length > 4096 || !Array.isArray(command.args) || command.args.length > 512 || command.args.some(arg => typeof arg !== 'string' || Buffer.byteLength(JSON.stringify(arg)) > 4096) || Buffer.byteLength(JSON.stringify(command)) > 48 * 1024) throw new Error('Invalid tool invocation.');
       result.invocation = { binary: command.binary, args: [...command.args] };
     }
+    if (report.titles !== undefined) {
+      if (!Array.isArray(report.titles) || report.titles.length > 256 || report.titles.some(title => typeof title !== 'string' || title.length > 1024)) throw new Error('Invalid failure report titles.');
+      result.titles = [...report.titles];
+    }
     if (Buffer.byteLength(JSON.stringify(result)) > LIMIT) throw new Error('Invalid or oversized failure report.');
     return result;
   });
@@ -118,6 +147,8 @@ function captureFailure(item, error, { version = require('../package.json').vers
     tools: Object.fromEntries(['ffmpeg', 'ffprobe'].map(name => [name, { path: clip(tools[name] || '', 4096), version: clip(versions[name] || error.toolVersions?.[name] || 'Not yet established', 2048) }])),
     timings: Object.fromEntries(Object.entries(error.timings || {}).filter(([, seconds]) => Number.isFinite(seconds) && seconds >= 0)), paths,
     truncated: truncated || tracks.length > 64 || (item.sidecars || []).length + 3 > 64 };
+  const titles = [...new Set(mediaTitles(item))];
+  if (titles.length) report.titles = titles.slice(0, 256).map(title => title.slice(0, 1024));
   if (buildId !== undefined) report.buildId = clip(buildId, 128);
   const execution = {}, context = error.conversionContext || {};
   const command = error.toolInvocation || context.invocation;
@@ -136,6 +167,7 @@ function captureFailure(item, error, { version = require('../package.json').vers
   while (Buffer.byteLength(JSON.stringify(report)) > LIMIT && report.invocation?.args.length) { report.invocation.args.pop(); report.truncated = true; }
   while (Buffer.byteLength(JSON.stringify(report)) > LIMIT && report.paths.length) { report.paths.pop(); report.truncated = true; }
   while (Buffer.byteLength(JSON.stringify(report)) > LIMIT && report.plan.length) { report.plan.pop(); report.truncated = true; }
+  while (Buffer.byteLength(JSON.stringify(report)) > LIMIT && report.titles?.length) { report.titles.pop(); report.truncated = true; }
   const history = validateFailureReports([...(item.failureReports || []).slice(-1), report]);
   item.failureReports = history;
   return history[history.length - 1];
@@ -153,11 +185,23 @@ function failureMetadata(item) {
   return { damagedSource, hasDiagnostic: !!item.diagnostic, failureReports: (item.failureReports || []).map(({ id, at, stage }) => ({ id, at, stage })) };
 }
 function sharedFailureReport(report, { includePaths = false } = {}) {
-  const next = validateFailureReports([report])[0];
+  const { titles = [], ...next } = validateFailureReports([report])[0];
   if (includePaths) return next;
   const result = redactPaths(next, next.paths, next.tools);
+  // Names are removed only from free text, so fields such as the codec and stage stay as they are.
+  const names = privateNames(next.paths, titles);
+  for (const field of ['message', 'verificationStage']) result[field] = redactNames(result[field], names);
+  if (result.invocation) result.invocation.args = result.invocation.args.map(arg => redactNames(arg, names));
   delete result.paths; result.pathsRedacted = true;
   return result;
+}
+// Longest first, and only whole words, so a name is never cut out of the middle of another one.
+function redactNames(text, names) {
+  for (const name of [...names].sort((a, b) => b.length - a.length)) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'gu'), '<NAME>');
+  }
+  return text;
 }
 function redactPaths(value, paths, tools = {}) {
   const replacements = new Map();
@@ -181,4 +225,4 @@ function redactPaths(value, paths, tools = {}) {
   const walk = value => typeof value === 'string' ? redact(value) : Array.isArray(value) ? value.map(walk) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, walk(entry)])) : value;
   return walk(value);
 }
-module.exports = { FAILURE_REPORT_LIMIT: LIMIT, validateFailureReports, captureFailure, sharedFailureReport, failureMetadata, redactPaths, uniqueLegacyDiagnostic };
+module.exports = { privateNames, mediaTitles, redactNames, FAILURE_REPORT_LIMIT: LIMIT, validateFailureReports, captureFailure, sharedFailureReport, failureMetadata, redactPaths, uniqueLegacyDiagnostic };

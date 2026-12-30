@@ -19,7 +19,7 @@ const os = require('node:os');
 const { resolveOutputDirectory } = require('./imports');
 const { validatePreferences, preferencesDefaults } = require('./app-state');
 const { sourceIdentity, sameSource, sameContent } = require('./source-safety');
-const { checkSpace } = require('./batch-preflight');
+const { checkSpace, outputLimit } = require('./batch-preflight');
 const { audioOutputMap, compatibilityTitle } = require('./audio-output-map');
 const { isGeneratedAc3, ac3ChecksumArgs, explainAc3Damage } = require('./generated-ac3');
 const { compareCoverage, needsDecodedCoverage } = require('./audio-coverage');
@@ -35,8 +35,10 @@ const { mediaArguments } = require('./media-paths');
 const { matroskaPlan } = require('./matroska-plan');
 const { compareTiming } = require('./stream-timing');
 const { coverageTolerance } = require('./audio-coverage');
+const { hasStoredLength } = require('./stream-types');
 const { isTimedVideo } = require('./stream-types');
 const { ownedOutputTransport } = require('./owned-output');
+const { watchParent } = require('./parent-watch');
 const { reportsDamage, withoutVideoStartup, salvageArguments, verifySalvage } = require('./damaged-source');
 // A title is a hint only for retained embedded subtitles, never audio or fonts.
 function needsForcedSubtitleFlag(stream) {
@@ -104,6 +106,7 @@ function run(binary, args, { signal, onLine, onProgressLine, outputFd, outputTra
     // spawn starts a separate OS process. An argument array avoids shell parsing of filenames.
     // Pipes let us read progress/errors; ignored stdin prevents the tool waiting for keyboard input.
     const child = spawn(binary, args, { windowsHide: true, stdio: [inputStream ? 'pipe' : 'ignore', transport?.stdoutToFile ? outputFd : 'pipe', 'pipe', ...(transport && !transport.stdoutToFile ? [onProgressLine ? 'pipe' : 'ignore', outputFd] : onProgressLine && !stderrProgress ? ['pipe'] : [])] });
+    watchParent(child);
     let stdout = '', stderr = '', pending = '', progressPending = '', stderrPending = '', lineWork = Promise.resolve();
     // Incremental UTF-8 decoding preserves metadata characters split across chunks.
     if (!outputStream) child.stdout?.setEncoding('utf8');
@@ -272,6 +275,8 @@ class Engine {
     };
   }
   // Accepts global settings; stores original-retention behavior for later planning.
+  // Replaceable, so that tests need not write gigabytes to reach it.
+  outputLimit(item) { return outputLimit(item); }
   setPreferences(preferences) { this.keepOriginal = !!preferences.keepOriginal; this.preferences = preferences; }
   // Profile language lists override global ones; an empty profile list inherits Settings.
   languageProfile(profile = this.profile) {
@@ -597,9 +602,15 @@ class Engine {
     const retainedSubtitles = item.probe.streams.filter(stream => stream.codec_type === 'subtitle' && !(item.plan.droppedStreams || []).includes(stream.index));
     retainedSubtitles.forEach((stream, outputIndex) => {
       if (item.plan.subtitleConversions?.includes(stream.index)) args.push(`-c:s:${outputIndex}`, 'subrip');
+      // With no audio flags requested, FFmpeg picks a default subtitle itself. Ask for the source flags instead.
       // +forced adds one flag without clearing default, hearing_impaired, etc.
       // s:N is the retained subtitle ordinal, not the input's absolute index.
-      if (needsForcedSubtitleFlag(stream)) args.push(`-disposition:s:${outputIndex}`, '+forced');
+      const forced = needsForcedSubtitleFlag(stream);
+      if (!item.plan.tracks.length) {
+        const flags = Object.keys(stream.disposition || {}).filter(key => stream.disposition[key]);
+        if (forced) flags.push('forced');
+        args.push(`-disposition:s:${outputIndex}`, flags.join('+') || '0');
+      } else if (forced) args.push(`-disposition:s:${outputIndex}`, '+forced');
     });
     const duplicated = appendAudioOptions(args, item, preferences, this.profile);
     // Keep added audio with the other audio tracks instead of after the subtitles.
@@ -643,7 +654,8 @@ class Engine {
           for (const [key, value] of Object.entries(entry.tags)) args.push(`-metadata:s:t:${attachments.length + ordinal}`, `${key}=${value}`);
         });
       }
-      args.push('-progress', outputTransport.progressUrl, '-nostats', ...outputTransport.args);
+      const limit = this.outputLimit(item);
+      args.push('-fs', String(limit), '-progress', outputTransport.progressUrl, '-nostats', ...outputTransport.args);
       staging = await reserveStaging(directory);
       temp = staging.file;
       // Persist ownership before a child can write, and pass the owned open
@@ -672,6 +684,8 @@ class Engine {
       reader = await fs.open(temp, 'r');
       if (!matchesCreation(await reader.stat({ bigint: true }), staging.creation)) throw changedOutput();
       await assertOwned(temp, staging.creation);
+      // FFmpeg stops at the limit without reporting an error, so what it wrote is incomplete.
+      if ((await reader.stat()).size >= limit) throw Object.assign(new Error('The new file grew far larger than expected, so it was stopped. The original is unchanged.'), { code: 'EOUTPUT_LIMIT' });
       // Close the writer before snapshotting: Windows can defer last-write
       // timestamps until the last writable handle closes.
       await staging.handle.close();
@@ -700,8 +714,15 @@ class Engine {
       };
       onVerification('Checking output structure…');
       const output = await measure('structure', async () => {
-        const probe = await this.probe(temp, signal, 120000);
-        await this.completeAudioProbe(item, temp, probe, signal);
+        let probe;
+        try {
+          probe = await this.probe(temp, signal, 120000);
+          await this.completeAudioProbe(item, temp, probe, signal);
+        } catch (error) {
+          // Say which file could not be read. The tool's own words stay on toolOutput.
+          if (error.toolOutput) Object.assign(error, { message: 'The new file could not be checked. The original is unchanged.', newFileUnreadable: true });
+          throw error;
+        }
         verifyOutput(salvage ? { ...item, duration: 0 } : item, probe);
         return probe;
       });
@@ -709,6 +730,7 @@ class Engine {
       timings.video = 0; timings.subtitlesAndAttachments = 0;
       // A damaged source cannot be compared packet by packet, so only the new file is checked.
       const coverage = salvage ? { packetScans: 0 } : await measure('integrity', () => this.verifyCopiedStreams(item, temp, signal, onVerification, output));
+      if (!salvage && !hasStoredLength(item.probe)) verifyScannedLength(item, output, coverage.sourceTiming);
       const salvageWarning = await measure('audio', async () => salvage ? verifySalvage(this, item, temp, { signal, onVerification })
         : this.verifyChangedAudio(item, temp, signal, onVerification, coverage));
       const conversionReport = require('./conversion-report').conversionReport(item, output, preferences, this.profile);
@@ -769,7 +791,7 @@ class Engine {
     } catch (error) {
       if (/audio coverage has missing|changed audio.*timing changed/.test(error.message) &&
           item.plan.tracks.some(track => require('./audio-processing').audioFilters(track, preferences, this.profile).some(filter => filter.startsWith('dynaudnorm=')))) error.code = 'EAUDIO_NORMALIZATION_TIMING';
-      if (!error.code && !salvage && !signal?.aborted && ['conversion', 'structure', 'integrity', 'audio'].includes(executionPhase) && (sourceDamaged || reportsDamage(error.toolOutput || error.message))) error.code = 'EDAMAGED_SOURCE';
+      if (!error.code && !salvage && !signal?.aborted && ['conversion', 'structure', 'integrity', 'audio'].includes(executionPhase) && (sourceDamaged || !error.newFileUnreadable && reportsDamage(error.toolOutput || error.message))) error.code = 'EDAMAGED_SOURCE';
       conversionError = error;
       rememberProgress(true);
       conversionContext.phase = executionPhase;
@@ -777,7 +799,7 @@ class Engine {
       error.conversionContext = conversionContext;
       error.timings = { ...timings, total: (performance.now() - started) / 1000 };
       if (error.publicationUnpublished === false) publicationCleanupAttempted = true;
-      if (!signal?.aborted && !publicationCleanupAttempted) error.message += ' Temporary output was not published and is scheduled for cleanup; source media was not modified.';
+      if (!signal?.aborted && !publicationCleanupAttempted && !error.newFileUnreadable && error.code !== 'EOUTPUT_LIMIT') error.message += ' Temporary output was not published and is scheduled for cleanup; source media was not modified.';
       throw error;
     } finally {
       activity.close();
@@ -897,8 +919,16 @@ function verifyOutput(item, output) {
   // Filtering can intentionally remove the longest stream. Some containers also
   // report end PTS as duration after a common timestamp shift. The full packet
   // and per-track coverage checks below remain authoritative for those cases.
-  if (item.duration && !reappeared && !item.plan.droppedStreams?.length && !item.plan.subtitleConversions?.length &&
+  // A guessed length is not compared here. The packet scan gives the real one later.
+  if (item.duration && hasStoredLength(item.probe) && !reappeared && !item.plan.droppedStreams?.length && !item.plan.subtitleConversions?.length &&
       (!Number.isFinite(outputDuration) || Math.abs(outputDuration - item.duration) > durationTolerance && Math.abs(outputDuration - item.duration - clockShift) > durationTolerance)) throw new Error('Verification failed: output duration differs from input.');
+}
+
+// For sources without a stored length: the new file must be as long as the packets read from the source.
+function verifyScannedLength(item, output, timing) {
+  const spans = item.plan.tracks.map(track => timing.get(track.index)).map(state => state.end - state.first);
+  const expected = Math.max(...spans), actual = Number(output.format?.duration);
+  if (!Number.isFinite(expected) || !(expected > 0) || !Number.isFinite(actual) || Math.abs(actual - expected) > Math.max(1, expected * .001)) throw new Error('Verification failed: output duration differs from input.');
 }
 
 // Muxer-written encoder/duration tags are not user metadata. Preserve all other

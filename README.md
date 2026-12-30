@@ -9,7 +9,7 @@
 
 Audiority inspects each audio track and applies the selected receiver, player, connection, and speaker-layout rules. Compatible tracks are copied unchanged; other tracks can have a verified DTS core extracted or be encoded to DTS, Dolby Digital, or stereo PCM. Downmixing requires an approved layout policy. Playback compatibility still depends on the complete playback setup.
 
-Video is copied without re-encoding into a new MKV. Audiority writes and verifies a private temporary output before publishing it under a unique final name. The source stays in place unless eligible Auto-Trash is enabled and all publication, persistence, and cleanup checks succeed. DTS and AC-3 encoding is lossy; the app does not measure or guarantee the least possible quality loss.
+Video is copied without re-encoding into a new MKV. Audiority writes and verifies a private temporary output before publishing it under a unique final name. Writing stops if the temporary file grows far larger than expected, and nothing is published. The media tools also stop if the app is force-quit. The source stays in place unless eligible Auto-Trash is enabled and all publication, persistence, and cleanup checks succeed. DTS and AC-3 encoding is lossy; the app does not measure or guarantee the least possible quality loss.
 
 ## ✨ Key features
 
@@ -33,6 +33,8 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 Packaged applications check GitHub Releases at startup. Windows downloads newer
 installers in the background and offers **Install and restart** once work is idle.
 Installation saves the queue first, runs without further questions and reopens the app.
+The downloaded installer is checked against its published checksum again just before it runs. If it no longer
+matches, nothing is installed, and **Retry update check** downloads it again.
 Running a newer installer yourself also upgrades in place, keeping your data and install folder. Current-user installs normally update without administrator permission; existing all-users installs retain their scope and may request elevation.
 Checks continue every four hours, so a newer version replaces one that is waiting.
 A download that receives nothing for three minutes is cancelled and can be retried.
@@ -297,7 +299,7 @@ Open **Settings → Appearance** for the **Design** choice and grouped palette p
 
 Use **Convert / Activity / Settings** navigation. Settings groups preferences under **Files & queue**, **Audio & subtitles**, **Performance**, **Appearance**, and **Privacy & updates**. Unsaved changes stay in place when switching categories. App-wide preferences are saved in `app-settings.json`, with validation, atomic replacement and a previous-valid-file backup. Receiver, exclusion and downmix rules remain per profile.
 
-Settings include compact queue, reduced motion, remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; the bundled AC-3, DTS and PCM encoders report no threading support, so the saved 0–16 limit is retained while the control explains that limitation. Display sleep is permitted. The Settings diagnostics export includes application/tool versions and encoder capabilities. Failed jobs also offer a report preview and export. Shared job reports redact paths and filenames by default; including full local details requires an explicit checkbox. Preview the exact JSON before saving. Changing the selected attempt or path checkbox immediately clears the previous preview and disables Save until the new report loads. Nothing is uploaded.
+Settings include compact queue, reduced motion, remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; the bundled AC-3, DTS and PCM encoders report no threading support, so the saved 0–16 limit is retained while the control explains that limitation. Display sleep is permitted. The Settings diagnostics export includes application/tool versions and encoder capabilities. Failed jobs also offer a report preview and export. Shared job reports redact paths, file and folder names and track titles by default, leaving very short or common words; including full local details requires an explicit checkbox. Preview the exact JSON before saving. Changing the selected attempt or path checkbox immediately clears the previous preview and disables Save until the new report loads. Nothing is uploaded.
 
 Settings, profiles, themes, statistics and queue state live in Electron’s per-user application-data directory: `~/Library/Application Support/audiority` on macOS and `%APPDATA%/audiority` on Windows.
 

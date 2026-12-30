@@ -41,7 +41,7 @@ const { validOutput, outputState, sourceIdentity, sameContent } = require('./sou
 const { finishedSummary } = require('./finished-summary');
 const { toolPaths } = require('./tools');
 const { publicationHelperPath, recoverPublicationIntents } = require('./publication');
-const { captureFailure, sharedFailureReport, failureMetadata, redactPaths } = require('./failure-reports');
+const { captureFailure, sharedFailureReport, failureMetadata, redactPaths, redactNames, privateNames, mediaTitles } = require('./failure-reports');
 const { announceFinish } = require('./finish-notice');
 const { createBackground } = require('./background');
 const { windowGeometry, loadWindowState, attachWindowsRuntime, attachProgress } = require('./windows-runtime');
@@ -373,7 +373,7 @@ app.whenReady().then(async () => {
     // The window frame is fixed at creation; every design lays out correctly in either frame.
     const insetTitle = insetWindow = process.platform === 'darwin' && appearance.design !== 'classic';
     // Windows takes the app's own icon, which has a sharp version for each size.
-    window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: windowButtons() } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: windowButtons() } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), spellcheck: false, contextIsolation: true, nodeIntegration: false, sandbox: true } });
     if (process.platform === 'win32') {
       const runtime = windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
       window.on('closed', () => runtime.dispose());
@@ -529,7 +529,8 @@ app.whenReady().then(async () => {
       const item = items.get(options.jobId);
       const reports = item?.failureReports || [];
       if (item?.diagnostic && (options.reportId === 'legacy' || !options.reportId && !reports.length)) {
-        const text = options.includePaths === true ? item.diagnostic : redactPaths(item.diagnostic, [item.file, item.output, item.temporaryOutput, ...(item.sidecars || []).map(sidecar => sidecar.file)].filter(Boolean));
+        const paths = [item.file, item.output, item.temporaryOutput, ...(item.sidecars || []).map(sidecar => sidecar.file)].filter(Boolean);
+        const text = options.includePaths === true ? item.diagnostic : redactNames(redactPaths(item.diagnostic, paths), privateNames(paths, mediaTitles(item)));
         return { reportId: 'legacy', report: { legacy: true, text, pathsRedacted: options.includePaths !== true } };
       }
       const report = options.reportId ? reports.find(report => report.id === options.reportId) : reports[reports.length - 1];
