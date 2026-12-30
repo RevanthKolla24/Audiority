@@ -33,6 +33,8 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 Packaged applications check GitHub Releases at startup. Windows downloads newer
 installers in the background and offers **Install and restart** once work is idle.
 Installation saves the queue first, runs without further questions and reopens the app.
+The downloaded installer is checked against its published checksum again just before it runs. If it no longer
+matches, nothing is installed, and **Check for updates** downloads it again.
 Running a newer installer yourself also upgrades in place, keeping your data and install folder. Current-user installs normally update without administrator permission; existing all-users installs retain their scope and may request elevation.
 Checks continue every four hours, so a newer version replaces one that is waiting.
 A download that receives nothing for three minutes is cancelled and can be retried.

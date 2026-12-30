@@ -8,8 +8,18 @@
  */
 const releasesPage = 'https://github.com/RevanthKolla24/Audiority/releases/latest';
 
+// The download is checked when it arrives, but it can wait on disk for days before it is installed.
+// True only when the file still matches one of the published checksums. Never throws.
+async function verifyDownload(info) {
+  try {
+    const hash = require('node:crypto').createHash('sha512');
+    for await (const chunk of require('node:fs').createReadStream(info.downloadedFile)) hash.update(chunk);
+    return [info.sha512, ...(info.files || []).map(file => file.sha512)].includes(hash.digest('base64'));
+  } catch { return false; }
+}
+
 // Receives OS services and queue guards; returns a shutdown cleanup function.
-function startUpdates({ app, updater, dialog, shell, platform = process.platform, isBusy, prepareInstall, rollbackInstall = () => {}, onState = () => {}, warn = console.warn, startupDelayMs = 1000, stallMs = 3 * 60 * 1000 }) {
+function startUpdates({ app, updater, dialog, shell, platform = process.platform, isBusy, prepareInstall, rollbackInstall = () => {}, onState = () => {}, warn = console.warn, startupDelayMs = 1000, stallMs = 3 * 60 * 1000, verifyDownload: stillPublished = verifyDownload }) {
   const supported = app.isPackaged && ['darwin', 'win32'].includes(platform);
   let state = { status: supported ? 'idle' : 'disabled', version: '', percent: 0, error: '' };
   const publish = change => { state = { ...state, ...change }; onState(state); };
@@ -61,6 +71,16 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
     publish({ status: 'error', error: offline ? 'GitHub could not be reached. Check your internet connection' : message.split('\n')[0].slice(0, 200).replace(/\.$/, ''), canInstall: !!pending });
     warn(`Update check failed: ${message}`);
   };
+  // Nothing is deleted here. Forgetting the download makes the updater check the file again,
+  // instead of handing the same one back without looking at it.
+  const refuse = async () => {
+    rollbackInstall();
+    pending = null;
+    updater.downloadedUpdateHelper = null;
+    const message = 'The downloaded update changed after it was checked, so it was not installed. Check for updates to download it again.';
+    report(new Error(message));
+    await dialog.showMessageBox({ type: 'error', title: 'Audiority update', message: 'The update was not installed.', detail: message, buttons: ['OK'] });
+  };
   const offer = async () => {
     if (stopped || !pending || prompting || dismissed || state.status === 'installing' || isBusy()) return;
     prompting = true;
@@ -79,7 +99,10 @@ function startUpdates({ app, updater, dialog, shell, platform = process.platform
       if (mac) { dismissed = true; await shell.openExternal(releasesPage); }
       // A newer version may have replaced this one while the question was open.
       else if (pending?.version !== info.version || isBusy()) return;
-      else if (await prepareInstall()) { publish({ status: 'installing', error: '', canInstall: false }); updater.quitAndInstall(true, true); }
+      else if (await prepareInstall()) {
+        if (await stillPublished(info)) { publish({ status: 'installing', error: '', canInstall: false }); updater.quitAndInstall(true, true); }
+        else await refuse();
+      }
     } catch (error) { dismissed = true; report(error); }
     finally { prompting = false; }
   };
