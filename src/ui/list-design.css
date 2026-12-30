@@ -105,8 +105,8 @@ html:root[data-layout=list][data-platform] body {
   #list tbody tr.attention > :last-child { color: var(--theme-warning); font-weight: 600; }
   #list tbody tr[aria-selected=true] > *, #list tbody tr[aria-selected=true] > :last-child { background: var(--theme-accent); color: var(--theme-accentText); }
   #list tbody tr:focus-visible > * { box-shadow: inset 0 2px var(--theme-text), inset 0 -2px var(--theme-text); }
-  /* On a selected row the ring is drawn on the accent color. */
-  #list tbody tr[aria-selected=true]:focus-visible > * { box-shadow: inset 0 2px var(--theme-accentText), inset 0 -2px var(--theme-accentText); }
+  /* The ring sits inside the fill: at the very edge it would look like part of the page around the row. */
+  #list tbody tr[aria-selected=true]:focus-visible > * { box-shadow: inset 0 2px var(--theme-accent), inset 0 4px var(--theme-accentText), inset 0 -2px var(--theme-accent), inset 0 -4px var(--theme-accentText); }
   #list-empty { margin: 0; padding: 56px 16px; text-align: center; color: var(--theme-muted); }
   #list-pages:not([hidden]) { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--theme-border); }
 
