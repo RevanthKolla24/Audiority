@@ -36,3 +36,8 @@ test('very short and common names are left alone so the report stays readable', 
   const report = captureFailure(item, new Error('Up to 5.1 Surround channels; Movies could not be opened'));
   assert.match(sharedFailureReport(report).message, /^Up to 5\.1 Surround channels; Movies could not be opened$/);
 });
+
+test('the window loads no spelling dictionary', async () => {
+  const main = await fs.readFile(path.join(__dirname, '../src/main.js'), 'utf8');
+  assert.match(main, /webPreferences: \{.*spellcheck: false/);
+});

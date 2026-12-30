@@ -373,7 +373,7 @@ app.whenReady().then(async () => {
     // The window frame is fixed at creation; every design lays out correctly in either frame.
     const insetTitle = insetWindow = process.platform === 'darwin' && appearance.design !== 'classic';
     // Windows takes the app's own icon, which has a sharp version for each size.
-    window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: windowButtons() } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: '#f5f5f3', title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: windowButtons() } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), spellcheck: false, contextIsolation: true, nodeIntegration: false, sandbox: true } });
     if (process.platform === 'win32') {
       const runtime = windowsRuntime = attachWindowsRuntime(window, { screen, directory: app.getPath('userData'), state: savedWindow, jobs: () => items.values(), activity: () => ({ running, paused: isQueuePaused, importing, initializing }) });
       window.on('closed', () => runtime.dispose());
