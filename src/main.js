@@ -4,7 +4,7 @@
  * main.js
  * Coordinates Electron in the invisible background process. Talks to the web UI through preload.js. Guide: queue persistence; imports; startup recovery; secure window; IPC handlers; conversion runner; shutdown.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImage, Menu, Tray, screen, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, powerSaveBlocker, nativeImage, Menu, Tray, screen, Notification, nativeTheme } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { startUpdates } = require('./updates');
 let stopUpdates = () => {};
@@ -107,7 +107,7 @@ async function pollWatchFolder() {
     }
   } finally { watchBusy = false; }
 }
-const { builtins, designThemes, tokenNames, loadThemes, saveThemes, mutateThemes, validateTheme } = require('./themes');
+const { builtins, designThemes, tokenNames, loadThemes, saveThemes, mutateThemes, validateTheme, shownId, drawnTheme, deckAccent, fixColors, makeLook, parseLook } = require('./themes');
 const { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, latestJob, confirmJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
 let preferences = preferencesDefaults(), stats = statsDefaults(), preferencesWarning = '', statsWarning = '', appStateBusy = false;
 
@@ -145,7 +145,7 @@ function cancelQueue() {
   // Wake a paused runner so it can observe cancellation and reach its finally block.
   resumeQueue();
 }
-let importController, appearance, appearanceWarning = '', appearanceBusy = false;
+let importController, appearance, appearanceWarning = '', appearanceBusy = false, firstRun = false;
 const page = path.join(__dirname, 'ui', 'index.html');
 const { createQueueWriter, snapshotQueue } = require('./queue-writer');
 const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: snapshot => saveQueue(app.getPath('userData'), snapshot),
@@ -285,6 +285,8 @@ app.whenReady().then(async () => {
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(appIcon);
   engine = new Engine(toolPaths(app.isPackaged ? process.resourcesPath : null), { helperPath: publicationHelperPath(app.isPackaged ? process.resourcesPath : null) });
   await require('./sample').cleanSample(app.getPath('userData')).catch(error => { console.warn('Sample cleanup failed', error.message); });
+  // A true first start: nothing of ours has been saved here yet. Someone who updated always has something.
+  firstRun = !(await fs.readdir(app.getPath('userData')).catch(() => [])).some(name => /^(appearance|app-settings|playback-profiles?|queue|statistics|watch-folder)\.json/.test(name));
   const loadedPreferences = await loadState(app.getPath('userData'), 'app-settings.json', preferencesDefaults, validatePreferences, { label: 'settings', repair: repairPreferences });
   preferences = loadedPreferences.state; preferencesWarning = loadedPreferences.warning;
   engine.setPreferences(preferences);
@@ -400,6 +402,8 @@ app.whenReady().then(async () => {
   // Glass floats its sidebar inside the window, so the window buttons move in with it.
   let insetWindow = false;
   const windowButtons = () => appearance.design === 'glass' ? { x: 30, y: 30 } : { x: 18, y: 19 };
+  // The colors on screen now: the theme in use with the chosen accent.
+  const shownTheme = () => drawnTheme([...builtins, ...appearance.custom].find(theme => theme.id === shownId(appearance, nativeTheme.shouldUseDarkColors)) || builtins[0], appearance.accent);
   async function createWindow() {
     const savedWindow = process.platform === 'win32' ? await loadWindowState(app.getPath('userData')) : null;
     const geometry = process.platform === 'win32' ? windowGeometry(savedWindow, [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter(display => display.id !== screen.getPrimaryDisplay().id)]) : { width: 1240, height: 850, minWidth: 960, minHeight: 680 };
@@ -407,8 +411,8 @@ app.whenReady().then(async () => {
     // The window frame is fixed at creation; every design lays out correctly in either frame.
     const insetTitle = insetWindow = process.platform === 'darwin' && appearance.design !== 'classic';
     // The window and the page start in the colors in use, so a dark theme never opens on white.
-    const { id, mode, colors, field } = [...builtins, ...appearance.custom].find(theme => theme.id === appearance.activeId) || builtins[0];
-    const startColors = `--audiority-theme=${encodeURIComponent(JSON.stringify({ id: id || '', mode, colors, field }))}`;
+    const { id, mode, colors, field } = shownTheme();
+    const startColors = `--audiority-theme=${encodeURIComponent(JSON.stringify({ id: id || '', mode, colors, field, textSize: appearance.textSize, deckAccent: deckAccent(appearance.accent) }))}`;
     // Windows takes the app's own icon, which has a sharp version for each size.
     window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: colors.background, title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: windowButtons() } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, startColors, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), spellcheck: false, contextIsolation: true, nodeIntegration: false, sandbox: true } });
     if (process.platform === 'win32') {
@@ -586,28 +590,61 @@ app.whenReady().then(async () => {
     if (!selection.canceled) await fs.writeFile(selection.filePath, JSON.stringify(snapshot.report, null, 2), { mode: 0o600 });
     return { saved: !selection.canceled };
   });
-  const appearanceState = () => ({ state: appearance, builtins, designThemes, tokenNames, warning: appearanceWarning });
+  const appearanceState = () => ({ state: appearance, builtins, designThemes, tokenNames, warning: appearanceWarning, shown: shownTheme(), dark: nativeTheme.shouldUseDarkColors, deckAccent: deckAccent(appearance.accent), compact: preferences.compact, reducedMotion: preferences.reducedMotion, firstRun });
   handle('get-appearance', appearanceState);
+  // The system is listened to only while the app follows it.
+  let followingSystem = false;
+  const paintWindow = () => { if (window && !window.isDestroyed()) window.setBackgroundColor(shownTheme().colors.background); };
+  const systemChanged = () => { paintWindow(); send('appearance-changed', { appearance: appearanceState() }); };
+  const followSystem = () => {
+    if (!!appearance.system === followingSystem) return;
+    followingSystem = !!appearance.system;
+    nativeTheme[followingSystem ? 'on' : 'removeListener']('updated', systemChanged);
+  };
+  followSystem();
+  app.once('will-quit', () => nativeTheme.removeListener('updated', systemChanged));
+  // Spacing and motion stay with the other settings, where they have always been saved.
+  async function saveLookPreferences(change) {
+    if (appStateBusy) throw new Error('Wait for the current operation to finish.');
+    appStateBusy = true;
+    try {
+      preferences = await saveState(app.getPath('userData'), 'app-settings.json', validatePreferences({ ...preferences, ...change }), validatePreferences);
+      engine.setPreferences(preferences);
+    } finally { appStateBusy = false; }
+  }
+  const lookFile = [{ name: 'Audiority look or theme', extensions: ['json'] }];
   handle('theme-operation', async action => {
+    if (action?.type === 'readable') return { colors: fixColors(action.colors) };
     if (appearanceBusy) throw new Error('Wait for the previous appearance change.');
     appearanceBusy = true;
     try {
-      if (action?.type === 'import') {
-        const selection = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'Audiority theme', extensions: ['json'] }] });
+      const dark = nativeTheme.shouldUseDarkColors;
+      if (action?.type === 'open') {
+        const selection = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: lookFile });
         if (selection.canceled) return appearanceState();
         const file = selection.filePaths[0];
-        if ((await fs.stat(file)).size > 65536) throw new Error('Theme files must be smaller than 64 KB.');
-        action = { type: 'save', theme: validateTheme(JSON.parse(await fs.readFile(file, 'utf8'))) };
+        if ((await fs.stat(file)).size > 65536) throw new Error('Look and theme files must be smaller than 64 KB.');
+        const value = JSON.parse(await fs.readFile(file, 'utf8'));
+        // Theme files saved by earlier versions still open, as a new theme.
+        action = value?.audiorityLook === undefined ? { type: 'save', theme: validateTheme(value) } : { type: 'look', look: value };
       }
-      if (action?.type === 'export') {
-        const theme = [...builtins, ...appearance.custom].find(t => t.id === action.id);
-        if (!theme) throw new Error('Theme not found.');
-        const selection = await dialog.showSaveDialog(window, { defaultPath: `${theme.name.replace(/[^a-zA-Z0-9 -]/g, '') || 'theme'}.json`, filters: [{ name: 'Audiority theme', extensions: ['json'] }] });
-        if (!selection.canceled) await fs.writeFile(selection.filePath, JSON.stringify(validateTheme({ ...theme, version: 1 }), null, 2));
-      } else {
-        appearance = await saveThemes(app.getPath('userData'), mutateThemes(appearance, action));
-        if (process.platform === 'darwin' && action.type === 'design' && insetWindow) window.setWindowButtonPosition(windowButtons());
+      if (action?.type === 'share') {
+        const selection = await dialog.showSaveDialog(window, { defaultPath: 'my-audiority-look.json', filters: lookFile });
+        if (!selection.canceled) await fs.writeFile(selection.filePath, JSON.stringify(makeLook(appearance, shownId(appearance, dark), preferences.compact), null, 2));
+        return appearanceState();
       }
+      if (action?.type === 'preferences') {
+        const change = Object.fromEntries(['compact', 'reducedMotion'].filter(key => typeof action[key] === 'boolean').map(key => [key, action[key]]));
+        await saveLookPreferences(change);
+        return appearanceState();
+      }
+      // The whole look is checked before anything is changed.
+      const compact = action?.type === 'look' ? parseLook(action.look).compact : action?.type === 'reset' ? false : undefined;
+      const next = mutateThemes(appearance, { ...action, dark });
+      if (compact !== undefined) await saveLookPreferences({ compact, ...(action.type === 'reset' && { reducedMotion: false }) });
+      appearance = await saveThemes(app.getPath('userData'), next);
+      followSystem(); paintWindow();
+      if (process.platform === 'darwin' && insetWindow) window.setWindowButtonPosition(windowButtons());
       return appearanceState();
     } finally { appearanceBusy = false; }
   });

@@ -309,6 +309,8 @@ $('profile-options').addEventListener('input', scheduleProfilePreview);
 let profileEditing = false;
 function enterWorkspace(profile) {
   profileEditing = false;
+  // Picking a look is for the very first start; with a profile made, that is over.
+  $('pick-look').hidden = true;
   clearTimeout(profilePreviewTimer); ++previewVersion;
   void api.cancelPreview?.().catch(() => {});
   if ($('advanced-rules-dialog').open) $('advanced-rules-dialog').close();

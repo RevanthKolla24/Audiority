@@ -11,6 +11,9 @@ const startTheme = window.audiority.theme;
 if (startTheme) {
   for (const [name, color] of Object.entries(startTheme.colors)) document.documentElement.style.setProperty(`--theme-${name}`, color);
   if (startTheme.field) document.documentElement.style.setProperty('--theme-field', startTheme.field);
+  if (startTheme.textSize) document.documentElement.dataset.textSize = startTheme.textSize;
+  if (startTheme.textSize) document.documentElement.style.setProperty('--text-size', { small: '0.9', large: '1.15' }[startTheme.textSize]);
+  if (startTheme.deckAccent) document.documentElement.style.setProperty('--theme-deckAccent', startTheme.deckAccent);
   document.documentElement.style.colorScheme = startTheme.mode;
   document.documentElement.dataset.theme = startTheme.id;
   document.documentElement.dataset.mode = startTheme.mode;

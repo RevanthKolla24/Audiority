@@ -58,6 +58,54 @@ function validateTheme(value) {
   return { version: 1, name: value.name.trim(), mode: value.mode, colors };
 }
 const defaults = () => ({ version: 1, design: 'list', activeId: designThemes.list, custom: [] });
+const textSizes = { small: 0.9, normal: 1, large: 1.15 };
+const isColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+const modes = ['light', 'dark'], fallback = { light: designThemes.list, dark: 'graphite' };
+// The theme on screen: the picked one, or while following the computer, the one for its light or dark setting.
+const shownId = (state, dark) => state.system ? state.system[dark ? 'dark' : 'light'] : state.activeId;
+// The first of these shades, from `color` toward black or white, that is readable as text on all of `behind`.
+// `edges` are backgrounds where the color only draws a ring or a bar, which needs 3:1.
+function readableOn(color, behind, edges = []) {
+  const worst = shade => Math.min(...behind.map(back => contrast(shade, back)));
+  const passes = shade => worst(shade) >= 4.5 && edges.every(back => contrast(shade, back) >= 3);
+  const [first, second] = worst('#ffffff') > worst('#000000') ? ['#ffffff', '#000000'] : ['#000000', '#ffffff'];
+  for (const end of [first, second]) for (let step = 0; step <= 40; step++) { const shade = mix(color, end, step / 40); if (passes(shade)) return shade; }
+  return first;
+}
+const textOn = color => contrast(color, '#ffffff') >= contrast(color, '#000000') ? '#ffffff' : '#000000';
+// The accent is kept apart from the theme. Only what is drawn changes, so a saved theme is never rewritten.
+// A color too faint for the theme's backgrounds is shaded until links, rings and the selected row can be read.
+function drawnTheme(theme, accent) {
+  if (!accent) return theme;
+  const { background, surface, sidebar, hover, text } = theme.colors;
+  // Glass lifts its selected row toward the text color in dark themes.
+  const shade = readableOn(accent.toLowerCase(), [background, surface, sidebar, hover], theme.mode === 'dark' ? [mix(surface, text, 0.24)] : []);
+  return { ...theme, colors: { ...theme.colors, accent: shade, accentText: textOn(shade) } };
+}
+// Receiver's metal front panel is light in every theme, so its buttons need their own shade.
+const deckAccent = accent => accent ? readableOn(accent.toLowerCase(), ['#e9ebec', '#cfd4d6']) : '';
+// The one-button fix in the color editor. Text colors move toward black or white until they can be read. When the
+// backgrounds behind a color are too far apart for any shade, they are made the same as the main background.
+function fixColors(input) {
+  const colors = { ...validateTheme({ version: 1, name: 'x', mode: 'light', colors: input }).colors };
+  const passes = (color, behind) => behind.every(name => contrast(color, colors[name]) >= 4.5);
+  const fix = (name, behind) => {
+    if (passes(colors[name], behind)) return;
+    let shade = readableOn(colors[name], behind.map(key => colors[key]));
+    if (!passes(shade, behind)) {
+      for (const key of behind.slice(1)) colors[key] = colors[behind[0]];
+      shade = readableOn(colors[name], [colors[behind[0]]]);
+    }
+    colors[name] = shade;
+  };
+  fix('text', ['background', 'surface', 'sidebar']);
+  fix('muted', ['background', 'surface']);
+  fix('accent', ['background', 'surface', 'hover']);
+  fix('accentText', ['accent']);
+  fix('warning', ['warningBackground']);
+  fix('danger', ['dangerBackground']);
+  return colors;
+}
 // Validate state: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateState(value) {
   if (!value || value.version !== 1 || !Array.isArray(value.custom)) throw new Error('Invalid appearance settings.');
@@ -71,16 +119,46 @@ function validateState(value) {
   // Files saved before there was a choice start in the new design with its colors.
   const activeId = value.design === undefined && value.activeId === designThemes.classic ? designThemes.list : value.activeId;
   // `chosen` marks colors picked on purpose, which a design switch keeps. Anything but true means they were not.
-  return { version: 1, design: value.design ?? 'list', activeId, custom, ...(value.chosen === true && { chosen: true }) };
+  // Each later choice is optional and checked by itself, so one bad value costs nothing else.
+  const slot = mode => ids.has(value.system[mode]) ? value.system[mode] : fallback[mode];
+  return { version: 1, design: value.design ?? 'list', activeId, custom, ...(value.chosen === true && { chosen: true }),
+    ...(isColor(value.accent) && { accent: value.accent.toLowerCase() }),
+    ...(value.system && typeof value.system === 'object' && { system: { light: slot('light'), dark: slot('dark') } }),
+    ...(['small', 'large'].includes(value.textSize) && { textSize: value.textSize }) };
 }
 function mutateThemes(state, action) {
   const next = structuredClone(validateState(state));
-  if (action.type === 'select') { next.activeId = action.id; next.chosen = true; }
-  else if (action.type === 'reset') { next.activeId = designThemes[next.design]; delete next.chosen; }
+  // While following the computer, a picked theme is the one for its present setting.
+  const pick = id => { if (next.system) next.system[action.dark ? 'dark' : 'light'] = id; else { next.activeId = id; next.chosen = true; } };
+  const find = id => [...builtins, ...next.custom].find(theme => theme.id === id);
+  if (action.type === 'select') { if (!find(action.id)) throw new Error('Theme not found.'); pick(action.id); }
+  else if (action.type === 'reset') return { ...defaults(), custom: next.custom };
   else if (action.type === 'design') {
     if (!Object.hasOwn(designThemes, action.design)) throw new Error('Unknown design.');
     if (!next.chosen && next.activeId === designThemes[next.design]) next.activeId = designThemes[action.design];
     next.design = action.design;
+  }
+  else if (action.type === 'accent') {
+    if (action.color === '') delete next.accent;
+    else if (isColor(action.color)) next.accent = action.color;
+    else throw new Error('Use a #RRGGBB color.');
+  }
+  else if (action.type === 'textSize') {
+    if (!Object.hasOwn(textSizes, action.size)) throw new Error('Unknown text size.');
+    if (action.size === 'normal') delete next.textSize; else next.textSize = action.size;
+  }
+  else if (action.type === 'follow') {
+    if (action.on && !next.system) {
+      const current = find(next.activeId);
+      next.system = Object.fromEntries(modes.map(mode => [mode, current.mode === mode ? current.id : [designThemes[next.design]].find(id => find(id).mode === mode) || fallback[mode]]));
+    } else if (!action.on && next.system) {
+      // What is on screen stays.
+      next.activeId = shownId(next, action.dark); next.chosen = true; delete next.system;
+    }
+  }
+  else if (action.type === 'slot') {
+    if (!next.system || !modes.includes(action.mode) || !find(action.id)) throw new Error('Theme not found.');
+    next.system[action.mode] = action.id;
   }
   else if (action.type === 'save') {
     const theme = { ...validateTheme(action.theme), id: action.id || crypto.randomUUID() };
@@ -89,13 +167,50 @@ function mutateThemes(state, action) {
       if (i < 0) throw new Error('Only custom themes can be edited.');
       next.custom[i] = theme;
     } else next.custom.push(theme);
-    next.activeId = theme.id; next.chosen = true;
+    pick(theme.id);
   } else if (action.type === 'delete') {
     if (!next.custom.some(t => t.id === action.id)) throw new Error('Only custom themes can be deleted.');
     next.custom = next.custom.filter(t => t.id !== action.id);
     if (next.activeId === action.id) { next.activeId = designThemes[next.design]; delete next.chosen; }
+    for (const mode of modes) if (next.system?.[mode] === action.id) next.system[mode] = fallback[mode];
+  } else if (action.type === 'look') {
+    const look = parseLook(action.look);
+    let id = look.theme;
+    if (typeof id !== 'string') {
+      // Opening the same look twice does not add the same theme twice.
+      const same = theme => JSON.stringify(validateTheme({ ...theme, version: 1 })) === JSON.stringify(look.theme);
+      id = next.custom.find(same)?.id || crypto.randomUUID();
+      if (!next.custom.some(theme => theme.id === id)) next.custom.push({ ...look.theme, id });
+    }
+    next.design = look.design; next.activeId = id; next.chosen = true; delete next.system;
+    delete next.accent; if (look.accent) next.accent = look.accent;
+    delete next.textSize; if (look.textSize !== 'normal') next.textSize = look.textSize;
   } else throw new Error('Unknown theme operation.');
   return validateState(next);
+}
+// A shared look is design, theme, accent, text size and spacing: names and colors from fixed lists, nothing about the
+// computer or the person. It comes from someone else, so anything unexpected refuses the whole file.
+function parseLook(value) {
+  const only = (object, keys) => object && typeof object === 'object' && !Array.isArray(object) && Object.keys(object).every(key => keys.includes(key));
+  const wrong = what => { throw new Error(`This look file cannot be used: ${what}.`); };
+  if (!only(value, ['audiorityLook', 'design', 'theme', 'accent', 'textSize', 'compact']) || value.audiorityLook !== 1) wrong('it is not a look from this version');
+  if (typeof value.design !== 'string' || !Object.hasOwn(designThemes, value.design)) wrong('unknown design');
+  if (value.accent !== undefined && !isColor(value.accent)) wrong('the accent color is not a color');
+  if (value.textSize !== undefined && !Object.hasOwn(textSizes, value.textSize)) wrong('unknown text size');
+  if (typeof value.compact !== 'boolean') wrong('unknown spacing');
+  let theme = value.theme;
+  if (typeof theme === 'string') { if (!builtins.some(t => t.id === theme)) wrong('unknown theme'); }
+  else {
+    if (!only(theme, ['version', 'name', 'mode', 'colors']) || !only(theme.colors, tokenNames)) wrong('the theme has unknown parts');
+    theme = validateTheme(theme);
+  }
+  return { design: value.design, theme, accent: value.accent?.toLowerCase(), textSize: value.textSize || 'normal', compact: value.compact };
+}
+function makeLook(state, id, compact) {
+  const theme = [...builtins, ...state.custom].find(t => t.id === id);
+  if (!theme) throw new Error('Theme not found.');
+  return { audiorityLook: 1, design: state.design, theme: builtins.includes(theme) ? theme.id : validateTheme({ ...theme, version: 1 }),
+    ...(state.accent && { accent: state.accent }), textSize: state.textSize || 'normal', compact: !!compact };
 }
 // Keep the design and every readable theme. Themes are colors only, so a damaged one is simply left out.
 function repairThemes(value) {
@@ -105,6 +220,7 @@ function repairThemes(value) {
   const saved = Array.isArray(value.custom) ? value.custom : [];
   for (const theme of saved) try { state.custom = validateState({ ...state, custom: [...state.custom, theme] }).custom; } catch { /* Left out. */ }
   try { validateState({ ...state, activeId: value.activeId }); state.activeId = value.activeId; if (value.chosen === true) state.chosen = true; } catch { /* The design's own colors are used. */ }
+  Object.assign(state, validateState({ ...state, accent: value.accent, system: value.system, textSize: value.textSize }));
   const lost = saved.length - state.custom.length;
   return { state, note: lost ? `${lost === 1 ? '1 custom theme was' : `${lost} custom themes were`} left out.` : 'The design or colors may have gone back to their defaults.' };
 }
@@ -119,4 +235,4 @@ function contrast(a, b) {
   };
   const x = luminance(a), y = luminance(b); return (Math.max(x,y) + 0.05) / (Math.min(x,y) + 0.05);
 }
-module.exports = { builtins, designThemes, tokenNames, defaults, validateTheme, validateState, mutateThemes, loadThemes, saveThemes, contrast };
+module.exports = { builtins, designThemes, tokenNames, textSizes, defaults, validateTheme, validateState, mutateThemes, loadThemes, saveThemes, contrast, shownId, drawnTheme, deckAccent, fixColors, parseLook, makeLook };

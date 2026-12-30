@@ -16,8 +16,8 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 - **Efficient DTS / Dolby Digital conversion** — profile-aware decisions, compatible DTS-core extraction and PCM stereo output.
 - **DTS → Dolby Digital mode** — add AC-3 versions of DTS/DTS-HD audio without receiver setup, retain original DTS, and move a default DTS track’s default flag to its AC-3 version. Bigger layouts such as 7.1 get a 5.1 version, and the original always stays. Other audio is copied and language filtering still applies.
 - **Custom playback profiles** — save named receiver, player and connection setups with custom rules.
-- **Four designs** — a compact list with a side panel for the selected movie, the Classic cards, a hi-fi Receiver with a display and dial, or frosted Glass panels over a landscape. Switch any time in Settings → Appearance.
-- **Custom themes** — 15 presets, custom palettes and theme-matched runtime window/Dock icons.
+- **Four designs** — a compact list with a side panel for the selected movie, the Classic cards, a hi-fi Receiver with a display and dial, or frosted Glass panels over a landscape. Pick one at first start, or any time in Settings → Appearance.
+- **Make it yours** — 15 themes, any accent color, light and dark that can follow your computer, three text sizes, compact spacing, your own themes, and a look you can share as one file.
 - **Whole-show imports and watch folders** — recursive season discovery, deduplication and optional background MKV imports.
 - **Anime-friendly preservation** — preserve and verify ASS/SSA subtitles and embedded fonts; copy matching subtitle sidecars.
 - **Recoverable queues** — restore pending jobs after restart, prioritize files and pause between conversions.
@@ -294,15 +294,27 @@ Subsequent launches restore the active profile. Switching profiles or editing ac
 
 **Queue** centers the queue, with a compact profile picker and an **Output folder** shortcut next to the conversion controls. The queue toolbar exposes selection, retry, clearing completed jobs and clearing the queue. **Queue options** holds filters and the destination and disk-space preview. Open a file’s **Details** to see its track plan; blocked plans and safety warnings are shown without opening Details. **Settings → Privacy & updates** contains diagnostics and app limitations. Receiver setup keeps advanced audio rules in a dialog; Done or Escape closes it without saving the profile. The UI requires a minimum 960×680 desktop window.
 
-#### Themes
+#### Appearance
 
-Open **Settings → Appearance** for the **Design** choice and grouped palette previews of 15 presets: Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate, Plum Dark, Receiver and Glass. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores the design's default colors: Clean Light for New, Warm Light for Classic. Switching design takes effect immediately and keeps the queue, profiles, settings and any theme you picked, also when it is another design’s default. **Default colors** goes back to following the design. A theme you are still editing stays open while you export or cancel an import, and the editor warns about a link color that is too faint for its backgrounds.
+**Settings → Appearance** holds everything about how Audiority looks, and each change shows and is saved at once.
+
+- **Design:** New, Classic, Receiver or Glass, each shown as a small picture in your colors.
+- **Theme:** Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate, Plum Dark, Receiver, Glass, or one of your own. Until you pick one, each design brings its own colors.
+- **Accent color:** buttons and highlights in a swatch or any color you choose; **Theme’s own color** undoes it. It stays when you change theme or design. A color too faint or too strong to read on a theme is shown a little darker or lighter there, and your themes are not changed.
+- **Light and dark:** **Follow my computer** is off unless you turn it on. Choose a theme for when the computer is light and one for when it is dark. Picking a theme in the list above changes the one for the present setting.
+- **Text size:** Small, Normal or Large.
+- **Spacing:** a compact queue, and reduced motion.
+- **Share my look… / Open a look…:** one small file with design, theme, accent, text size and spacing. It holds no file paths or settings of yours, apart from the name of a theme you made. Theme files saved by earlier versions open too. A file with anything unexpected in it is refused and nothing changes.
+- **Edit every color…:** all thirteen colors with a name each. It copies a built-in theme before changing it, warns about text that is hard to read, and **Fix hard-to-read colors** corrects it in one step.
+- **Reset appearance…** puts design, colors, text size and spacing back to how they were at first, and keeps your themes.
+
+A true first start also offers the four designs as **Pick a look**, which can be skipped. It is not shown after an update.
 
 #### Application settings and statistics
 
 Use **Queue / Activity / Settings** navigation. Settings groups preferences under **Files & queue**, **Audio & subtitles**, **Performance**, **Appearance**, and **Privacy & updates**. Unsaved changes stay in place when switching categories. App-wide preferences are saved in `app-settings.json`, with validation, atomic replacement and a previous-valid-file backup. Receiver, exclusion and downmix rules remain per profile.
 
-Settings include compact queue, reduced motion, remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; the bundled AC-3, DTS and PCM encoders report no threading support, so the saved 0–16 limit is retained while the control explains that limitation. Display sleep is permitted. The Settings diagnostics export includes application/tool versions and encoder capabilities. Failed jobs also offer a report preview and export. Shared job reports redact paths, file and folder names and track titles by default, leaving very short or common words; including full local details requires an explicit checkbox. Preview the exact JSON before saving. Changing the selected attempt or path checkbox immediately clears the previous preview and disables Save until the new report loads. Nothing is uploaded. Sleep is prevented only while a queue runs: pausing it lets the computer sleep once nothing is converting.
+Settings include remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; the bundled AC-3, DTS and PCM encoders report no threading support, so the saved 0–16 limit is retained while the control explains that limitation. Display sleep is permitted. The Settings diagnostics export includes application/tool versions and encoder capabilities. Failed jobs also offer a report preview and export. Shared job reports redact paths, file and folder names and track titles by default, leaving very short or common words; including full local details requires an explicit checkbox. Preview the exact JSON before saving. Changing the selected attempt or path checkbox immediately clears the previous preview and disables Save until the new report loads. Nothing is uploaded. Sleep is prevented only while a queue runs: pausing it lets the computer sleep once nothing is converting.
 
 Settings, profiles, themes, statistics and queue state live in Electron’s per-user application-data directory: `~/Library/Application Support/audiority` on macOS and `%APPDATA%/audiority` on Windows.
 
@@ -318,7 +330,7 @@ Run `npm run benchmark` for a synthetic Electron benchmark. On the development m
 
 `npm run benchmark:resources` measures a disposable 1,000-job recovery and 30 × 1,000 add/expand/select/clear cycles. It reports forced-GC heap and idle process samples; the synthetic harness is excluded from the packaged app. Queue advisory saves coalesce for 150 ms, while ownership/publication/finalization fences remain immutable and durable. Failure bodies stay in the main process and load only when their preview opens.
 
-Theme files use version 1, a name, light/dark mode, and the 13 color tokens shown in the editor. Only six-digit hexadecimal colors are accepted; imports do not execute CSS or JavaScript. Imported files have a 64 KB size limit. The editor warns about low text contrast but does not prevent saving it. Themes customize colors, not layout or fonts; automatic OS-theme switching is not implemented.
+Theme files use version 1, a name, light/dark mode and the 13 colors. Look files add a design, accent color, text size and spacing. Only six-digit hexadecimal colors and known names are accepted; opening a file never runs CSS or JavaScript, and files over 64 KB are refused. The editor warns about text that is hard to read but does not prevent saving it.
 
 #### Folder imports and anime subtitles
 
@@ -377,7 +389,7 @@ npm run test:ui
 npm audit
 ```
 
-`npm run test:ui:themes`, which `test:ui:list` runs too, checks the theme editor and measures the colors drawn for every built-in theme in every design. `npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
+`npm run test:ui:themes`, which `test:ui:list` runs too, checks the theme editor, measures the colors drawn for every built-in theme in every design and with extreme accent colors, and checks that all text follows the text size. `npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
 
 ### Conversion policy
 
@@ -470,7 +482,7 @@ Unknown-duration conversion uses indeterminate progress with elapsed time and me
 - `src/ui/`: offline user interface, with text-only file rendering and restrictive CSP.
 - `src/ui/onboarding.js`: searchable receiver selector, custom rules, playback setup and saved-profile navigation.
 - `src/ui/list-design.js`: the New design's list and side panel; Classic cards stay in `renderer.js`.
-- `src/ui/appearance.js`: theme selection, live editing and import/export controls.
+- `src/ui/appearance.js`: the Appearance page, the color editor and shared looks.
 - `scripts/prepare-tools.js`: in-place target-specific tool validation and distribution gate.
 
 ### Symlinked inputs and dialogue boost

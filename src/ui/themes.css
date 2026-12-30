@@ -18,14 +18,51 @@
 .primary,.brand-mark { color:var(--theme-accentText); }
 .primary:hover:enabled { background:var(--theme-accent); opacity:.9; }
 .import-controls,.queue-pagination,.theme-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:14px 0; }
-#import-progress { color:var(--theme-muted); font-size:11px; }
-#import-result { white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; color:var(--theme-muted); }
+#import-progress { color:var(--theme-muted); font-size:calc(11px * var(--text-size, 1)); }
+#import-result { white-space:pre-wrap; overflow-wrap:anywhere; font-size:calc(11px * var(--text-size, 1)); color:var(--theme-muted); }
 .queue-pagination { justify-content:space-between; }
 #appearance-panel { width:100%; max-width:100%; }
-#appearance-panel label { display:block; font-size:11px; margin:12px 0 6px; color:var(--theme-text); }
+#appearance-panel label { display:block; font-size:calc(11px * var(--text-size, 1)); margin:12px 0 6px; color:var(--theme-text); }
 #appearance-panel input[type=color] { height:36px; padding:3px; cursor:pointer; }
-#theme-colors label { text-transform:capitalize; }
 #appearance-panel .form-grid { gap:0 20px; }
 #theme-contrast { line-height:1.6; }
 /* The edge of a text field or menu. Custom themes have no --theme-field and keep their border color. */
 html:root body :is(input:not([type=checkbox], [type=radio], [type=color]), select, textarea) { border-color: var(--theme-field, var(--theme-border)); }
+
+/* The four designs as small pictures in the current colors. */
+.design-choice { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 6px; }
+.design-choice button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; }
+.design-choice button[aria-pressed=true] { border-color: var(--theme-accent); box-shadow: inset 0 0 0 2px var(--theme-accent); font-weight: 600; }
+.design-preview { position: relative; display: block; width: 104px; height: 68px; overflow: hidden; border: 1px solid var(--theme-field, var(--theme-border)); border-radius: 5px; background: var(--theme-background); }
+.design-preview i { position: absolute; display: block; }
+/* New: sidebar, rows with one selected, side panel. */
+[data-preview=list] i:nth-child(1) { inset: 0 auto 0 0; width: 22px; background: var(--theme-sidebar); border-right: 1px solid var(--theme-border); }
+[data-preview=list] i:nth-child(2) { left: 26px; right: 30px; top: 9px; height: 7px; background: var(--theme-accent); box-shadow: 0 12px var(--theme-hover), 0 24px var(--theme-hover); }
+[data-preview=list] i:nth-child(3) { inset: 0 0 0 auto; width: 26px; background: var(--theme-surface); border-left: 1px solid var(--theme-border); }
+/* Classic: sidebar and a stack of cards. */
+[data-preview=classic] i:nth-child(1) { inset: 0 auto 0 0; width: 28px; background: var(--theme-sidebar); border-right: 1px solid var(--theme-border); }
+[data-preview=classic] i:nth-child(2) { left: 35px; right: 8px; top: 9px; height: 20px; background: var(--theme-surface); border: 1px solid var(--theme-border); border-radius: 3px; box-shadow: 0 26px var(--theme-surface), 0 26px 0 1px var(--theme-border); }
+[data-preview=classic] i:nth-child(3) { right: 12px; top: 15px; width: 20px; height: 8px; background: var(--theme-accent); border-radius: 2px; }
+/* Receiver: the metal front with its screen and dial, the list below. */
+[data-preview=receiver] i:nth-child(1) { inset: 0 0 auto 0; height: 38px; background: #d9dcde; }
+[data-preview=receiver] i:nth-child(2) { left: 7px; top: 7px; width: 62px; height: 24px; background: #101817; border-radius: 3px; box-shadow: 72px 3px 0 -3px #8d979b; }
+[data-preview=receiver] i:nth-child(3) { left: 7px; right: 7px; top: 45px; height: 7px; background: var(--theme-accent); box-shadow: 0 11px var(--theme-hover); }
+/* Glass: frosted panels over the landscape. */
+[data-preview=glass] { background: linear-gradient(#a8cbd2 0 30%, #e9c9a8 55%, #8d4a5c 75%, #273657); }
+[data-preview=glass] i { background: color-mix(in srgb, var(--theme-surface) 86%, transparent); border-radius: 5px; }
+[data-preview=glass] i:nth-child(1) { inset: 5px auto 5px 5px; width: 30px; }
+[data-preview=glass] i:nth-child(2) { inset: 5px 5px 20px 40px; }
+[data-preview=glass] i:nth-child(3) { inset: 52px 5px 5px 40px; }
+#accent-choice, .segmented { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; }
+#accent-choice .swatch { width: 30px; height: 30px; padding: 0; border: 1px solid var(--theme-field, var(--theme-border)); border-radius: 50%; }
+#accent-choice button.swatch:hover:enabled { opacity: .85; }
+#accent-choice [aria-pressed=true], #accent-choice .accent-other.chosen input { outline: 3px solid var(--theme-text); outline-offset: 2px; }
+#accent-choice .swatch:focus-visible { outline: 3px solid var(--theme-accent); outline-offset: 4px; }
+#appearance-panel .accent-other { display: flex; align-items: center; gap: 6px; margin: 0; }
+#appearance-panel .accent-other input { flex: none; width: 46px; min-width: 46px; margin: 0; }
+#appearance-panel label.check { display: flex; align-items: center; gap: 8px; font-size: calc(14px * var(--text-size, 1)); }
+#appearance-panel label.check input { flex: none; margin: 0; }
+.segmented button[aria-pressed=true] { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); font-weight: 600; }
+#follow-themes { display: flex; flex-wrap: wrap; gap: 0 20px; }
+#follow-themes label { flex: 1 1 200px; }
+#pick-look { margin: 0 0 22px; }

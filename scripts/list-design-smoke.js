@@ -119,6 +119,9 @@ app.on('browser-window-created', (_event, window) => {
       // The smallest allowed window is the hardest case, and smaller displays start there.
       const size = window.getSize(); window.setSize(960, 680);
       await check(`$('import-folder').offsetParent !== null`);
+      // Every one of these again with the largest text.
+      for (const size of ['normal', 'large']) {
+      await run(`changeTheme({ type: 'textSize', size: '${size}' })`); window.setSize(960, 680);
       for (const design of ['receiver', 'glass', 'list']) {
         await run(`changeTheme({ type: 'design', design: '${design}' })`);
         await check(`document.documentElement.dataset.design === '${design}' && $('list').tBodies[0].rows.length === 4 && $('inspector').textContent.includes('Audio tracks')`);
@@ -126,7 +129,7 @@ app.on('browser-window-created', (_event, window) => {
           window.webContents.setZoomFactor(zoom); await new Promise(resolve => setTimeout(resolve, 150));
           for (const open of [false, true]) {
             await run(`$('list-menu').open = ${open}`);
-            assert.deepEqual(await run(outside), [], `${design}: controls leave the window at ${zoom * 100}% zoom, menu ${open ? 'open' : 'closed'}`);
+            assert.deepEqual(await run(outside), [], `${design}, ${size} text: controls leave the window at ${zoom * 100}% zoom, menu ${open ? 'open' : 'closed'}`);
           }
         }
         window.webContents.setZoomFactor(1);
@@ -137,9 +140,11 @@ app.on('browser-window-created', (_event, window) => {
         await run(`changeTheme({ type: 'design', design: '${design}' })`);
         for (const width of [1240, 960, 900, 860, 827, 810]) {
           window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 100));
-          assert.deepEqual(await run(covered), [], `${design} header at ${width}`);
+          assert.deepEqual(await run(covered), [], `${design} header at ${width}, ${size} text`);
         }
       }
+      }
+      await run(`changeTheme({ type: 'textSize', size: 'normal' })`);
       // "New track" must show enough to tell stereo from 5.1, with the side panel open, in the Windows layout.
       const platform = await run(`document.documentElement.dataset.platform`), cut = [];
       await run(`document.documentElement.dataset.platform = 'win32'`);
@@ -178,7 +183,7 @@ app.on('browser-window-created', (_event, window) => {
       // Files can be dropped anywhere on the queue page, and nowhere else.
       for (const [design, target] of [['receiver', '#deck-detail'], ['glass', '.sidebar'], ['list', '#view-title']]) {
         await run(`changeTheme({ type: 'design', design: '${design}' })`);
-        await check(`[...$('theme-presets').querySelectorAll('button')].every(button => !button.disabled)`);
+        await check(`[...$('appearance-panel').querySelectorAll('button, select')].every(control => !control.disabled)`);
         const drop = () => run(`(() => { const add = importFiles; let dropped = 0; importFiles = () => { dropped++; };
           const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File(['x'], 'movie.mkv'));
           for (const type of ['dragover', 'drop']) document.querySelector('${target}').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));

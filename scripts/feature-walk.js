@@ -35,7 +35,7 @@ if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
 } else runPhase();
 
 function runPhase() {
-  const { app, BrowserWindow, dialog, shell, powerSaveBlocker } = require('electron');
+  const { app, BrowserWindow, dialog, shell, powerSaveBlocker, nativeTheme } = require('electron');
   const assert = require('node:assert/strict');
   const { execFileSync } = require('node:child_process');
   const { toolPaths } = require('../src/tools');
@@ -89,6 +89,12 @@ function runPhase() {
       await until(`$('${id}').checkVisibility() && !$('${id}').disabled`, `${id} to be usable`);
       await run(`void (node => { if (node.type === 'checkbox') { if (node.checked !== ${JSON.stringify(value)}) node.click(); } else { node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event('input', { bubbles: true })); node.dispatchEvent(new Event('change', { bubbles: true })); } })($('${id}'))`);
     };
+    // A real key press, for controls a person must be able to use without a mouse.
+    const enter = async selector => {
+      await until(`(node => !!node && node.checkVisibility() && !node.disabled)(document.querySelector(${JSON.stringify(selector)}))`, `${selector} to be usable`);
+      await run(`void document.querySelector(${JSON.stringify(selector)}).focus()`);
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+    };
     const get = id => run(`$('${id}').type === 'checkbox' ? $('${id}').checked : $('${id}').value`);
     const idle = () => until('!running && !importing && !recoveryBusy && !managingProfiles', 'the app to be idle');
     const feature = async (name, body) => {
@@ -101,7 +107,7 @@ function runPhase() {
     };
     const tools = async () => { await run(list ? `void ($('list-menu').open = true)` : `void ($('queue-options').open = true)`); };
     const settings = async panel => { await press('#nav-settings'); await until(`currentPage === 'settings'`); await press(`[data-settings="${panel}"]`); };
-    const save = async () => { await run(`void ($('settings-result').textContent = '')`); await press('#settings-save'); await until(`$('settings-result').textContent === 'Settings saved.'`); };
+    const save = async () => { await until('!themePending'); await run(`void ($('settings-result').textContent = '')`); await press('#settings-save'); await until(`$('settings-result').textContent === 'Settings saved.'`); };
     const queue = async () => { await press(list ? '[data-view=queue]' : '#nav-queue'); await until(`!$('workspace').hidden`); };
     const add = async (...files) => { await queue(); picked = files; const before = await run('items.size'); await press('#import-files'); await until(`!importing && items.size === ${before + files.length}`); };
     const job = name => `[...items.values()].find(item => item.name === ${JSON.stringify(name)})`;
@@ -127,8 +133,12 @@ function runPhase() {
     const steps = {
       async first() {
         await feature('First launch opens on creating a profile', () => until(`!$('setup').hidden && $('workspace').hidden`));
-        if (design !== 'list') await feature('Settings > Appearance switches the design', async () => {
-          await settings('appearance'); await press(`[data-design=${design}]`); await until(`!themePending && document.documentElement.dataset.design === '${design}'`); await press(list ? '[data-view=queue]' : '#nav-queue'); await until(`!$('setup').hidden`);
+        await feature('Pick a look at the first start, or skip it', async () => {
+          await until(`$('pick-look').checkVisibility()`);
+          // Skipping writes nothing. The list design is the one that needs no picking.
+          if (design === 'list') { await press('#pick-look-skip'); assert.equal(fs.existsSync(path.join(root, 'state', 'appearance.json')), false); }
+          else await press(`[data-pick=${design}]`);
+          await until(`!themePending && !$('pick-look').checkVisibility() && document.documentElement.dataset.design === '${design}'`);
         });
         await feature('The first question sets up a profile, or steps aside', async () => {
           await until(`$('quick-answers').children.length === 6 && !$('profile-name').checkVisibility() && !$('setup-save').checkVisibility()`);
@@ -330,23 +340,71 @@ function runPhase() {
           assert.equal(await run(`${job('Mine.mkv')}.status`), 'Ready'); await settings('files'); await set('pref-watchConvert', false); await press('#settings-clear-watch'); await save(); await empty();
         });
         await feature('Every theme can be picked', async () => {
-          await settings('appearance'); await run(`void document.querySelectorAll('[data-settings-panel=appearance] details').forEach(node => { node.open = true; })`);
-          const count = await run(`document.querySelectorAll('.theme-preset').length`); assert.equal(count > 3, true);
-          for (let index = 0; index < count; index++) { await run(`void document.querySelectorAll('.theme-preset')[${index}].click()`); await until(`!themePending && document.querySelectorAll('.theme-preset')[${index}].getAttribute('aria-pressed') === 'true'`); }
+          await settings('appearance');
+          const ids = await run(`[...$('theme-select').options].map(option => option.value)`); assert.equal(ids.length, 15);
+          for (const id of ids) { await set('theme-select', id); await until(`!themePending && document.documentElement.dataset.theme === '${id}'`); }
           assert.equal(await run(`$('theme-error').textContent`), '');
         });
-        await feature('Create, edit, export, delete, import and reset a theme', async () => {
-          const name = value => `$('theme-select').selectedOptions[0].textContent === '${value}'`;
-          await press('#theme-create'); await set('theme-name', 'Walk theme'); await set('theme-mode', 'dark'); await run(`void $('theme-form').requestSubmit()`); await until(`!themePending && ${name('Walk theme')}`);
+        await feature('Make, change, share, delete and open a theme, then reset', async () => {
+          const name = value => `!themePending && $('theme-select').selectedOptions[0].textContent === '${value}'`;
+          const save = () => run(`void $('theme-form').requestSubmit()`);
+          await press('#theme-edit'); await set('theme-name', 'Walk theme'); await set('theme-mode', 'dark'); await save(); await until(name('Walk theme'));
           await press('#theme-edit'); await set('theme-name', 'Discarded'); await press('#theme-discard'); await until(name('Walk theme'));
-          await press('#theme-edit'); await set('theme-name', 'Walk two'); await run(`void $('theme-form').requestSubmit()`); await until(`!themePending && ${name('Walk two')}`);
-          saveTo = path.join(exportsFolder, 'theme.json'); await press('#theme-export'); await until('!themePending'); assert.equal(JSON.parse(fs.readFileSync(saveTo, 'utf8')).name, 'Walk two');
-          await press('#theme-delete'); await until(`!themePending && ![...$('theme-select').options].some(option => option.textContent === 'Walk two')`);
-          picked = [saveTo]; await press('#theme-import'); await until(`!themePending && [...$('theme-select').options].some(option => option.textContent === 'Walk two')`);
-          await press('#theme-reset'); await until(`!themePending && document.documentElement.dataset.theme === '${{ list: 'clean-light', classic: 'warm-light' }[design] || design}'`);
+          await press('#theme-edit'); await set('theme-name', 'Walk two'); await save(); await until(name('Walk two'));
+          saveTo = path.join(exportsFolder, 'look.json'); await press('#look-share'); await until('!themePending');
+          const look = await exported(); assert.deepEqual([look.theme.name, look.design], ['Walk two', design]);
+          assert.equal(JSON.stringify(look).includes(root), false);
+          await press('#theme-edit'); await press('#theme-delete'); await until(`!themePending && ![...$('theme-select').options].some(option => option.textContent === 'Walk two')`);
+          picked = [saveTo]; await press('#look-open'); await until(name('Walk two'));
+          // A theme file from an earlier version.
+          const old = path.join(exportsFolder, 'old-theme.json'); fs.writeFileSync(old, JSON.stringify({ ...look.theme, name: 'Old file' }));
+          picked = [old]; await press('#look-open'); await until(name('Old file'));
+          const broken = path.join(exportsFolder, 'broken.json'); fs.writeFileSync(broken, JSON.stringify({ ...look, accent: 'url(x)' }));
+          picked = [broken]; await press('#look-open'); await until(`!themePending && $('theme-error').textContent !== ''`); await until(name('Old file'));
+          await press('#theme-reset'); await until(`!themePending && document.documentElement.dataset.design === 'list' && document.documentElement.dataset.theme === 'clean-light'`);
+          assert.equal(await run(`$('theme-error').textContent`), '');
         });
         await feature('Switch to the other designs and back', async () => {
           for (const next of [...['classic', 'receiver', 'list', 'glass'].filter(other => other !== design), design]) { await press(`[data-design=${next}]`); await until(`!themePending && document.documentElement.dataset.design === '${next}'`); }
+        });
+        const drawn = name => run(`getComputedStyle(document.documentElement).getPropertyValue('${name}').trim()`);
+        await feature('Accent color and text size by keyboard', async () => {
+          await settings('appearance'); await enter('[data-accent="#b23b2e"]'); await until(`!themePending && document.querySelector('[data-accent="#b23b2e"]').getAttribute('aria-pressed') === 'true'`);
+          assert.notEqual(await drawn('--theme-accent'), await run(`activeTheme().colors.accent`));
+          await enter('[data-size=large]'); await until(`!themePending && document.documentElement.style.getPropertyValue('--text-size') === '1.15'`);
+          assert.equal(await run(`document.activeElement.dataset.size`), 'large', 'the keyboard keeps its place');
+        });
+        await feature('Follow my computer switches with the system', async () => {
+          nativeTheme.themeSource = 'light';
+          try {
+            await set('theme-follow', true); await until(`!themePending && $('follow-themes').checkVisibility()`);
+            await set('theme-light', 'paper'); await until('!themePending'); await set('theme-dark', 'slate'); await until(`!themePending && document.documentElement.dataset.theme === 'paper'`);
+            nativeTheme.themeSource = 'dark'; await until(`document.documentElement.dataset.theme === 'slate' && $('theme-select').value === 'slate'`);
+            assert.equal(nativeTheme.listenerCount('updated'), 1);
+            nativeTheme.themeSource = 'light'; await until(`document.documentElement.dataset.theme === 'paper'`);
+            await set('theme-follow', false); await until(`!themePending && !$('follow-themes').checkVisibility()`);
+            assert.equal(nativeTheme.listenerCount('updated'), 0);
+            nativeTheme.themeSource = 'dark'; await new Promise(resolve => setTimeout(resolve, 200)); assert.equal(await run(`document.documentElement.dataset.theme`), 'paper');
+          } finally { nativeTheme.themeSource = 'system'; }
+        });
+        await feature('Large text fits at 150% zoom in the smallest window', async () => {
+          // Every control stays inside the window's width, and no button's label is wider than its button.
+          const misfits = `[...document.querySelectorAll('button, select, input, summary')].filter(node => node.checkVisibility({ contentVisibilityAuto: true }) && node.getBoundingClientRect().width).flatMap(node => {
+            const box = node.getBoundingClientRect(), name = node.id || node.textContent.trim().slice(0, 30);
+            if (box.left < -1 || box.right > innerWidth + 1) return [name + ' leaves the window at ' + Math.round(box.right) + ' of ' + innerWidth];
+            return node.matches('button') && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).textOverflow !== 'ellipsis' ? [name + ' spills'] : [];
+          })`;
+          const size = window.getSize(), found = [];
+          window.setSize(960, 680); window.webContents.setZoomFactor(1.5);
+          try {
+            for (const page of ['appearance', 'queue']) {
+              if (page === 'queue') await queue(); else await settings('appearance');
+              await new Promise(resolve => setTimeout(resolve, 300));
+              found.push(...(await run(misfits)).map(problem => `${page}: ${problem}`));
+            }
+          } finally { window.webContents.setZoomFactor(1); window.setSize(...size); }
+          assert.deepEqual(found, []);
+          await settings('appearance');
         });
         await feature('Privacy: version, updates and a diagnostic export without media paths', async () => {
           await press('[data-settings=privacy]'); assert.match(await run(`$('app-version').textContent`), /Audiority \d/); assert.match(await run(`$('update-status').textContent`), /installed|Ready|up to date/);
@@ -358,12 +416,17 @@ function runPhase() {
           await settings('files'); picked = [watched]; await press('#settings-pick-watch'); await until(`$('settings-watch-folder').textContent === ${JSON.stringify(watched)}`); await set('pref-watchEnabled', true); await save();
           await until(`!!${job('Arrived.mkv')}`, 'the watched file'); await idle(); await empty(); await settings('files'); await set('pref-clearCompletedOnRestart', false); await save(); await add(movie(path.join(media, 'Deleted.mkv'), [6, 'dca', 'eng'])); await convert(); const file = await run(`${job('Deleted.mkv')}.output`);
           picked = [folder('drive')]; await press('#folder'); await until(`output === ${JSON.stringify(picked[0])}`); await add(loose, path.join(media, 'Dropped.mkv')); await convert();
+          // The look set above has to be there again after quitting.
+          await settings('appearance'); await set('pref-compact', true); await until('!themePending'); await queue();
           fs.writeFileSync(path.join(root, 'left.json'), JSON.stringify(file));
         });
       },
       async reopened() {
         await feature('Everything is still there after quitting', async () => {
           await until('items.size === 3', `all finished movies (saved: ${fs.readFileSync(path.join(root, 'state', 'queue.json'), 'utf8').slice(0, 600)})`); assert.deepEqual(await run(`[output, $('profile-picker').selectedOptions[0].textContent, document.documentElement.dataset.design, preferencesData.preferences.outputSuffix, !!${job('Loose.mkv')}.output]`), [path.join(root, 'drive'), 'Walk', design, '.walk', true]);
+        });
+        await feature('The look is the same after quitting, from the first frame', async () => {
+          assert.deepEqual(await run(`[document.documentElement.style.getPropertyValue('--text-size'), document.documentElement.classList.contains('compact'), appearanceData.state.accent, window.audiority.theme.textSize, window.audiority.theme.colors.accent === getComputedStyle(document.documentElement).getPropertyValue('--theme-accent').trim(), !$('pick-look').checkVisibility()]`), ['1.15', true, '#b23b2e', 'large', true, true]);
         });
         await feature('The watch folder adds new downloads but not ones it added before', async () => {
           movie(path.join(watched, 'New.mkv'), [6, 'dca', 'eng']); await until(`!!${job('New.mkv')}`, 'the new download'); await idle(); assert.equal(await run('items.size'), 4);
