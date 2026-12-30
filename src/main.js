@@ -256,7 +256,8 @@ app.whenReady().then(async () => {
   const loadedPreferences = await loadState(app.getPath('userData'), 'app-settings.json', preferencesDefaults, validatePreferences, { label: 'settings', repair: repairPreferences });
   preferences = loadedPreferences.state; preferencesWarning = loadedPreferences.warning;
   engine.setPreferences(preferences);
-  watcher.restore((await loadState(app.getPath('userData'), 'watch-folder.json', () => watcher.memory(''), validateMemory)).state, preferences.watchFolder);
+  const loadedWatchMemory = await loadState(app.getPath('userData'), 'watch-folder.json', () => watcher.memory(''), validateMemory, { label: 'watch folder record' });
+  watcher.restore(loadedWatchMemory.state, preferences.watchFolder);
   outputDirectory = preferences.rememberOutput ? preferences.outputDirectory : '';
   const loadedStats = await loadState(app.getPath('userData'), 'statistics.json', statsDefaults, validateStats, { label: 'activity' });
   stats = loadedStats.state; statsWarning = loadedStats.warning;
@@ -286,7 +287,7 @@ app.whenReady().then(async () => {
   const cleanupDirectories = [outputDirectory, ...recovered.state.items.flatMap(item =>
     [item.temporaryOutput, item.output].filter(Boolean).map(file => path.dirname(file)))];
   await cleanupOrphanedTempFiles(cleanupDirectories, { items: recovered.state.items });
-  const recoveryWarnings = [preferencesWarning, settingsWarning, appearanceWarning, statsWarning, recovered.warning, ...publicationWarnings].filter(Boolean);
+  const recoveryWarnings = [preferencesWarning, loadedWatchMemory.warning, settingsWarning, appearanceWarning, statsWarning, recovered.warning, ...publicationWarnings].filter(Boolean);
   // Keep every saved record in memory before exposing the window. A cancelled
   // startup must never replace the queue with just the jobs inspected so far.
   for (const saved of recovered.state.items) {
@@ -489,12 +490,15 @@ app.whenReady().then(async () => {
         if (confirmation.response !== 1) throw new Error('Auto-Trash was not enabled. Settings were not saved.');
         if (queueQuitPending) throw new Error('Application shutdown is in progress.');
       }
-      if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled) { watcher.reset(); savedWatchMemory = ''; }
-      // One last look under the old name, so files converted a moment ago are remembered too.
-      if (next.watchEnabled && next.outputSuffix !== preferences.outputSuffix) await watcher.scan(next.watchFolder, { outputSuffix: preferences.outputSuffix }).catch(() => {});
+      const watchChanged = next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled;
+      const previousSuffix = preferences.outputSuffix;
       const purgeFilenames = preferences.storeFilenames && !next.storeFilenames;
       const planningChanged = ['allowedLanguages', 'keepDefaultTrack', 'keepOriginal'].some(key => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
       preferences = await saveState(app.getPath('userData'), 'app-settings.json', next, validatePreferences);
+      // The watch folder forgets what it has seen only once the change is saved.
+      if (watchChanged) { watcher.reset(); savedWatchMemory = ''; }
+      // One last look under the old name, so files converted a moment ago are remembered too.
+      if (preferences.watchEnabled && preferences.outputSuffix !== previousSuffix) await watcher.scan(preferences.watchFolder, { outputSuffix: previousSuffix }).catch(() => {});
       scheduleWatchFolder();
       preferencesWarning = '';
       engine.setPreferences(preferences);
