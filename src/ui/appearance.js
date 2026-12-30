@@ -37,6 +37,9 @@ const activeTheme = () => allThemes().find(t => t.id === appearanceData.state.ac
 // Apply theme: receives theme. Updates state or visible controls; callers use the side effect.
 function applyTheme(theme) {
   for (const [name, color] of Object.entries(theme.colors)) document.documentElement.style.setProperty(`--theme-${name}`, color);
+  // Built-in themes have a stronger edge for text fields. Without one, fields use the border color.
+  if (theme.field) document.documentElement.style.setProperty('--theme-field', theme.field);
+  else document.documentElement.style.removeProperty('--theme-field');
   document.documentElement.style.colorScheme = theme.mode;
   document.documentElement.dataset.theme = theme.id || 'preview';
   document.documentElement.dataset.mode = theme.mode;

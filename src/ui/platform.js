@@ -10,6 +10,7 @@ if (window.audiority.insetTitle) document.documentElement.dataset.insetTitle = '
 const startTheme = window.audiority.theme;
 if (startTheme) {
   for (const [name, color] of Object.entries(startTheme.colors)) document.documentElement.style.setProperty(`--theme-${name}`, color);
+  if (startTheme.field) document.documentElement.style.setProperty('--theme-field', startTheme.field);
   document.documentElement.style.colorScheme = startTheme.mode;
   document.documentElement.dataset.theme = startTheme.id;
   document.documentElement.dataset.mode = startTheme.mode;

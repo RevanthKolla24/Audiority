@@ -9,8 +9,9 @@ const { loadState, saveState } = require('./app-state');
 
 const tokenNames = ['background', 'surface', 'sidebar', 'text', 'muted', 'accent', 'accentText', 'border', 'hover', 'warning', 'warningBackground', 'danger', 'dangerBackground'];
 const palette = values => Object.fromEntries(tokenNames.map((name, i) => [name, values[i]]));
+// Warm Light's warning amber is also the one for the other light themes made from it, and is read on striped rows.
 const builtins = [
-  { id: 'warm-light', name: 'Warm Light', mode: 'light', colors: palette(['#f6f6f4','#ffffff','#edede8','#24272b','#727671','#365f52','#ffffff','#deded8','#edf0e9','#916630','#faf5e9','#a44537','#faeae4']) },
+  { id: 'warm-light', name: 'Warm Light', mode: 'light', colors: palette(['#f6f6f4','#ffffff','#edede8','#24272b','#727671','#365f52','#ffffff','#deded8','#edf0e9','#87602d','#faf5e9','#a44537','#faeae4']) },
   { id: 'graphite', name: 'Graphite Dark', mode: 'dark', colors: palette(['#191c1e','#232729','#151819','#ecefeb','#a6afa7','#99c6b2','#152b20','#424947','#303a35','#e8bf7e','#392e20','#ffb1a5','#402722']) },
   { id: 'midnight', name: 'Midnight', mode: 'dark', colors: palette(['#151c2b','#202b3e','#101724','#e9eef8','#a4b5cf','#9dbcf0','#152039','#3d4f6b','#2c3c56','#edc389','#3d3123','#ffb3b3','#412b35']) },
   { id: 'high-contrast', name: 'High Contrast', mode: 'dark', colors: palette(['#000000','#101010','#000000','#ffffff','#dddddd','#ffff66','#000000','#999999','#303030','#ffdd88','#221800','#ffbbaa','#221000']) }
@@ -33,11 +34,19 @@ for (const [id, name, mode, background, surface, sidebar, text, muted, accent] o
   const base = builtins.find(t => t.id === (mode === 'light' ? 'warm-light' : 'graphite'));
   builtins.push({ id, name, mode, colors: { ...base.colors, background, surface, sidebar, text, muted, accent, accentText: mode === 'light' ? '#ffffff' : '#182019', border: mode === 'light' ? '#c4c7ca' : '#52605d', hover: sidebar } });
 }
-Object.assign(builtins.find(theme => theme.id === 'clean-light').colors, { border: '#d4d6db', hover: '#e3e5ea' });
+Object.assign(builtins.find(theme => theme.id === 'clean-light').colors, { border: '#d4d6db', hover: '#e3e5ea', warning: '#916630' });
 builtins.push(
   { id: 'receiver', name: 'Receiver', mode: 'dark', colors: palette(['#202528','#191d1e','#2b3134','#eef1f1','#a9b2b4','#a6f0dc','#0d1715','#3b4245','#2d3437','#e8bf7e','#392e20','#ffb1a5','#402722']) },
   { id: 'glass', name: 'Glass', mode: 'light', colors: palette(['#f1f8fa','#ffffff','#e3eff3','#14252b','#3a4f59','#14252b','#ffffff','#b9c8cd','#e6eff2','#7a4e12','#fbf0dc','#9c3326','#fae4de']) }
 );
+// The divider color is too faint for the edge of a text field, which needs 3:1. Each built-in theme gets a second,
+// stronger edge: its divider color moved toward its text color. Custom themes keep the border color they were given.
+const mix = (a, b, amount) => `#${[1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - amount) + parseInt(b.slice(i, i + 2), 16) * amount).toString(16).padStart(2, '0')).join('')}`;
+for (const theme of builtins) {
+  const { border, text, surface, background, sidebar } = theme.colors;
+  theme.field = border;
+  for (let step = 1; step <= 40 && Math.min(...[surface, background, sidebar].map(color => contrast(theme.field, color))) < 3.2; step++) theme.field = mix(border, text, step / 40);
+}
 // Validate theme: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateTheme(value) {
   if (!value || value.version !== 1 || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 80 || !['light','dark'].includes(value.mode)) throw new Error('Invalid theme: use version 1, a name (1–80 characters), and light/dark mode.');
