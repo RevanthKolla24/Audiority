@@ -510,7 +510,11 @@ api.onUpdate(update => {
     render();
     return;
   }
-  if (update.type === 'queue-warning') $('message').textContent = update.message;
+  // A new warning is added to any still showing. Dismissing clears them all.
+  if (update.type === 'queue-warning') {
+    const shown = $('message').textContent;
+    if (!shown.includes(update.message)) $('message').textContent = shown ? `${shown}\n${update.message}` : update.message;
+  }
   if (update.type === 'item') items.set(update.item.id, update.item);
   if (update.type === 'item-removed') { items.delete(update.id); selectedJobs.delete(update.id); expandedTracks.delete(update.id); }
   if (update.type === 'status' && items.has(update.id)) Object.assign(items.get(update.id), update);

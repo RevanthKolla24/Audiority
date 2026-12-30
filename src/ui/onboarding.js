@@ -427,7 +427,6 @@ safe(async () => {
   $('catalog-count').textContent = `${setupData.receivers.length} models · alphabetical directory · documented and unverified entries clearly labeled`;
   refreshPreviewFiles();
   fillDraft(savedSettings || setupData.newProfileDefaults || setupData.defaults);
-  if (setupData.warning && !$('message').textContent) $('message').textContent = setupData.warning;
   if (savedSettings) enterWorkspace(setupData.profile); else { showStep(1); quickSetup('ask'); }
 });
 let profileRenderSignature = '';
