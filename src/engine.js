@@ -38,6 +38,7 @@ const { coverageTolerance } = require('./audio-coverage');
 const { hasStoredLength } = require('./stream-types');
 const { isTimedVideo } = require('./stream-types');
 const { ownedOutputTransport } = require('./owned-output');
+const { watchParent } = require('./parent-watch');
 const { reportsDamage, withoutVideoStartup, salvageArguments, verifySalvage } = require('./damaged-source');
 // A title is a hint only for retained embedded subtitles, never audio or fonts.
 function needsForcedSubtitleFlag(stream) {
@@ -105,6 +106,7 @@ function run(binary, args, { signal, onLine, onProgressLine, outputFd, outputTra
     // spawn starts a separate OS process. An argument array avoids shell parsing of filenames.
     // Pipes let us read progress/errors; ignored stdin prevents the tool waiting for keyboard input.
     const child = spawn(binary, args, { windowsHide: true, stdio: [inputStream ? 'pipe' : 'ignore', transport?.stdoutToFile ? outputFd : 'pipe', 'pipe', ...(transport && !transport.stdoutToFile ? [onProgressLine ? 'pipe' : 'ignore', outputFd] : onProgressLine && !stderrProgress ? ['pipe'] : [])] });
+    watchParent(child);
     let stdout = '', stderr = '', pending = '', progressPending = '', stderrPending = '', lineWork = Promise.resolve();
     // Incremental UTF-8 decoding preserves metadata characters split across chunks.
     if (!outputStream) child.stdout?.setEncoding('utf8');
