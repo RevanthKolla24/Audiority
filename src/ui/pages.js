@@ -88,7 +88,7 @@ function showPage(page) {
   $('setup').hidden = page !== 'queue' || !!savedSettings;
   $('workspace').hidden = page !== 'queue' || !savedSettings;
   for (const name of ['queue', 'settings', 'statistics']) { if (page === name) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current'); }
-  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create a playback profile';
+  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create an audio profile';
   if (typeof syncListNavigation === 'function') syncListNavigation();
   if (page === 'queue') render();
 }

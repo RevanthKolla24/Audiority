@@ -59,6 +59,8 @@ app.on('browser-window-created', (_event, window) => {
         throw new Error(`Timed out waiting for ${code}: ${JSON.stringify(diagnostic)}`);
       };
       await waitFor(`document.getElementById('catalog-count').textContent.includes('126')`);
+      // The first-run heading keeps its name after navigating back to it.
+      assert.equal(await execute(`navigatePage('queue').then(() => $('view-title').textContent)`), 'Create an audio profile');
       if (process.platform === 'win32' || process.argv.includes('--windows-layout')) {
         assert.equal(await evaluate(`document.querySelector('.app-nav').parentElement.classList.contains('sidebar') && !!document.getElementById('import-files') && getComputedStyle(document.getElementById('profile-name')).fontSize === '14px'`), true);
       }
