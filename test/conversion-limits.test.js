@@ -37,20 +37,77 @@ async function setStatedLength(file, seconds) {
 
 test('writing stops at the size limit and nothing is published', { timeout: 120000 }, async t => {
   const { directory, engine, make } = await setup(t);
-  const input = await make('long.mkv', ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=5.1(side)', '-t', '720', '-c:a', 'flac']);
+  const input = await make('long.mkv', ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=5.1(side)', '-t', '240', '-c:a', 'flac']);
   await setStatedLength(input, 5);
   const item = await engine.inspect(input);
   assert.equal(item.plan.tracks[0].codec, 'dca');
-  const limit = storageBudget(item).requiredBytes;
+  const limit = 20 * 1024 ** 2;
+  engine.outputLimit = () => limit;
   const before = await fs.readdir(directory);
   let written = 0;
   await assert.rejects(engine.convert(item, directory, { onActivity: update => { written = Math.max(written, update.bytesDone || 0); } }), error => {
-    assert.match(error.message, /size limit/);
+    assert.equal(error.message, 'The new file grew far larger than expected, so it was stopped. The original is unchanged.');
     assert.equal(error.code, 'EOUTPUT_LIMIT');
     return true;
   });
   assert.ok(written <= limit + 8 * 1024 ** 2, `wrote ${written} bytes against a limit of ${limit}`);
   assert.deepEqual(await added(directory, before), []);
+});
+
+// Matroska can store a track zlib-compressed. FFmpeg writes it back uncompressed, so the new file is
+// far bigger than the source. The bundled tools cannot write such a file, so this rewrites one.
+function compressSubtitles(data) {
+  const number = (at, keepMarker) => {
+    let length = 1, marker = 0x80;
+    while (!(data[at] & marker)) { marker >>= 1; length++; }
+    let value = keepMarker ? data[at] : data[at] & (marker - 1);
+    for (let i = 1; i < length; i++) value = value * 256 + data[at + i];
+    return [value, at + length];
+  };
+  const children = (from, to) => {
+    const found = [];
+    for (let at = from; at < to;) {
+      const [id, sizeAt] = number(at, true), [size, start] = number(sizeAt, false);
+      found.push({ id, start, end: at = start + size });
+    }
+    return found;
+  };
+  const element = (id, body) => {
+    const length = Buffer.alloc(8);
+    length.writeBigUInt64BE(BigInt(body.length) | 1n << 56n);
+    return Buffer.concat([Buffer.from(id.toString(16), 'hex'), length, body]);
+  };
+  const zlib = require('node:zlib');
+  const encoding = element(0x6D80, element(0x6240, element(0x5034, element(0x4254, Buffer.from([0])))));
+  // Seek positions, cues, checksums and padding would point at the old layout.
+  const stale = new Set([0x114D9B74, 0x1C53BB6B, 0xBF, 0xEC]);
+  let subtitle;
+  const rewrite = ({ id, start, end }) => {
+    let body = data.subarray(start, end);
+    if ([0x18538067, 0x1654AE6B, 0x1F43B675, 0xA0, 0xAE].includes(id)) {
+      const parts = children(start, end);
+      body = Buffer.concat(parts.filter(part => !stale.has(part.id)).map(rewrite));
+      const value = wanted => parts.find(part => part.id === wanted);
+      if (id === 0xAE && data[value(0x83).start] === 0x11) { subtitle = data[value(0xD7).end - 1]; body = Buffer.concat([body, encoding]); }
+    } else if (id === 0xA1 && (body[0] & 0x7f) === subtitle) body = Buffer.concat([body.subarray(0, 4), zlib.deflateSync(body.subarray(4))]);
+    return element(id, body);
+  };
+  return Buffer.concat(children(0, data.length).map(rewrite));
+}
+
+test('a movie with compressed subtitles converts although the new file is much larger', { timeout: 120000 }, async t => {
+  const { directory, engine, make } = await setup(t);
+  const subtitle = path.join(directory, 'words.srt');
+  const time = tenths => `00:${String(Math.floor(tenths / 600)).padStart(2, '0')}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')},${tenths % 10}00`;
+  await fs.writeFile(subtitle, Array.from({ length: 900 }, (_, i) => `${i + 1}\n${time(i)} --> ${time(i + 1)}\n${'la '.repeat(33000)}\n\n`).join(''));
+  const plain = await make('plain.mkv', ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=5.1(side)', '-i', subtitle, '-t', '90', '-c:a', 'flac', '-c:s', 'copy']);
+  const input = path.join(directory, 'compressed.mkv');
+  await fs.writeFile(input, compressSubtitles(await fs.readFile(plain)));
+  await fs.unlink(plain);
+  const item = await engine.inspect(input);
+  assert.ok(item.size < 10 * 1024 ** 2, `the source should be small, but was ${item.size}`);
+  const result = await engine.convert(item, directory);
+  assert.ok(result.outputBytes > 80 * 1024 ** 2, `the new file was only ${result.outputBytes}`);
 });
 
 test('a silent video with several subtitles and no default converts', { timeout: 60000 }, async t => {
@@ -104,12 +161,12 @@ test('a new file that cannot be read back is not blamed on the original', { time
   assert.deepEqual(await added(directory, before), []);
 });
 
-test('the size limit leaves room for what the space estimate does not count', () => {
+test('the size limit is far above the space estimate, however large the movie', () => {
   const gigabyte = 1024 ** 3, probe = { format: { format_name: 'matroska,webm' }, streams: [] };
   const item = { size: 10 * gigabyte, duration: 7200, probe, plan: { tracks: [{ action: 'copy' }] } };
-  const budget = storageBudget(item).requiredBytes;
-  assert.equal(outputLimit(item), budget);
-  assert.equal(outputLimit({ ...item, plan: { tracks: [{ action: 'extract', keepOriginal: true }] } }), budget + item.size);
+  assert.equal(outputLimit(item), storageBudget(item).requiredBytes + 2 * item.size);
+  const small = { ...item, size: 1000 };
+  assert.equal(outputLimit(small), storageBudget(small).requiredBytes + gigabyte);
   // Two hours of 8 kbit/s audio is 7.2 MB. A raw stream that small must still have room for two hours of DTS.
   const raw = { size: 7.2e6, duration: 60, probe: { format: { format_name: 'aac' }, streams: [] }, plan: { tracks: [{ action: 'encode', codec: 'dca', bitrate: 1536000 }] } };
   assert.ok(outputLimit(raw) > 7200 * 192000);

@@ -16,15 +16,13 @@ function storageBudget(item) {
   return { outputBytes, requiredBytes, uncertainDuration };
 }
 
-// Writing stops here, so a file with a wrong header cannot fill the drive. It is the space checked
-// before the job starts, plus what that figure leaves out.
+// Writing stops here. This only has to stop runaway writing, so it is far above the space checked before
+// the job starts: copied data can grow, for example when the source stores subtitles compressed.
 function outputLimit(item) {
   const guessed = !(item.duration > 0) || !hasStoredLength(item.probe) || item.trackSelection?.salvage;
   // A guessed length says little about how much audio there is, so allow for a source as low as 8 kbit/s.
   const duration = guessed ? Math.max(item.duration || 0, (item.size || 0) / 1000) : item.duration;
-  // A kept DTS core is extra audio that the estimate does not count. It is smaller than the source.
-  const cores = item.plan.tracks.some(track => track.action === 'extract' && track.keepOriginal) ? item.size || 0 : 0;
-  return storageBudget({ ...item, duration }).requiredBytes + cores;
+  return storageBudget({ ...item, duration }).requiredBytes + Math.max(2 * (item.size || 0), 1024 ** 3);
 }
 
 async function checkSpace(directory, item, io = fs) {

@@ -273,6 +273,8 @@ class Engine {
     };
   }
   // Accepts global settings; stores original-retention behavior for later planning.
+  // Replaceable, so that tests need not write gigabytes to reach it.
+  outputLimit(item) { return outputLimit(item); }
   setPreferences(preferences) { this.keepOriginal = !!preferences.keepOriginal; this.preferences = preferences; }
   // Profile language lists override global ones; an empty profile list inherits Settings.
   languageProfile(profile = this.profile) {
@@ -650,7 +652,7 @@ class Engine {
           for (const [key, value] of Object.entries(entry.tags)) args.push(`-metadata:s:t:${attachments.length + ordinal}`, `${key}=${value}`);
         });
       }
-      const limit = outputLimit(item);
+      const limit = this.outputLimit(item);
       args.push('-fs', String(limit), '-progress', outputTransport.progressUrl, '-nostats', ...outputTransport.args);
       staging = await reserveStaging(directory);
       temp = staging.file;
@@ -681,7 +683,7 @@ class Engine {
       if (!matchesCreation(await reader.stat({ bigint: true }), staging.creation)) throw changedOutput();
       await assertOwned(temp, staging.creation);
       // FFmpeg stops at the limit without reporting an error, so what it wrote is incomplete.
-      if ((await reader.stat()).size >= limit) throw Object.assign(new Error('The new file reached its size limit before it was finished. The original file may state the wrong length.'), { code: 'EOUTPUT_LIMIT' });
+      if ((await reader.stat()).size >= limit) throw Object.assign(new Error('The new file grew far larger than expected, so it was stopped. The original is unchanged.'), { code: 'EOUTPUT_LIMIT' });
       // Close the writer before snapshotting: Windows can defer last-write
       // timestamps until the last writable handle closes.
       await staging.handle.close();
@@ -795,7 +797,7 @@ class Engine {
       error.conversionContext = conversionContext;
       error.timings = { ...timings, total: (performance.now() - started) / 1000 };
       if (error.publicationUnpublished === false) publicationCleanupAttempted = true;
-      if (!signal?.aborted && !publicationCleanupAttempted && !error.newFileUnreadable) error.message += ' Temporary output was not published and is scheduled for cleanup; source media was not modified.';
+      if (!signal?.aborted && !publicationCleanupAttempted && !error.newFileUnreadable && error.code !== 'EOUTPUT_LIMIT') error.message += ' Temporary output was not published and is scheduled for cleanup; source media was not modified.';
       throw error;
     } finally {
       activity.close();
