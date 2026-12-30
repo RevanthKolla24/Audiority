@@ -318,6 +318,7 @@ function disclosure(title, open, remember, ...content) {
   node.addEventListener('toggle', () => { if (node.isConnected) remember(node.open); });
   return node;
 }
+const canMoveUp = item => !!item && isRunnable(item) && runnableCount > 1 && firstRunnableId !== item.id;
 function inspectorContent(item) {
   const nodes = [element('h2', '', item.name.replace(/\.[^.]{2,4}$/, ''))];
   nodes[0].title = item.name;
@@ -329,7 +330,17 @@ function inspectorContent(item) {
   const actions = element('div', 'inspector-actions');
   if (item.output && !item.outputUnavailable) actions.append(inspectorButton('Show in folder', () => api.reveal(item.id), false));
   if (item.output && item.outputUnavailable && !item.publicationIntent && !item.persistencePending && !item.publicationPending) actions.append(inspectorButton('Forget output reference…', () => api.forgetOutput(item.id)));
-  if (isRunnable(item) && runnableCount > 1 && firstRunnableId !== item.id) actions.append(inspectorButton('Move to top', async () => { await api.prioritizeItem(item.id); render(); }));
+  // Not a busy button: it reorders waiting movies, so it also works while the queue runs.
+  if (canMoveUp(item)) {
+    const move = inspectorButton('Move to top', async () => {
+      if (priorityRequestPending) return;
+      priorityRequestPending = true; render();
+      try { await api.prioritizeItem(item.id); }
+      finally { priorityRequestPending = false; render(); }
+    }, false);
+    move.classList.add('prioritize-item');
+    actions.append(move);
+  }
   if (actions.childElementCount) nodes.push(actions);
   const messages = messageNodes(item, itemWarnings(item));
   const report = messages.find(node => node.localName === 'details');
@@ -360,7 +371,7 @@ function renderInspector() {
   const panel = $('inspector'), item = items.get(listActiveId), many = selectedJobs.size;
   panel.hidden = !items.size;
   const { progress: _p, activity: _a, verification: _v, verificationStage: _s, progressStart: _t, ...stable } = item || {};
-  const signature = JSON.stringify(many > 1 ? ['many', many] : [stable, item && runnableCount > 1 && firstRunnableId === item.id, [...profileWarningSet]]);
+  const signature = JSON.stringify(many > 1 ? ['many', many] : [stable, canMoveUp(item), [...profileWarningSet]]);
   if (signature !== listSignature) {
     listSignature = signature;
     const { track: focused, choice: focusedChoice } = panel.contains(document.activeElement) ? document.activeElement.dataset : {};
@@ -375,6 +386,7 @@ function renderInspector() {
   const busy = listBusy();
   for (const control of panel.querySelectorAll('[data-track], [data-busy], .inspector-messages button:not(.export-failure-report)')) control.disabled = busy || !!item?.persistencePending;
   for (const control of panel.querySelectorAll('.sample-options')) control.disabled = busy || !item || !isRunnable(item);
+  for (const control of panel.querySelectorAll('.prioritize-item')) control.disabled = importing || recoveryBusy || managingProfiles || priorityRequestPending;
   if (item) patchInspectorProgress(item);
 }
 function patchInspectorProgress(item) {
