@@ -328,6 +328,9 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`!document.getElementById('advanced-rules-dialog').open && document.activeElement.id === 'advanced-rules-open'`);
       await execute(`$('avr-search').value = 'Denon'; $('avr-search').dispatchEvent(new Event('input')); $('avr-search').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`);
       assert.equal(await execute(`activeOption === $('avr-results').querySelectorAll('button').length - 1 && $('avr-search').getAttribute('aria-activedescendant') === $('avr-results').querySelectorAll('button')[activeOption].id`), true);
+      // A long receiver list scrolls down only, never sideways.
+      assert.deepEqual(await execute(`[$('avr-results').clientWidth > 0, $('avr-results').scrollWidth - $('avr-results').clientWidth]`), [true, 0]);
+      assert.deepEqual(await execute(`[$('tv-model').placeholder, $('tv-model').parentElement.querySelector('.meta')?.textContent]`), ['Optional', 'The model alone does not confirm passthrough.']);
       await execute(`document.getElementById('avr-search').value='bose v20'; document.getElementById('avr-search').dispatchEvent(new Event('input'));`);
       assert.equal(await execute(`document.querySelectorAll('#avr-results button').length`), 1);
       await execute(`document.querySelector('#avr-results button').click(); document.getElementById('receiver-next').click();`);

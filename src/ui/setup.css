@@ -9,3 +9,6 @@
 #quick-answers .quick-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; padding: 14px 16px; text-align: left; white-space: normal; }
 #quick-answers .quick-answer[aria-pressed=true] { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); }
 #quick-summary { margin: 16px 0; line-height: 1.6; }
+/* Full-width options must not also take the card buttons' side margin, or the list scrolls sideways. */
+.combobox .avr-option { margin-inline: 0; }
+#tv-model + .meta { display: block; margin-top: 6px; }

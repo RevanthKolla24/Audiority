@@ -78,7 +78,7 @@
           <label>Playback device<select id="playback-device"></select></label>
           <label>Player app / version (optional)<input id="player-app" maxlength="160" placeholder="e.g. Jellyfin Android TV"></label>
           <label>Connection to receiver<select id="audio-connection"><option value="hdmi">Direct HDMI to receiver</option><option value="arc">Through TV → HDMI ARC</option><option value="earc">Through TV → HDMI eARC</option><option value="optical">Optical / S/PDIF</option><option value="coaxial">Coaxial / S/PDIF</option><option value="unknown">Other / I’m not sure</option></select></label>
-          <label>TV model (when using TV passthrough)<input id="tv-model" maxlength="160" placeholder="Optional; model alone does not confirm passthrough"></label>
+          <label>TV model (when using TV passthrough)<input id="tv-model" maxlength="160" placeholder="Optional"><span class="meta">The model alone does not confirm passthrough.</span></label>
           <label>Compressed audio output / passthrough<select id="passthrough"><option value="unknown">Not sure</option><option value="enabled">Enabled / confirmed bitstream output</option><option value="disabled">Disabled / player decodes audio</option></select></label>
         </div>
         <div id="device-detail" class="capability"></div>
