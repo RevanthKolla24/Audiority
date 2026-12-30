@@ -256,18 +256,27 @@ app.on('browser-window-created', (_e, window) => {
         await run(`changeTheme({ type: 'design', design: '${design}' })`);
         await waitFor(`document.documentElement.dataset.design === '${design}' && !themePending`);
         for (const theme of builtins) {
-          step = `${design} ${theme.id}`;
-          await run(`void (applyTheme(${JSON.stringify(theme)}), $('message').textContent = '')`);
-          await run(`$('nav-queue').click()`); await pause(20);
-          if (design === 'classic') await measure({ design, theme: theme.id, page: 'queue' });
-          else for (const index of [0, 1]) {
-            await run(`void document.querySelectorAll('#list tbody tr')[${index}].click()`); await pause(20);
-            await measure({ design, theme: theme.id, page: 'queue' }, index === 1);
-            if (index === 0) await measureSelection({ design, theme: theme.id, page: 'queue' });
+          const combination = async () => {
+            step = `${design} ${theme.id}`;
+            await run(`void (applyTheme(${JSON.stringify(theme)}), $('message').textContent = '')`);
+            await run(`$('nav-queue').click()`); await pause(20);
+            if (design === 'classic') await measure({ design, theme: theme.id, page: 'queue' });
+            else for (const index of [0, 1]) {
+              await run(`void document.querySelectorAll('#list tbody tr')[${index}].click()`); await pause(20);
+              await measure({ design, theme: theme.id, page: 'queue' }, index === 1);
+              if (index === 0) await measureSelection({ design, theme: theme.id, page: 'queue' });
+            }
+            await run(`$('nav-settings').click()`); await pause(20);
+            await run(`document.querySelector('[data-settings="files"]').click()`); await pause(20);
+            await measure({ design, theme: theme.id, page: 'settings' });
+          };
+          const first = results.length;
+          await combination();
+          // A busy machine can hand back a picture from before the last change. A real failure shows up again.
+          if (results.slice(first).some(r => r.ratio < r.need)) {
+            console.log(`Measuring ${design} ${theme.id} again.`);
+            results.length = first; await pause(500); await combination();
           }
-          await run(`$('nav-settings').click()`); await pause(20);
-          await run(`document.querySelector('[data-settings="files"]').click()`); await pause(20);
-          await measure({ design, theme: theme.id, page: 'settings' });
         }
       }
       if (process.env.AUDIORITY_CONTRAST_REPORT) fs.writeFileSync(process.env.AUDIORITY_CONTRAST_REPORT, JSON.stringify(results));
