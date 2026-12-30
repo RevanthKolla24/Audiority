@@ -17,7 +17,7 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 - **DTS → Dolby Digital mode** — add AC-3 versions of DTS/DTS-HD audio without receiver setup, retain original DTS, and move a default DTS track’s default flag to its AC-3 version. Bigger layouts such as 7.1 get a 5.1 version, and the original always stays. Other audio is copied and language filtering still applies.
 - **Custom playback profiles** — save named receiver, player and connection setups with custom rules.
 - **Four designs** — a compact list with a side panel for the selected movie, the Classic cards, a hi-fi Receiver with a display and dial, or frosted Glass panels over a landscape. Switch any time in Settings → Appearance.
-- **Custom themes** — 13 presets, custom palettes and theme-matched runtime window/Dock icons.
+- **Custom themes** — 15 presets, custom palettes and theme-matched runtime window/Dock icons.
 - **Whole-show imports and watch folders** — recursive season discovery, deduplication and optional background MKV imports.
 - **Anime-friendly preservation** — preserve and verify ASS/SSA subtitles and embedded fonts; copy matching subtitle sidecars.
 - **Recoverable queues** — restore pending jobs after restart, prioritize files and pause between conversions.
@@ -149,8 +149,11 @@ it is replaced, and a finished job stays beside the new one. Converted files sta
 recognized after the output suffix changes. Changing the watch folder or turning
 it off and on resets that memory. Show and season folders inside the watch folder
 are kept when that setting is on. Imports use the active profile and the usual inspection
-pipeline. Conversions are **not automatically started**. Watching only runs while
-the app is open, and a configured playback profile is required.
+pipeline. Conversions start by themselves only when **Convert new movies from the
+watch folder automatically** is on; it is off by default. That converts only what
+the watch folder adds, with the active profile and output folder. Movies that need
+a decision wait for you, and each one is tried once. Watching only runs while the
+app is open, and a configured playback profile is required.
 
 #### Auto-trash originals (optional)
 
@@ -281,7 +284,7 @@ The chosen receiver, player/connection restrictions, confirmed path formats and 
 
 #### Multiple named profiles
 
-Create as many named profiles as you need: there is no artificial profile-count limit (available memory/storage still applies). The profile picker sits beside **Edit** and **New profile**. Each profile independently stores receiver, playback path, custom rules, and codec limits. **Edit** changes the active profile. **Manage** holds **Rename**, **Duplicate**, and **Delete**. Names are limited to 100 characters; duplicate names are allowed and profiles are identified by unique IDs.
+Create as many named profiles as you need: there is no artificial profile-count limit (available memory/storage still applies). The profile picker sits beside **Edit** and **New profile**. Each profile independently stores receiver, playback path, custom rules, and codec limits. **Edit** changes the active profile. **Manage** holds **Rename**, **Duplicate**, and **Delete**. Names are limited to 100 characters; a new name must differ from the other profiles’ names, ignoring capitals, and a duplicate is given “copy” and a number if needed. Profiles that already share a name, from an earlier version, still load. Profiles are identified by unique IDs.
 
 Settings are saved locally in Electron's user-data directory as `playback-profiles.json`, using validated main-process IPC and atomic file replacement. The previous valid library is retained as `playback-profiles.json.backup`. An existing single `playback-profile.json` is automatically migrated to a profile named **My playback setup**, with the legacy file left intact. See [Damaged saved files](#damaged-saved-files) for what happens when it cannot be read.
 
@@ -293,7 +296,7 @@ Subsequent launches restore the active profile. Switching profiles or editing ac
 
 #### Themes
 
-Open **Settings → Appearance** for the **Design** choice and grouped palette previews of 13 presets: Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate and Plum Dark. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores the design's default colors: Clean Light for New, Warm Light for Classic. Switching design takes effect immediately and keeps the queue, profiles, settings and any theme you picked.
+Open **Settings → Appearance** for the **Design** choice and grouped palette previews of 15 presets: Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate, Plum Dark, Receiver and Glass. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores the design's default colors: Clean Light for New, Warm Light for Classic. Switching design takes effect immediately and keeps the queue, profiles, settings and any theme you picked.
 
 #### Application settings and statistics
 
@@ -478,7 +481,7 @@ Input file and directory symlinks are followed, including targets outside the se
 
 Dialogue boost recognizes `7.1`, `7.1(wide)`, and `7.1(wide-side)` sources when a matching downmix rule explicitly permits conversion to 5.1. It still requires the boost setting, affects only the center channel, and may clip loud peaks. It does not automatically authorize new downmix rules.
 
-Profile-library saves can replace malformed or schema-invalid data while preserving the last valid backup. Filesystem read or backup-write failures still block replacement. If legacy migration cannot be saved, the migrated profile remains usable in memory with a warning; it must be saved successfully to persist across restarts.
+When the profile library is damaged, every readable profile is kept and an unreadable one is restored from the last good copy where possible (see [Damaged saved files](#damaged-saved-files)). The next save keeps a copy of the damaged file and leaves the last valid backup in place. If the old file cannot be read, or its copy or backup cannot be written, it is not replaced. If legacy migration cannot be saved, the migrated profile remains usable in memory with a warning; it must be saved successfully to persist across restarts.
 
 ### Windows desktop and installed-app validation
 

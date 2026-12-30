@@ -57,6 +57,24 @@ test('Edit active profile is off while converting, and says why', () => {
   assert.equal(page.$('settings-edit-profile-note').textContent, '');
 });
 
+test('the reason is written only when it changes, so it is not read out again', () => {
+  const page = queuePage({ running: true });
+  let text = '', writes = 0;
+  Object.defineProperty(page.$('settings-edit-profile-note'), 'textContent', { get: () => text, set: value => { text = value; writes++; } });
+  for (let i = 0; i < 5; i++) page.render();
+  assert.equal(writes, 1);
+  page.context.running = false;
+  for (let i = 0; i < 5; i++) page.render();
+  assert.equal(writes, 2);
+  assert.equal(text, '');
+});
+
+test('the Classic list is headed Movies; the page stays Queue', () => {
+  const html = read('src/ui/index.html');
+  assert.match(html, /<h2>Movies <span id="count">/);
+  assert.match(html, /<button id="nav-queue"[^>]*>Queue<\/button>/);
+});
+
 test('the Edit button is off while the profile editor is open', () => {
   const page = queuePage({ profileEditing: true });
   page.render();

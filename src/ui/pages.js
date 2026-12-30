@@ -178,7 +178,11 @@ $('settings-pick-watch').addEventListener('click', () => safe(async () => {
 }));
 $('settings-edit-profile').addEventListener('click', () => safe(async () => { if (!savedSettings) throw new Error('Create an audio profile first.'); showPage('queue'); openSetup(); }));
 $('settings-diagnostics').addEventListener('click', () => safe(() => api.exportDiagnostics()));
-const gb = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e3).toFixed(1)} kB`;
+// The unit is chosen from the rounded number, so nothing reads "1000.0 MB".
+const gb = bytes => {
+  const kilo = (bytes / 1e3).toFixed(1), mega = (bytes / 1e6).toFixed(1);
+  return Number(kilo) < 1000 ? `${kilo} kB` : Number(mega) < 1000 ? `${mega} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
+};
 // Render statistics: receives { stats, warning, enabled }. Updates state or visible controls; callers use the side effect.
 function renderStatistics({ stats, warning, enabled }) {
   $('stats-note').textContent = `${enabled ? 'Local recording enabled' : 'Recording paused'} · Since ${new Date(stats.since).toLocaleDateString()}. Source GB means full source files producing verified outputs, not audio bytes encoded. GB is decimal. History starts with this feature; repeat exports count as separate jobs. ${warning || ''}`;
