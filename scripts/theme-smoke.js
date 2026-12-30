@@ -219,6 +219,18 @@ app.on('browser-window-created', (_e, window) => {
       assert.equal(await run(`$('theme-select').value`), own.id, 'the menu goes back to the theme in use');
       fs.rmdirSync(backup);
 
+      // A custom theme keeps the border color it was given, on every field and in every design.
+      step = 'custom borders';
+      const borders = `JSON.stringify([...document.querySelectorAll('#profile-picker, #list-search, #pref-outputSuffix')].map(node => getComputedStyle(node).borderTopColor))`;
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(own.colors.border.slice(i, i + 2), 16));
+      for (const name of ['list', 'classic', 'receiver', 'glass']) {
+        await run(`changeTheme({ type: 'design', design: '${name}' })`); await changed();
+        // Receiver's metal front panel has colors of its own, so only the queue below it follows the theme.
+        const found = JSON.parse(await run(borders)).slice(name === 'receiver' ? 1 : 0);
+        assert.deepEqual([...new Set(found)], [`rgb(${r}, ${g}, ${b})`], `${name} keeps the custom border`);
+      }
+      await run(`changeTheme({ type: 'design', design: 'list' })`); await changed();
+
       step = 'picked theme and default colors';
       const saved = () => JSON.parse(fs.readFileSync(path.join(userData, 'appearance.json'), 'utf8'));
       const design = async name => { await run(`changeTheme({ type: 'design', design: '${name}' })`); await changed(); };
