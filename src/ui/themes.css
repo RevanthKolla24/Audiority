@@ -26,5 +26,6 @@
 #appearance-panel input[type=color] { height:36px; padding:3px; cursor:pointer; }
 #theme-colors label { text-transform:capitalize; }
 #appearance-panel .form-grid { gap:0 20px; }
-#theme-contrast { line-height:1.6; }/* The edge of a text field or menu. Custom themes have no --theme-field and keep their border color. */
+#theme-contrast { line-height:1.6; }
+/* The edge of a text field or menu. Custom themes have no --theme-field and keep their border color. */
 html:root body :is(input:not([type=checkbox], [type=radio], [type=color]), select, textarea) { border-color: var(--theme-field, var(--theme-border)); }

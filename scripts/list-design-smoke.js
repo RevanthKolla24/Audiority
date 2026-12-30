@@ -165,6 +165,16 @@ app.on('browser-window-created', (_event, window) => {
       }
       await run(`importing = false; $('import-progress').textContent = ''; render()`); window.setSize(...size);
 
+      // Glass draws the ring and the selection bar on the row itself. Its cells stay clean.
+      await run(`changeTheme({ type: 'design', design: 'glass' })`);
+      // Focus styles apply even when this window is behind another one.
+      window.webContents.debugger.attach('1.3');
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      assert.deepEqual(await run(`(() => { const row = $('list').tBodies[0].rows[0]; row.click(); const chosen = $('list').querySelector('tr[aria-selected=true]'); chosen.focus({ focusVisible: true });
+        return [chosen.matches(':focus-visible'), [...new Set([...chosen.cells].map(cell => getComputedStyle(cell).boxShadow))]]; })()`), [true, ['none']], 'Glass cells of the selected, focused row have no shadow');
+      window.webContents.debugger.detach();
+      await run(`changeTheme({ type: 'design', design: 'list' })`);
+
       // Files can be dropped anywhere on the queue page, and nowhere else.
       for (const [design, target] of [['receiver', '#deck-detail'], ['glass', '.sidebar'], ['list', '#view-title']]) {
         await run(`changeTheme({ type: 'design', design: '${design}' })`);

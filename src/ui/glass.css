@@ -50,7 +50,7 @@ html:root[data-design=glass][data-platform] body {
   #list tbody tr[aria-selected=true] { background: var(--raised); box-shadow: inset 4px 0 var(--theme-accent), inset 0 0 0 1px var(--shade); }
   #list tbody tr:focus-visible { box-shadow: inset 0 0 0 2px var(--theme-accent); }
   #list tbody tr[aria-selected=true]:focus-visible { box-shadow: inset 6px 0 var(--theme-accent), inset 0 0 0 2px var(--theme-accent); }
-  #list tbody tr:focus-visible > * { box-shadow: none; }
+  #list tbody tr:focus-visible > *, #list tbody tr[aria-selected=true]:focus-visible > * { box-shadow: none; }
   &:is([data-mode=dark] body) #list tbody tr[aria-selected=true] > * { color: var(--theme-text); }
   #list-empty { padding: 28px 8px; }
   #list-pages:not([hidden]) { padding: 4px 0; border: 0; gap: 6px; flex-wrap: wrap; }
