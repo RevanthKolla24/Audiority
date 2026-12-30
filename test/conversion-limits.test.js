@@ -143,6 +143,21 @@ for (const [extension, codec, options] of [['aac', 'aac', ['-b:a', '160k']], ['m
   }
 }
 
+// The other raw formats, which also store no length. Each is converted to something it is not already.
+for (const [extension, format, encoder, target] of [['ac3', 'ac3', ['-c:a', 'ac3'], 'pcm'], ['eac3', 'eac3', ['-c:a', 'eac3'], 'ac3'], ['dts', 'dts', ['-c:a', 'dca', '-strict', '-2'], 'ac3'],
+  ['thd', 'truehd', ['-c:a', 'truehd', '-strict', '-2'], 'ac3'], ['mlp', 'mlp', ['-c:a', 'mlp', '-strict', '-2'], 'ac3'], ['loas', 'loas', ['-c:a', 'aac', '-f', 'latm'], 'ac3']]) {
+  test(`a raw ${format} file converts and is checked against its packets`, { timeout: 60000 }, async t => {
+    const { directory, engine, make, use } = await setup(t);
+    const input = await make(`raw.${extension}`, ['-f', 'lavfi', '-i', 'anoisesrc=r=48000:a=0.3:d=10', '-ac', '2', ...encoder]);
+    use({ conversionMode: 'manual', rules: [{ source: '*', scope: 'any', target }] });
+    const item = await engine.inspect(input);
+    assert.equal(item.probe.format.format_name, format);
+    assert.equal(item.plan.needsConversion, true);
+    const result = await engine.convert(item, directory);
+    assert.ok(Math.abs(Number((await engine.probe(result.output)).format.duration) - 10) < 1);
+  });
+}
+
 test('a new file that cannot be read back is not blamed on the original', { timeout: 60000 }, async t => {
   const { directory, engine, make } = await setup(t);
   const input = await make('fine.mkv', ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=5.1(side)', '-t', '2', '-c:a', 'flac']);
