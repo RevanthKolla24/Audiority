@@ -965,7 +965,7 @@ app.whenReady().then(async () => {
       } catch (error) { statsWarning = `Statistics could not be saved: ${error.message}. Conversion results are unaffected.`; send('statistics-changed', {}); }
     };
     try {
-      if (preferences.preventSleep) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension');
+      stayAwake();
       const attempted = new Set(options.failedOnly || options.jobId || options.jobIds ? [...items.values()].filter(item => !eligible.includes(item)).map(item => item.id) : []);
       const active = new Map();
       let stopped = false, failure, limit;
@@ -1045,7 +1045,12 @@ app.whenReady().then(async () => {
           // No work means completion, even if Pause was clicked during the final job.
           if (!item) break;
           // After waking, rescan: priorities may have changed while we were waiting.
-          if (isQueuePaused) { await queuePausePromise; continue; }
+          if (isQueuePaused) {
+            // Pausing lets the running movies finish. Once nothing is converting, the computer may sleep.
+            if (active.size) await Promise.race([queuePausePromise, ...active.values()]);
+            else { allowSleep(); await queuePausePromise; stayAwake(); }
+            continue;
+          }
           if (active.size) {
             limit ??= await parallelLimit(preferences.parallelJobs, [outputDirectory, ...eligible.map(job => path.dirname(job.file))]);
             if (active.size >= limit || active.size && !await hasRoom(outputDirectory, [...active.keys(), item])) { if (active.size) await Promise.race(active.values()); continue; }
@@ -1061,7 +1066,10 @@ app.whenReady().then(async () => {
       try {
         resumeQueue();
         try {
-          if (sleepBlocker !== null) powerSaveBlocker.stop(sleepBlocker);
+          allowSleep();
+          // One more try for totals that could not be saved while the queue ran.
+          await recording;
+          await retryUnsavedStats();
         } finally { await persistQueue(); }
       } finally {
         finished.cancelled = controller.signal.aborted;
