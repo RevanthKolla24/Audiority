@@ -43,7 +43,7 @@ function runner({ count = 5, limit = 3, room = async () => true, convert }) {
   const items = new Map(Array.from({ length: count }, (_, i) => [`${i}`, { id: `${i}`, file: `/in/${i}.mkv`, status: 'Ready', plan: { needsConversion: true } }]));
   const state = { now: 0, most: 0, order: [], finished: null, saves: [] };
   let handler;
-  const context = vm.createContext({ handle: (_name, fn) => { handler = fn; }, items, nextQueueItem, path, parallelLimit: async () => limit, hasRoom: room, AbortController, performance,
+  const context = vm.createContext({ async correctConfirmedJobs() {}, async retryUnsavedStats() {}, handle: (_name, fn) => { handler = fn; }, items, nextQueueItem, path, parallelLimit: async () => limit, hasRoom: room, AbortController, performance,
     failureMetadata: () => ({}), captureFailure() {}, reconcileTemporary: async () => {}, outputState: async () => 'valid', trashOriginal: async () => [],
     running: false, importing: false, profileBusy: false, appStateBusy: false, initializing: false, isQueuePaused: false, queuePausePromise: null, resumeQueue() {}, persistQueue: async () => {},
     settings: {}, preferences: { statsEnabled: true }, outputDirectory: '/output', library: { profiles: [] }, stats: { total: 0 }, statsWarning: '', app: { getPath: () => '/state' },
@@ -53,6 +53,7 @@ function runner({ count = 5, limit = 3, room = async () => true, convert }) {
       state.now++; state.most = Math.max(state.most, state.now); state.order.push(item.id);
       try { await convert(item, options); return { output: `/output/${item.id}.mkv`, outputSnapshot: { size: 1 }, warnings: [], outputBytes: 1 }; } finally { state.now--; }
     } } });
+  vm.runInContext(source.slice(source.indexOf('const UNSAVED_STATS'), source.indexOf('async function retryUnsavedStats')), context);
   vm.runInContext(source.slice(source.indexOf("handle('start',"), source.indexOf('  window.loadFile(page)')), context);
   return { state, items, context, start: options => handler(options) };
 }

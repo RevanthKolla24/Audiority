@@ -392,7 +392,8 @@ function patchCardState(card, item) {
 function render() {
   const candidates = [...items.values()].filter(isRunnable).sort((a, b) => (b.priority || 0) - (a.priority || 0));
   runnableCount = candidates.length; firstRunnableId = candidates[0]?.id || '';
-  if (typeof currentPage !== 'undefined' && currentPage !== 'queue') { updateControls(); return; }
+  // The sidebar counts stay current while Settings or Activity is open.
+  if (typeof currentPage !== 'undefined' && currentPage !== 'queue') { if (typeof syncListNavigation === 'function') syncListNavigation(); updateControls(); return; }
   if (listDesign()) { renderList(); updateControls(); return; }
   const queue = $('queue');
   $('workspace').classList.toggle('has-jobs', !!items.size);
@@ -458,14 +459,22 @@ function updateControls() {
   $('pause').textContent = queuePaused ? 'Resume' : 'Pause';
   $('pause').setAttribute('aria-pressed', String(queuePaused));
   $('clear').disabled = recoveryBusy || profileOperationPending || running || importing;
+  // While the saved queue is being checked, adding files or changing profiles would be refused.
+  const checking = recoveryBusy || (typeof startupBusy !== 'undefined' && startupBusy);
   $('folder').disabled = recoveryBusy || running || importing;
   $('folder').classList.toggle('primary', !output && ready && !recoveryAction && !running);
   $('settings-pick-output').disabled = recoveryBusy || running || importing;
   if (typeof updateWatchControls === 'function') updateWatchControls();
-  $('import-folder').disabled = recoveryBusy || running || importing || profileOperationPending;
+  $('import-folder').disabled = checking || running || importing || profileOperationPending;
   $('import-files').disabled = $('import-folder').disabled;
   $('cancel-import').hidden = !importing;
-  $('change-setup').disabled = recoveryBusy || running || importing || profileOperationPending;
+  // The profile editor is already open, so Edit would have nothing to do.
+  $('change-setup').disabled = checking || running || importing || profileOperationPending || (typeof profileEditing !== 'undefined' && profileEditing);
+  const editWait = running ? 'You can edit the profile when the conversion finishes.' : importing ? 'You can edit the profile when the files are added.'
+    : checking || profileOperationPending ? 'You can edit the profile in a moment.' : '';
+  $('settings-edit-profile').disabled = !!editWait;
+  // A screen reader announces each write, and this runs many times during a conversion.
+  if ($('settings-edit-profile-note').textContent !== editWait) $('settings-edit-profile-note').textContent = editWait;
   for (const id of ['rename-profile', 'duplicate-profile', 'delete-profile']) $(id).disabled = recoveryBusy || running || importing || profileOperationPending;
   if (typeof renderProfiles === 'function') renderProfiles();
   $('summary').textContent = running && queuePaused ? 'Queue Paused. Movies already converting will finish.' : running ? listDesign() ? '' : 'Processing locally' : blocked ? listDesign() ? 'Some movies need a choice before they can convert.' : 'Some jobs are blocked. Review their warnings.' : '';
@@ -478,9 +487,16 @@ $('import-folder').addEventListener('click', () => importFiles(() => api.pickImp
 $('cancel-import').addEventListener('click', () => safe(() => api.cancelImport()));
 document.addEventListener('dragover', event => event.preventDefault());
 document.addEventListener('drop', event => event.preventDefault());
-$('workspace').addEventListener('dragover', event => { if (!$('import-folder').disabled && event.dataTransfer.types.includes('Files')) $('workspace').classList.add('drag'); });
-$('workspace').addEventListener('dragleave', event => { if (!$('workspace').contains(event.relatedTarget)) $('workspace').classList.remove('drag'); });
-$('workspace').addEventListener('drop', event => { $('workspace').classList.remove('drag'); if (!event.dataTransfer.files.length) return; if ($('import-folder').disabled) { $('message').textContent = 'Wait for the current work to finish, then add those files.'; return; } importFiles(() => api.addFiles(Array.from(event.dataTransfer.files))); });
+// Receiver and Glass keep parts of the queue page outside #workspace, so the whole window takes files.
+const acceptsDrop = event => !$('workspace').hidden && !document.querySelector('dialog[open]') && event.dataTransfer?.types.includes('Files');
+document.addEventListener('dragover', event => { $('workspace').classList.toggle('drag', acceptsDrop(event) && !$('import-folder').disabled); });
+document.addEventListener('dragleave', event => { if (!event.relatedTarget) $('workspace').classList.remove('drag'); });
+document.addEventListener('drop', event => {
+  $('workspace').classList.remove('drag');
+  if (!acceptsDrop(event) || !event.dataTransfer.files.length) return;
+  if ($('import-folder').disabled) { $('message').textContent = 'Wait for the current work to finish, then add those files.'; return; }
+  importFiles(() => api.addFiles(Array.from(event.dataTransfer.files)));
+});
 $('folder').addEventListener('click', () => safe(chooseOutputFolder));
 $('clear').addEventListener('click', () => safe(async () => { if ([...items.values()].some(item => !['Complete', 'Unchanged'].includes(item.status)) && !window.confirm('Clear the unfinished queue? Media files will stay on disk.')) return; await api.clear(); items.clear(); expandedTracks.clear(); if (typeof selectedJobs !== 'undefined') selectedJobs.clear(); if (typeof invalidateDiagnosticPreview === 'function') invalidateDiagnosticPreview(); if (typeof invalidateBatchPreview === 'function') invalidateBatchPreview(); render(); }));
 $('start').addEventListener('click', () => safe(() => api.start()));
@@ -503,7 +519,13 @@ api.onUpdate(update => {
     render();
     return;
   }
-  if (update.type === 'queue-warning') $('message').textContent = update.message;
+  // A new warning is added to those still showing. Dismissing clears them all.
+  if (update.type === 'queue-warning') {
+    // These two repeat with changing details, so only the latest of each is kept.
+    const repeat = /^(Queue could not be saved|Watch folder): /.exec(update.message)?.[0];
+    const kept = $('message').textContent.split('\n').filter(line => line && !(repeat && line.startsWith(repeat)));
+    $('message').textContent = [...new Set([...kept, ...update.message.split('\n')])].join('\n');
+  }
   if (update.type === 'item') items.set(update.item.id, update.item);
   if (update.type === 'item-removed') { items.delete(update.id); selectedJobs.delete(update.id); expandedTracks.delete(update.id); }
   if (update.type === 'status' && items.has(update.id)) Object.assign(items.get(update.id), update);

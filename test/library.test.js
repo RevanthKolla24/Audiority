@@ -15,7 +15,7 @@ test('library migration keeps in-memory settings if persistence fails', async t 
     await saveSettings(directory, settings());
     const original = fs.writeFile;
     t.mock.method(fs, 'writeFile', async (file, ...args) => {
-      if (path.basename(file).startsWith('.library-')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      if (path.basename(file).startsWith('playback-profiles.json.')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
       return original(file, ...args);
     });
     const result = await loadLibrary(directory);
@@ -67,7 +67,8 @@ test('legacy migration, persistence, backup and corrupt-library protection', asy
     assert.deepEqual((await loadLibrary(directory)).library, next);
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(directory, 'playback-profiles.json.backup'), 'utf8')), migrated);
     await fs.writeFile(path.join(directory, 'playback-profiles.json'), '{broken');
-    assert.match((await loadLibrary(directory)).warning, /not been overwritten/);
+    const recovered = await loadLibrary(directory);
+    assert.match(recovered.warning, /last good copy/); assert.deepEqual(recovered.library, migrated);
     await saveLibrary(directory, next);
     assert.deepEqual((await loadLibrary(directory)).library, next);
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(directory, 'playback-profiles.json.backup'), 'utf8')), migrated);

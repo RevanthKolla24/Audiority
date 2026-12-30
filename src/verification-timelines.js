@@ -6,11 +6,12 @@ const readline = require('node:readline');
 const { finished } = require('node:stream/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { onSystemDrive } = require('./system-drive');
 
 // Store compact timing records, never media or packet payloads.
 // Callers await append so even a file with millions of gaps stays bounded.
 async function verificationTimelines() {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-timelines-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-timelines-')).catch(onSystemDrive);
   const handles = new Map();
   const buffers = new Map();
   let buffered = 0;
@@ -21,8 +22,8 @@ async function verificationTimelines() {
     if (!buffer) return;
     // Detach first: records arriving during this write belong to the next buffer.
     buffered -= buffer.bytes; buffers.delete(key);
-    if (!handles.has(key)) handles.set(key, await fs.open(file(key), 'wx', 0o600));
-    await handles.get(key).writeFile(buffer.text);
+    if (!handles.has(key)) handles.set(key, await fs.open(file(key), 'wx', 0o600).catch(onSystemDrive));
+    await handles.get(key).writeFile(buffer.text).catch(onSystemDrive);
   };
   return {
     // Returns a promise only when a write is due; most records just join a buffer.
@@ -88,7 +89,7 @@ async function compareTimeline(before, after, { shift = 0, tolerance, audio = fa
 async function comparePacketTimeline(before, after, { shift = 0, tolerance, signal } = {}) {
   const source = before[Symbol.asyncIterator](), output = after[Symbol.asyncIterator]();
   try {
-    while (true) {
+    for (let packet = 0; ; packet++) {
       if (signal?.aborted) throw new Error('Cancelled');
       const [a, b] = await Promise.all([source.next(), output.next()]);
       if (a.done || b.done) {
@@ -97,8 +98,9 @@ async function comparePacketTimeline(before, after, { shift = 0, tolerance, sign
       }
       for (let i = 0; i < a.value.length; i++) {
         if (a.value[i] === null && b.value[i] === null) continue;
-        // Some demuxers cannot reconstruct DTS at the beginning of a stream.
-        if (i > 0 && (a.value[i] === null || b.value[i] === null)) continue;
+        // MKV stores no decode times. Readers work them out from the display times checked here,
+        // and get the first few wrong until they have seen enough reordered frames.
+        if (i > 0 && (a.value[i] === null || b.value[i] === null || packet < 16)) continue;
         if (a.value[i] === null || b.value[i] === null || Math.abs(b.value[i] - a.value[i] - shift) > tolerance) {
           throw new Error('Verification failed: copied packet timing changed within the stream.');
         }

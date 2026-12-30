@@ -135,3 +135,32 @@ test('redacted reports preserve FFmpeg contexts and errors while removing known 
   for (const execution of [{ phase: 'unknown' }, { failureOperations: ['guessed-drive-corruption'] }, { progressHistory: Array(33).fill({}) },
     { progressHistory: [{ elapsedSeconds: -1 }] }]) assert.throws(() => validateFailureReports([{ ...report, execution }]));
 });
+
+test('an unreadable file explains itself in one sentence, and only the failure report carries the tool output', async t => {
+  const { Engine } = require('../src/engine');
+  const { toolPaths } = require('../src/tools');
+  const { newProfileSettings, resolveProfile, validateSettings } = require('../src/profiles');
+  const { preferencesDefaults } = require('../src/app-state');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-unreadable-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const tools = toolPaths(null), engine = new Engine(tools);
+  let failure;
+  for (const [name, content] of [['Empty.mkv', ''], ['Text pretending.mkv', 'not a movie']]) {
+    const file = path.join(root, name);
+    await fs.writeFile(file, content);
+    failure = await engine.inspect(file).then(() => assert.fail('inspected'), error => error);
+    assert.equal(failure.message, 'This file can’t be read. It may be damaged or still downloading.');
+    const item = { file, status: 'Error', plan: { tracks: [] } };
+    const report = sharedFailureReport(captureFailure(item, failure, { tools }));
+    assert.match(report.message, /^This file can’t be read\..*Tool <FFPROBE> exited with .*(Invalid data found|EBML header parsing failed)/s);
+    assert.ok(!JSON.stringify(report).includes(root) && !JSON.stringify(report).includes(name), JSON.stringify(report));
+  }
+  // The same kind of error from a later step is still recognised as damage.
+  const whole = path.join(root, 'whole.mkv');
+  await require('../src/engine').run(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=d=1', '-c:a', 'flac', whole]);
+  const preferences = preferencesDefaults();
+  engine.setProfile(resolveProfile(validateSettings({ ...newProfileSettings(), rules: [{ source: '*', scope: 'any', target: 'ac3' }] }))); engine.setPreferences(preferences);
+  const item = await engine.inspect(whole);
+  engine.verifyCopiedStreams = async () => { throw failure; };
+  await assert.rejects(engine.convert(item, root, { preferences }), { code: 'EDAMAGED_SOURCE' });
+});

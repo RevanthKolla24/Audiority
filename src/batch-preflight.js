@@ -5,6 +5,7 @@ const path = require('node:path');
 const { outputFolderParts } = require('./imports');
 const { MAX_NAMES, checkNameHeadroom, outputName } = require('./output-names');
 const { estimatedAudioBytes } = require('./conversion-estimates');
+const { hasStoredLength } = require('./stream-types');
 const reserveBytes = 64 * 1024 * 1024;
 
 function storageBudget(item) {
@@ -13,6 +14,15 @@ function storageBudget(item) {
   const requiredBytes = uncertainDuration ? outputBytes * 2 + reserveBytes : outputBytes + Math.max(reserveBytes, Math.ceil(outputBytes * .05));
   if (!Number.isSafeInteger(outputBytes) || outputBytes < 0 || !Number.isSafeInteger(requiredBytes)) throw new Error('Cannot safely estimate storage for this job. Re-import the source.');
   return { outputBytes, requiredBytes, uncertainDuration };
+}
+
+// Writing stops here. This only has to stop runaway writing, so it is far above the space checked before
+// the job starts: copied data can grow, for example when the source stores subtitles compressed.
+function outputLimit(item) {
+  const guessed = !(item.duration > 0) || !hasStoredLength(item.probe) || item.trackSelection?.salvage;
+  // A guessed length says little about how much audio there is, so allow for a source as low as 8 kbit/s.
+  const duration = guessed ? Math.max(item.duration || 0, (item.size || 0) / 1000) : item.duration;
+  return storageBudget({ ...item, duration }).requiredBytes + Math.max(2 * (item.size || 0), 1024 ** 3);
 }
 
 async function checkSpace(directory, item, io = fs) {
@@ -83,4 +93,4 @@ async function previewBatch(items, base, preferences, io = fs) {
   return { freeBytes, outputBytes: retainedBytes, requiredBytes: peakBytes, sufficient: freeBytes >= peakBytes, rows };
 }
 
-module.exports = { storageBudget, checkSpace, previewBatch };
+module.exports = { storageBudget, outputLimit, checkSpace, previewBatch };

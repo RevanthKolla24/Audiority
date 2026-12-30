@@ -13,8 +13,10 @@ const { sameSource, validateIdentity } = require('./source-safety');
 const { validateFailureReports, uniqueLegacyDiagnostic } = require('./failure-reports');
 const { retryWindows } = require('./fs-retry');
 const { creationIdentity, matchesCreation, removeOwned } = require('./staging');
+const { hasSeparator } = require('./output-names');
+const { onSystemDrive } = require('./system-drive');
 
-const preferencesDefaults = () => ({ version: 1, watchFolder: "", watchEnabled: false, watchConvert: false, notifyFinished: true, background: true, parallelJobs: 0, trashOriginals: false, allowedLanguages: [], keepDefaultTrack: true, keepOriginal: false, normalizeVolume: false, dialogueBoost: false, clearCompletedOnRestart: false, rememberOutput: true, outputDirectory: '', preserveFolders: true, outputSuffix: '.audiority', performanceMode: 'balanced', threads: 0, inspectionConcurrency: 2, preventSleep: true, compact: false, reducedMotion: false, statsEnabled: true, storeFilenames: false });
+const preferencesDefaults = () => ({ version: 1, watchFolder: "", watchEnabled: false, watchConvert: false, notifyFinished: true, background: true, parallelJobs: 0, trashOriginals: false, allowedLanguages: [], keepDefaultTrack: true, keepOriginal: false, normalizeVolume: false, dialogueBoost: false, clearCompletedOnRestart: false, rememberOutput: true, outputDirectory: '', preserveFolders: true, outputSuffix: '.audiority', threads: 0, inspectionConcurrency: 2, preventSleep: true, compact: false, reducedMotion: false, statsEnabled: true, storeFilenames: false });
 // Validate preferences: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validatePreferences(value) {
   if (!value || value.version !== 1) throw new Error('Invalid application settings.');
@@ -40,8 +42,6 @@ function validatePreferences(value) {
   if (![0, 1, 2, 3, 4].includes(result.parallelJobs)) throw new Error('Invalid number of movies at once.');
   if (!Number.isInteger(result.threads) || result.threads < 0 || result.threads > 16) throw new Error('Invalid encoder thread limit.');
   if (![1, 2, 3, 4].includes(result.inspectionConcurrency)) throw new Error('Invalid inspection concurrency.');
-  result.performanceMode = value.performanceMode ?? 'balanced';
-  if (!['balanced', 'adaptive'].includes(result.performanceMode)) throw new Error('Invalid performance mode.');
   if (!result.rememberOutput) result.outputDirectory = '';
   return Object.fromEntries(Object.keys(preferencesDefaults()).map(key => [key, result[key]]));
 }
@@ -64,10 +64,11 @@ function validateStats(value) {
   }
   return structuredClone(value);
 }
-function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile = '', storeFilenames = false, at = new Date().toISOString(), id = crypto.randomUUID() }) {
-  if (!['completed', 'failed', 'cancelled'].includes(status)) throw new Error('Invalid job status.');
-  const next = validateStats(state);
-  if (next.recent.some(job => job.id === id)) return next;
+// Jobs with a new file share the start of their ID, so one confirmed later can be found again, also after a restart.
+// The hash includes the queue's random job ID, so the history still holds nothing about the path.
+const jobTag = (item, destination) => `${crypto.createHash('sha256').update(`${item.id}\0${destination}`).digest('hex').slice(0, 32)}.`;
+const latestJob = (state, item, destination) => state.recent.find(job => job.id.startsWith(jobTag(item, destination)));
+function jobCounts(next, { status, item, outputBytes, seconds }) {
   const counts = counters(); counts[status] = 1; counts.processingSeconds = Math.max(0, seconds);
   if (status === 'completed') {
     counts.sourceBytes = item.size; counts.outputBytes = outputBytes; counts.mediaSeconds = item.duration;
@@ -81,6 +82,24 @@ function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile 
       if (track.downmix) { const key = `${track.sourceLayout} → ${track.layout}`; next.downmixes[key] = (next.downmixes[key] || 0) + 1; }
     }
   }
+  return counts;
+}
+// Turns the record of a failed or cancelled job into a completed one. Returns the state unchanged if there is none.
+function confirmJob(state, { item, destination, outputBytes = 0 }) {
+  const next = validateStats(state), job = latestJob(next, item, destination);
+  if (!job || job.status === 'completed') return next;
+  const counts = jobCounts(next, { status: 'completed', item, outputBytes, seconds: job.counts.processingSeconds });
+  const day = job.at.slice(0, 10);
+  const targets = [next.totals, Object.hasOwn(next.days, day) && next.days[day], Object.hasOwn(next.profiles, job.profile) && next.profiles[job.profile]].filter(Boolean);
+  for (const target of targets) for (const field of Object.keys(counts)) target[field] = Math.max(0, target[field] - job.counts[field]) + counts[field];
+  Object.assign(job, { status: 'completed', counts });
+  return validateStats(next);
+}
+function recordJob(state, { status, item, destination, outputBytes = 0, seconds = 0, profile = '', storeFilenames = false, at = new Date().toISOString(), id = (destination ? jobTag(item, destination) : '') + crypto.randomUUID() }) {
+  if (!['completed', 'failed', 'cancelled'].includes(status)) throw new Error('Invalid job status.');
+  const next = validateStats(state);
+  if (next.recent.some(job => job.id === id)) return next;
+  const counts = jobCounts(next, { status, item, outputBytes, seconds });
   const day = at.slice(0, 10);
   // Profile names are intentionally retained; media paths never are.
   const profileKey = profile || 'Unnamed profile';
@@ -95,9 +114,53 @@ function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile 
   return validateStats(next);
 }
 // Load state: receives directory, name, defaults, validate. Returns loaded state plus recovery/default information.
-async function loadState(directory, name, defaults, validate) {
-  try { return { state: validate(JSON.parse(await fs.readFile(path.join(directory, name), 'utf8'))), warning: '' }; }
-  catch (error) { return { state: defaults(), warning: error.code === 'ENOENT' ? '' : `${name} could not be read. Defaults are shown; the original bytes will be preserved before any replacement.` }; }
+// A damaged file is repaired if it can be, then replaced by the last good copy, and only then by defaults.
+// repair(value, backup) returns { state, note } with just the damaged parts removed, or nothing. Nothing is
+// written here: the damaged file stays until the next save, which keeps a copy of it.
+async function loadState(directory, name, defaults, validate, { label = name, repair = () => undefined, backup = '.bak' } = {}) {
+  const read = async file => JSON.parse(await retryWindows(() => fs.readFile(file, 'utf8')));
+  const target = path.join(directory, name);
+  let value, saved;
+  try { value = await read(target); return { state: validate(value), warning: '' }; }
+  catch (error) { if (error.code === 'ENOENT') return { state: defaults(), warning: '', missing: true }; }
+  try { saved = await read(`${target}${backup}`); } catch { /* There may be no earlier copy. */ }
+  const attempt = candidate => {
+    try { const repaired = repair(candidate, saved); return repaired && { ...repaired, state: validate(repaired.state) }; }
+    catch { return undefined; }
+  };
+  const damaged = `Your saved ${label} could not be read completely.`;
+  const repaired = value && attempt(value);
+  if (repaired) return { state: repaired.state, warning: `${damaged} ${repaired.note} A copy of the damaged file is kept.` };
+  const restored = 'The last good copy was restored, so your most recent change may be missing.';
+  try { if (saved) return { state: validate(saved), warning: `${damaged} ${restored} A copy of the damaged file is kept.` }; }
+  catch {
+    const older = attempt(saved);
+    if (older) return { state: older.state, warning: `${damaged} ${restored} ${older.note} A copy of the damaged file is kept.` };
+  }
+  return { state: defaults(), warning: `${damaged} Nothing could be recovered, so Audiority started with the defaults. A copy of the damaged file is kept.` };
+}
+// Keep every setting that is valid by itself. Two passes, because the watch folder must be known before it is turned on.
+function repairPreferences(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1) return undefined;
+  const known = Object.keys(preferencesDefaults()).filter(key => key !== 'version' && Object.hasOwn(value, key));
+  let state = preferencesDefaults(), waiting = known;
+  for (let pass = 0; pass < 2; pass++) waiting = waiting.filter(key => {
+    try { validatePreferences({ ...state, [key]: value[key] }); state = { ...state, [key]: value[key] }; return false; }
+    catch { return true; }
+  });
+  const names = waiting.map(key => key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`));
+  return { state, note: `Reset to its default: ${names.join(', ')}. Everything else was kept.` };
+}
+function repairQueue(value) {
+  if (value?.version !== 1 || !Array.isArray(value.items)) return undefined;
+  const ids = new Set();
+  const items = value.items.filter(item => {
+    try { validateQueue({ version: 1, items: [item] }); } catch { return false; }
+    return !ids.has(item.id) && ids.add(item.id);
+  });
+  if (!items.length) return undefined;
+  const lost = value.items.length - items.length;
+  return { state: { version: 1, items }, note: `${lost === 1 ? '1 job was' : `${lost} jobs were`} left out. Add ${lost === 1 ? 'that movie' : 'those movies'} again. The other jobs are here.` };
 }
 async function sameArchive(file, bytes) {
   const before = await fs.lstat(file, { bigint: true });
@@ -141,11 +204,11 @@ async function preserveDamagedState(target, bytes) {
   } finally { await handle?.close(); }
 }
 // Save state: Completes after validated data has been written; failures reject the Promise.
-async function saveState(directory, name, state, validate) {
+async function saveState(directory, name, state, validate, { backup = '.bak' } = {}) {
   const next = validate(state); await fs.mkdir(directory, { recursive: true });
   const target = path.join(directory, name);
   let previous;
-  try { previous = await fs.readFile(target); }
+  try { previous = await retryWindows(() => fs.readFile(target)); }
   catch (error) {
     if (error.code !== 'ENOENT') throw new Error(`Cannot save ${name}: previous file unreadable.`, { cause: error });
   }
@@ -156,15 +219,18 @@ async function saveState(directory, name, state, validate) {
     try { validate(JSON.parse(previous.toString('utf8'))); validPrevious = true; }
     catch { /* Invalid old state must not prevent saving a valid replacement. */ }
     if (validPrevious) {
-      try { await fs.writeFile(`${target}.bak`, previous, { mode: 0o600 }); }
-      catch (error) { throw new Error(`Cannot save ${name}: backup failed with OS error.`, { cause: error }); }
+      try { await fs.writeFile(`${target}${backup}`, previous, { mode: 0o600 }); }
+      catch (error) {
+        const full = error.code === 'ENOSPC' ? { code: 'ENOSPC', systemDrive: true } : {};
+        throw Object.assign(new Error(`Cannot save ${name}: backup failed with OS error.`, { cause: error }), full);
+      }
     } else {
       try { await preserveDamagedState(target, previous); }
       catch (error) { throw new Error(`Cannot save ${name}: damaged data could not be preserved.`, { cause: error }); }
     }
   }
   const temp = `${target}.${crypto.randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }); await retryWindows(() => fs.rename(temp, target)); }
+  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }).catch(onSystemDrive); await retryWindows(() => fs.rename(temp, target)).catch(onSystemDrive); }
   finally { await fs.unlink(temp).catch(() => {}); }
   return next;
 }
@@ -193,7 +259,7 @@ function validateQueue(value) {
     if (item.priority !== undefined && (!Number.isSafeInteger(item.priority) || item.priority < 0)) throw new Error('Invalid queue priority.');
     for (const key of ['output', 'temporaryOutput']) if (item[key] && !path.isAbsolute(item[key])) throw new Error('Invalid queue output path.');
     if (item.relativeDirectory && (path.isAbsolute(item.relativeDirectory) || item.relativeDirectory.split(process.platform === 'win32' ? /[\\/]/ : '/').includes('..'))) throw new Error('Invalid queue folder.');
-    if (item.sidecars && (!Array.isArray(item.sidecars) || item.sidecars.some(s => !path.isAbsolute(s.file || '') || typeof s.suffix !== 'string' || /[\\/]/.test(s.suffix)))) throw new Error('Invalid queue subtitles.');
+    if (item.sidecars && (!Array.isArray(item.sidecars) || item.sidecars.some(s => !path.isAbsolute(s.file || '') || typeof s.suffix !== 'string' || hasSeparator(s.suffix)))) throw new Error('Invalid queue subtitles.');
     const outputSnapshot = item.outputSnapshot === undefined ? undefined : validateIdentity(item.outputSnapshot);
     const finished = item.output ? require('./finished-summary').validateFinished(item.finished) : undefined;
     let trackSelection;
@@ -241,7 +307,7 @@ function validateQueue(value) {
 }
 // Load queue: receives directory, { clearCompletedOnRestart = false } = {}. Returns loaded state plus recovery/default information.
 async function loadQueue(directory, { clearCompletedOnRestart = false } = {}) {
-  const loaded = await loadState(directory, 'queue.json', queueDefaults, validateQueue);
+  const loaded = await loadState(directory, 'queue.json', queueDefaults, validateQueue, { label: 'queue', repair: repairQueue });
   if (clearCompletedOnRestart) loaded.state.items = loaded.state.items.filter(item => item.status !== 'Complete' || item.persistencePending || item.publicationPending || item.outputUnavailable);
   return loaded;
 }
@@ -365,4 +431,4 @@ async function cleanupOrphanedTempFiles(outputDirectories, { io = fs, items = []
   for (const root of roots) await walk(root);
   return removed;
 }
-module.exports = { preferencesDefaults, validatePreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, validateQueue, cleanupInterrupted, cleanupOrphanedTempFiles, removeRecoveryTemp, reconcileTemporary };
+module.exports = { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, latestJob, confirmJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, validateQueue, cleanupInterrupted, cleanupOrphanedTempFiles, removeRecoveryTemp, reconcileTemporary };

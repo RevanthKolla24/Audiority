@@ -86,7 +86,7 @@ test('stdout and stderr read errors terminate and drain the subprocess', async (
     child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding = () => {};
     child.kill = () => { kills++; queueMicrotask(() => child.emit('close', -1)); };
-    const context = vm.createContext({ spawn: () => child, Buffer, setTimeout, clearTimeout, path });
+    const context = vm.createContext({ spawn: () => child, watchParent() {}, Buffer, setTimeout, clearTimeout, path });
     vm.runInContext(source.slice(source.indexOf('function run('), source.indexOf('// Accepts encoder help text;')), context);
     const running = context.run('fake-tool', []);
     child[pipe].emit('error', Object.assign(new Error(`${pipe} read failed`), { code: 'EIO' }));

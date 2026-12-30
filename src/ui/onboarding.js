@@ -41,7 +41,7 @@ function receiverDetail() {
     reference.append(element('summary', '', 'Preset notes'), element('p', '', receiver.note));
     showSources(reference, receiver.sources);
     detail.append(reference);
-  } else detail.textContent = 'Custom receiver: enable Advanced and confirm your receiver’s supported formats.';
+  } else detail.textContent = 'Custom receiver: open Audio rules… and confirm your receiver’s supported formats.';
   const playback = $('conversion-mode').value === 'playback';
   $('receiver-next').disabled = playback && ((!selectedReceiver || receiver?.status === 'directory-only') && !$('advanced-enabled').checked);
   $('receiver-help').textContent = $('receiver-next').disabled ? 'Choose a supported preset or confirm capabilities in Audio rules.' : '';
@@ -314,7 +314,7 @@ function enterWorkspace(profile) {
   if ($('advanced-rules-dialog').open) $('advanced-rules-dialog').close();
   if (typeof showPage === 'function') showPage('queue');
   $('setup').hidden = true; $('workspace').hidden = false;
-  $('view-title').textContent = 'Convert';
+  $('view-title').textContent = 'Queue';
   $('active-profile').textContent = profileText(profile);
   $('profile-policy-detail').textContent = effectivePolicyText(profile);
   profileWarningSet = new Set(profile.warnings);
@@ -367,6 +367,7 @@ function openSetup(newProfile = false) {
   fillDraft(record?.settings || setupData.newProfileDefaults || setupData.defaults); $('workspace').hidden = true; $('setup').hidden = false;
   $('setup-cancel').hidden = !savedSettings; showStep(1); quickSetup(record ? '' : 'ask'); renderProfiles();
   if (typeof syncListNavigation === 'function') syncListNavigation();
+  updateControls();
 }
 $('avr-search').addEventListener('input', () => { selectedReceiver = ''; receiverDetail(); searchReceivers(); });
 $('avr-search').addEventListener('focus', () => { if (setupData) searchReceivers(); });
@@ -427,7 +428,6 @@ safe(async () => {
   $('catalog-count').textContent = `${setupData.receivers.length} models · alphabetical directory · documented and unverified entries clearly labeled`;
   refreshPreviewFiles();
   fillDraft(savedSettings || setupData.newProfileDefaults || setupData.defaults);
-  if (setupData.warning) $('message').textContent = setupData.warning;
   if (savedSettings) enterWorkspace(setupData.profile); else { showStep(1); quickSetup('ask'); }
 });
 let profileRenderSignature = '';
@@ -435,7 +435,7 @@ let profileRenderSignature = '';
 function renderProfiles() {
   if (!setupData) return;
   const picker = $('profile-picker');
-  const disabled = running || importing || recoveryBusy || managingProfiles || !$('setup').hidden;
+  const disabled = running || importing || recoveryBusy || (typeof startupBusy !== 'undefined' && startupBusy) || managingProfiles || !$('setup').hidden;
   picker.disabled = $('new-profile').disabled = disabled;
   const signature = JSON.stringify(setupData.library.profiles.map(({ id, name }) => [id, name]));
   picker.value = setupData.library.activeId || '';

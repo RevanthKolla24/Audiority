@@ -59,6 +59,8 @@ app.on('browser-window-created', (_event, window) => {
         throw new Error(`Timed out waiting for ${code}: ${JSON.stringify(diagnostic)}`);
       };
       await waitFor(`document.getElementById('catalog-count').textContent.includes('126')`);
+      // The first-run heading keeps its name after navigating back to it.
+      assert.equal(await execute(`navigatePage('queue').then(() => $('view-title').textContent)`), 'Create an audio profile');
       if (process.platform === 'win32' || process.argv.includes('--windows-layout')) {
         assert.equal(await evaluate(`document.querySelector('.app-nav').parentElement.classList.contains('sidebar') && !!document.getElementById('import-files') && getComputedStyle(document.getElementById('profile-name')).fontSize === '14px'`), true);
       }
@@ -153,6 +155,7 @@ app.on('browser-window-created', (_event, window) => {
         const original = readDraft();
         fillDraft({ ...original, receiverId: '', advanced: false, conversionMode: 'playback' });
         const playbackBlocked = $('receiver-next').disabled;
+        const customReceiverHelp = $('avr-detail').textContent === 'Custom receiver: open ' + $('advanced-rules-open').textContent + ' and confirm your receiver’s supported formats.';
         $('conversion-mode').value = 'dts-core';
         $('conversion-mode').dispatchEvent(new Event('change', { bubbles: true }));
         const coreEnabled = !$('receiver-next').disabled;
@@ -167,7 +170,7 @@ app.on('browser-window-created', (_event, window) => {
         const playbackBlockedAgain = $('receiver-next').disabled;
         fillDraft(original);
         previewProfile();
-        return { playbackBlocked, coreEnabled, advancedWithoutReceiver, manualEnabled, playbackBlockedAgain };
+        return { playbackBlocked, customReceiverHelp, coreEnabled, advancedWithoutReceiver, manualEnabled, playbackBlockedAgain };
       })()`);
       assert.ok(Object.values(workflowGating).every(Boolean), JSON.stringify(workflowGating));
       const reconciliationChecks = await execute(`(() => {
@@ -327,6 +330,9 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`!document.getElementById('advanced-rules-dialog').open && document.activeElement.id === 'advanced-rules-open'`);
       await execute(`$('avr-search').value = 'Denon'; $('avr-search').dispatchEvent(new Event('input')); $('avr-search').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`);
       assert.equal(await execute(`activeOption === $('avr-results').querySelectorAll('button').length - 1 && $('avr-search').getAttribute('aria-activedescendant') === $('avr-results').querySelectorAll('button')[activeOption].id`), true);
+      // A long receiver list scrolls down only, never sideways.
+      assert.deepEqual(await execute(`[$('avr-results').clientWidth > 0, $('avr-results').scrollWidth - $('avr-results').clientWidth]`), [true, 0]);
+      assert.deepEqual(await execute(`[$('tv-model').placeholder, $('tv-model').parentElement.querySelector('.meta')?.textContent]`), ['Optional', 'The model alone does not confirm passthrough.']);
       await execute(`document.getElementById('avr-search').value='bose v20'; document.getElementById('avr-search').dispatchEvent(new Event('input'));`);
       assert.equal(await execute(`document.querySelectorAll('#avr-results button').length`), 1);
       await execute(`document.querySelector('#avr-results button').click(); document.getElementById('receiver-next').click();`);
@@ -423,6 +429,8 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(await execute(`$('appearance-panel').hidden && $('about-panel').hidden && !$('pref-outputSuffix').closest('[data-settings-panel]').hidden`), true);
       await execute(`document.querySelector('[data-settings="privacy"]').click()`);
       assert.equal(await execute(`!$('about-panel').hidden && $('pref-outputSuffix').closest('[data-settings-panel]').hidden`), true);
+      assert.doesNotMatch(await execute(`$('about-panel').textContent`), /one file at a time/i);
+      assert.match(await execute(`$('about-panel').textContent`), /Several movies can run at once, depending on your processor and drive\./);
       await execute(`document.querySelector('[data-settings="appearance"]').click()`);
       assert.equal(await execute(`!$('appearance-panel').hidden && $('about-panel').hidden && !$('theme-form').closest('#app-settings-form')`), true);
       await execute(`document.getElementById('theme-select').value='graphite'; document.getElementById('theme-select').dispatchEvent(new Event('change'))`);
@@ -539,7 +547,6 @@ app.on('browser-window-created', (_event, window) => {
       dialog.showOpenDialog = originalDialog;
       await execute(`document.getElementById('nav-settings').click()`);
       await waitFor(`!document.getElementById('settings-page').hidden && document.querySelectorAll('#theme-presets button').length === 15`);
-      assert.equal(await execute(`$('pref-performanceMode').closest('.setup-card') === $('pref-threads').closest('.setup-card') && $('pref-performanceMode').selectedOptions[0].textContent === 'Balanced' && [...$('pref-performanceMode').options].some(option => option.textContent.includes('experimental'))`), true);
       await execute(`$('pref-outputSuffix').value='.unsaved-test'; $('pref-outputSuffix').dispatchEvent(new Event('input', { bubbles: true }))`);
       assert.equal(await execute(`$('settings-dirty').textContent === 'Unsaved changes' && !$('settings-discard').hidden`), true);
       await execute(`showSettingsCategory('audio'); showSettingsCategory('files')`);
@@ -562,9 +569,6 @@ app.on('browser-window-created', (_event, window) => {
       fs.writeFileSync(path.join(os.tmpdir(), 'audiority-settings-preview.png'), (await capture('settings')).toPNG());
       const prefs = JSON.parse(fs.readFileSync(path.join(userData, 'app-settings.json'), 'utf8'));
       assert.equal(prefs.compact, true); assert.equal(prefs.inspectionConcurrency, 3); assert.equal(prefs.storeFilenames, false);
-      await execute(`$('pref-performanceMode').value='adaptive'; $('app-settings-form').requestSubmit()`);
-      await waitFor(`$('settings-result').textContent === 'Settings saved.' && !$('settings-save').disabled && preferencesData.preferences.performanceMode === 'adaptive'`);
-      assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'app-settings.json'), 'utf8')).performanceMode, 'adaptive');
       const outputFolder = path.join(userData, 'Converted'); fs.mkdirSync(outputFolder);
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [outputFolder] });
       await execute(`document.getElementById('settings-pick-output').click()`);
@@ -655,6 +659,10 @@ app.on('browser-window-created', (_event, window) => {
       fs.writeFileSync(path.join(os.tmpdir(), 'audiority-statistics-preview.png'), (await capture('statistics')).toPNG());
       const stats = JSON.parse(fs.readFileSync(path.join(userData, 'statistics.json'), 'utf8'));
       assert.equal(stats.totals.completed, 1); assert.equal(stats.totals.encoded, 1);
+      // Each profile line counts cancelled movies as the daily lines do.
+      await execute(`renderStatistics({ enabled: true, warning: '', stats: ${JSON.stringify({ ...stats, profiles: { Counted: { ...stats.totals, completed: 1, failed: 2, cancelled: 3, sourceBytes: 0 } } })} })`);
+      assert.match(await execute(`$('stats-profiles').textContent`), /^Counted1 completed · 0\.0 kB · 2 failed · 3 cancelled$/);
+      await execute(`api.getStatistics().then(renderStatistics)`);
       assert.ok(stats.totals.outputBytes > 0); assert.equal(stats.recent[0].filename, undefined);
       assert.ok(fs.existsSync(path.join(outputFolder, 'Anime', 'Season 01', 'Episode 01.compatible.mkv')));
       const savedJob = JSON.parse(fs.readFileSync(path.join(userData, 'queue.json'), 'utf8')).items.find(item => item.output);

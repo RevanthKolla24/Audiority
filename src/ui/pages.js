@@ -45,7 +45,6 @@ function fillPreferences(data) {
   $('pref-allowedLanguages').value = (data.preferences.allowedLanguages || []).join(', ');
   for (const key of preferenceBooleans) $(`pref-${key}`).checked = data.preferences[key];
   for (const key of ['parallelJobs', 'threads', 'inspectionConcurrency', 'outputSuffix']) $(`pref-${key}`).value = data.preferences[key];
-  $('pref-performanceMode').value = data.preferences.performanceMode || 'balanced';
   renderThreadingCapabilities(data.encoderThreading);
   $('settings-output').textContent = data.outputDirectory || 'No output folder selected';
   $('settings-result').textContent = data.warning || '';
@@ -82,14 +81,14 @@ function showPage(page) {
   navigationVersion++;
   if (typeof profileEditing !== 'undefined' && profileEditing) {
     if (page === 'queue') return;
-    throw new Error('Save or cancel your profile edits first.');
+    throw new Error('Save or cancel the profile first.');
   }
   currentPage = page;
   $('settings-page').hidden = page !== 'settings'; $('statistics-page').hidden = page !== 'statistics';
   $('setup').hidden = page !== 'queue' || !!savedSettings;
   $('workspace').hidden = page !== 'queue' || !savedSettings;
   for (const name of ['queue', 'settings', 'statistics']) { if (page === name) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current'); }
-  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create a playback profile';
+  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Queue' : 'Create an audio profile';
   if (typeof syncListNavigation === 'function') syncListNavigation();
   if (page === 'queue') render();
 }
@@ -97,10 +96,8 @@ function showPage(page) {
 let navigationVersion = 0;
 async function navigatePage(name) {
   const version = ++navigationVersion;
-  if (profileEditing) {
-    if (name === 'queue') return;
-    throw new Error('Save or cancel your profile edits first.');
-  }
+  // Say why nothing happens. The menu command and the sidebar views all come through here.
+  if (profileEditing) throw new Error('Save or cancel the profile first.');
   let data;
   try {
     if (name === 'settings' && !(typeof preferencesDirty !== 'undefined' && preferencesDirty)) data = await api.getAppSettings();
@@ -128,20 +125,20 @@ $('settings-discard').addEventListener('click', () => safe(async () => {
 }));
 $('app-settings-form').addEventListener('submit', event => { event.preventDefault(); safe(async () => {
   if (!preferencesData || $('settings-save').disabled) return;
-  const pageVersion = navigationVersion, editVersion = preferencesEditVersion, originalData = preferencesData;
+  const editVersion = preferencesEditVersion, originalData = preferencesData;
   const value = { ...preferencesData.preferences };
   value.watchEnabled = $('pref-watchEnabled').checked;
   for (const key of preferenceBooleans) value[key] = $(`pref-${key}`).checked;
   for (const key of ['parallelJobs', 'threads', 'inspectionConcurrency']) value[key] = Number($(`pref-${key}`).value);
   value.allowedLanguages = $('pref-allowedLanguages').value.split(',').map(s => s.trim()).filter(Boolean);
   value.outputSuffix = $('pref-outputSuffix').value;
-  value.performanceMode = $('pref-performanceMode').value;
   $('settings-save').disabled = true;
   $('settings-discard').disabled = true;
   updateWatchControls();
   try {
     const data = await api.saveAppSettings(value);
-    if (pageVersion !== navigationVersion || profileEditing || preferencesData !== originalData) return;
+    // Also after leaving the page: the form must not go on calling saved values unsaved.
+    if (preferencesData !== originalData) return;
     if (editVersion === preferencesEditVersion) {
       fillPreferences(data);
       $('settings-result').textContent = data.warning || 'Settings saved.';
@@ -149,6 +146,7 @@ $('app-settings-form').addEventListener('submit', event => { event.preventDefaul
       $('settings-result').textContent = 'Submitted settings saved. Your newer edits are not saved yet.';
     }
   }
+  catch (error) { $('settings-result').textContent = error.message; throw error; }
   finally { $('settings-save').disabled = false; $('settings-discard').disabled = false; updateWatchControls(); }
 }); });
 $('settings-pick-output').addEventListener('click', () => safe(chooseOutputFolder));
@@ -178,9 +176,13 @@ $('settings-pick-watch').addEventListener('click', () => safe(async () => {
     if (folder && preferencesData === original) editWatchFolder(folder);
   } finally { pickingWatchFolder = false; updateWatchControls(); }
 }));
-$('settings-edit-profile').addEventListener('click', () => safe(async () => { if (!savedSettings) throw new Error('Create a playback profile first.'); showPage('queue'); openSetup(); }));
+$('settings-edit-profile').addEventListener('click', () => safe(async () => { if (!savedSettings) throw new Error('Create an audio profile first.'); showPage('queue'); openSetup(); }));
 $('settings-diagnostics').addEventListener('click', () => safe(() => api.exportDiagnostics()));
-const gb = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e3).toFixed(1)} kB`;
+// The unit is chosen from the rounded number, so nothing reads "1000.0 MB".
+const gb = bytes => {
+  const kilo = (bytes / 1e3).toFixed(1), mega = (bytes / 1e6).toFixed(1);
+  return Number(kilo) < 1000 ? `${kilo} kB` : Number(mega) < 1000 ? `${mega} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
+};
 // Render statistics: receives { stats, warning, enabled }. Updates state or visible controls; callers use the side effect.
 function renderStatistics({ stats, warning, enabled }) {
   $('stats-note').textContent = `${enabled ? 'Local recording enabled' : 'Recording paused'} · Since ${new Date(stats.since).toLocaleDateString()}. Source GB means full source files producing verified outputs, not audio bytes encoded. GB is decimal. History starts with this feature; repeat exports count as separate jobs. ${warning || ''}`;
@@ -190,7 +192,7 @@ function renderStatistics({ stats, warning, enabled }) {
   }
   const breakdown = (id, entries) => { const parent = $(id); parent.replaceChildren(); if (!entries.length) parent.append(element('p', 'meta', 'No activity yet.')); for (const [label, value] of entries) { const row = element('div', 'stats-row'); row.append(element('span', '', label), element('span', '', String(value))); parent.append(row); } };
   breakdown('stats-codecs', [...Object.entries(stats.codecs), ...Object.entries(stats.downmixes)]);
-  breakdown('stats-profiles', Object.entries(stats.profiles).map(([name, n]) => [name, `${n.completed} completed · ${gb(n.sourceBytes)} · ${n.failed} failed`]));
+  breakdown('stats-profiles', Object.entries(stats.profiles).map(([name, n]) => [name, `${n.completed} completed · ${gb(n.sourceBytes)} · ${n.failed} failed · ${n.cancelled} cancelled`]));
   breakdown('stats-days', Object.entries(stats.days).sort(([a], [b]) => b.localeCompare(a)).slice(0, 30).map(([day, n]) => [day, `${n.completed} completed · ${gb(n.sourceBytes)} · ${n.failed} failed · ${n.cancelled} cancelled`]));
   breakdown('stats-recent', stats.recent.map(job => [`${new Date(job.at).toLocaleString()} · ${job.profile}${job.filename ? ` · ${job.filename}` : ''}`, `${job.status} · ${job.counts.processingSeconds.toFixed(1)} s · ${gb(job.counts.sourceBytes)}`]));
 }

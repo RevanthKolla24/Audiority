@@ -37,6 +37,9 @@ const activeTheme = () => allThemes().find(t => t.id === appearanceData.state.ac
 // Apply theme: receives theme. Updates state or visible controls; callers use the side effect.
 function applyTheme(theme) {
   for (const [name, color] of Object.entries(theme.colors)) document.documentElement.style.setProperty(`--theme-${name}`, color);
+  // Built-in themes have a stronger edge for text fields. Without one, fields use the border color.
+  if (theme.field) document.documentElement.style.setProperty('--theme-field', theme.field);
+  else document.documentElement.style.removeProperty('--theme-field');
   document.documentElement.style.colorScheme = theme.mode;
   document.documentElement.dataset.theme = theme.id || 'preview';
   document.documentElement.dataset.mode = theme.mode;
@@ -65,7 +68,7 @@ function contrastRatio(a,b) {
 }
 function previewTheme() {
   const theme = themeDraft(); applyTheme(theme);
-  const pairs = [['text','background'],['text','surface'],['text','sidebar'],['muted','background'],['muted','surface'],['accentText','accent'],['warning','warningBackground'],['danger','dangerBackground']];
+  const pairs = [['text','background'],['text','surface'],['text','sidebar'],['muted','background'],['muted','surface'],['accentText','accent'],['accent','background'],['accent','surface'],['accent','hover'],['warning','warningBackground'],['danger','dangerBackground']];
   const low = pairs.filter(([a,b]) => contrastRatio(theme.colors[a],theme.colors[b]) < 4.5).map(([a,b]) => `${a} on ${b}`);
   $('theme-contrast').textContent = low.length ? `Low contrast: ${low.join(', ')}. Aim for at least 4.5:1 for readable text.` : 'Text contrast checks passed (4.5:1).';
 }
@@ -86,9 +89,18 @@ async function changeTheme(action) {
   themePending = true; $('theme-error').textContent = '';
   const controls = [...$('appearance-panel').querySelectorAll('button,input,select'), ...$('theme-presets').querySelectorAll('button'), ...$('design-choice').querySelectorAll('button')];
   controls.forEach(control => { control.disabled = true; });
-  try { appearanceData = await api.themeOperation(action); discardTheme(); refreshThemes(); }
-  catch (error) { $('theme-error').textContent = error.message; }
-  finally { themePending = false; controls.forEach(control => { control.disabled = false; }); if (appearanceData) { const custom = appearanceData.state.custom.some(t => t.id === appearanceData.state.activeId); $('theme-edit').disabled = !custom; $('theme-delete').disabled = !custom; } }
+  const shown = appearanceData && JSON.stringify(activeTheme());
+  try {
+    appearanceData = await api.themeOperation(action);
+    // Exporting or cancelling an import changes nothing, so a theme still being edited stays.
+    if (action.type === 'save' || JSON.stringify(activeTheme()) !== shown) discardTheme();
+    refreshThemes();
+    if (!$('theme-form').hidden) previewTheme();
+  } catch (error) {
+    $('theme-error').textContent = error.message;
+    if (appearanceData) $('theme-select').value = appearanceData.state.activeId;
+  }
+  finally { themePending = false; controls.forEach(control => { control.disabled = false; }); renderPresetThemes(); if (appearanceData) { const custom = appearanceData.state.custom.some(t => t.id === appearanceData.state.activeId); $('theme-edit').disabled = !custom; $('theme-delete').disabled = !custom; } }
 }
 $('theme-select').addEventListener('change', () => changeTheme({ type: 'select', id: $('theme-select').value }));
 $('theme-create').addEventListener('click', () => editTheme(false));
@@ -96,7 +108,7 @@ $('theme-edit').addEventListener('click', () => editTheme(true));
 $('theme-delete').addEventListener('click', () => { if (window.confirm(`Delete custom theme “${activeTheme().name}”?`)) changeTheme({ type: 'delete', id: activeTheme().id }); });
 $('theme-import').addEventListener('click', () => changeTheme({ type: 'import' }));
 $('theme-export').addEventListener('click', () => changeTheme({ type: 'export', id: activeTheme().id }));
-$('theme-reset').addEventListener('click', () => changeTheme({ type: 'select', id: appearanceData.designThemes[appearanceData.state.design] }));
+$('theme-reset').addEventListener('click', () => changeTheme({ type: 'reset' }));
 $('theme-discard').addEventListener('click', discardTheme);
 $('theme-form').addEventListener('input', previewTheme);
 $('theme-form').addEventListener('submit', event => { event.preventDefault(); changeTheme({ type: 'save', id: themeEditingId, theme: themeDraft() }); });

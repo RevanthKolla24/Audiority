@@ -58,11 +58,11 @@ test('Windows final-name validation accounts for collision suffixes and never si
 test('Windows tool paths use extended names for file operands without changing metadata, filters or pipe URLs', () => {
   const source = 'C:\\Media 日本語\\movie.mkv', destination = '\\\\server\\share\\out.mkv';
   const args = ['-i', source, '-metadata', 'title=/my title', '-af', 'volume=1', '-progress', 'pipe:1', destination];
-  const translated = mediaArguments(args, 'win32');
+  const translated = mediaArguments(args, 'win32').slice(2);
   assert.equal(translated[1], '\\\\?\\C:\\Media 日本語\\movie.mkv');
   assert.equal(translated.at(-1), '\\\\?\\UNC\\server\\share\\out.mkv');
   assert.deepEqual(translated.slice(2, -1), args.slice(2, -1));
-  assert.equal(mediaArguments(args, 'darwin'), args);
+  assert.deepEqual(mediaArguments(args, 'darwin').slice(2), args);
 });
 
 test('an existing long-name collision is rejected during preflight, before encoding', async () => {

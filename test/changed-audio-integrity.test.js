@@ -74,7 +74,11 @@ test('metadata accepts only equivalent valid creation times and recognized Matro
     assert.throws(() => verifyOutput(invalid, output(equivalent)), /metadata changed/);
   }
   const conflict = structuredClone(item); conflict.probe.format.tags.LEAD_PERFORMER = 'Conflicting';
-  assert.throws(() => verifyOutput(conflict, output(equivalent)), /conflicting metadata aliases/);
+  // MKV keeps one of two source names that share a field; anything else in it is a change.
+  verifyOutput(conflict, output(equivalent));
+  verifyOutput(conflict, output({ ...equivalent, LEAD_PERFORMER: 'Conflicting' }));
+  assert.throws(() => verifyOutput(conflict, output({ ...equivalent, LEAD_PERFORMER: 'Neither' })), /metadata changed/);
+  assert.throws(() => verifyOutput(item, output({ ...equivalent, performer: 'Conflicting' })), /conflicting metadata aliases/);
 });
 
 test('complete core payload verification rejects wrong-track and truncated DTS; decode rejects invalid audio', { timeout: 60000 }, async () => {
@@ -96,7 +100,7 @@ test('complete core payload verification rejects wrong-track and truncated DTS; 
     await assert.rejects(engine.verifyChangedAudio(item, short), /payload differs/);
     await fs.writeFile(invalid, 'not media');
     const encoded = { ...item, plan: { tracks: [{ index: 0, action: 'encode', codec: 'ac3' }] } };
-    await assert.rejects(engine.verifyChangedAudio(encoded, invalid), /exited/);
+    await assert.rejects(engine.verifyChangedAudio(encoded, invalid), error => /exited/.test(error.toolOutput || error.message));
     const controller = new AbortController(); controller.abort();
     await assert.rejects(engine.verifyChangedAudio(item, input, controller.signal), /Cancelled/);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }

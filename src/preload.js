@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('audiority', {
   platform: process.platform,
   design: process.argv.find(value => value.startsWith('--audiority-design='))?.split('=')[1] || 'list',
   insetTitle: process.argv.includes('--audiority-inset-title'),
+  theme: JSON.parse(decodeURIComponent(process.argv.find(value => value.startsWith('--audiority-theme='))?.split('=')[1] || 'null')),
   getStartupState: () => invoke('get-startup-state'),
   getSetup: () => invoke('get-setup'),
   testSample: (id, position) => invoke('test-sample', id, position),

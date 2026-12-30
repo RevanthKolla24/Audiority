@@ -4,13 +4,10 @@
  * profile-library.js
  * Manages named profiles for main.js. Guide: name/ID validation; edit/switch/delete actions; atomic saving; backup recovery and legacy migration.
  */
-const fs = require('node:fs/promises');
-// Write a complete temporary JSON file before renaming it, so interrupted writes do not truncate live settings.
-const path = require('node:path');
-const { retryWindows } = require('./fs-retry');
 const crypto = require('node:crypto');
 const { validateSettings } = require('./profiles');
 const { loadSettings } = require('./settings');
+const { loadState, saveState } = require('./app-state');
 const emptyLibrary = () => ({ version: 2, activeId: null, profiles: [] });
 // Validate name: receives name. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateName(name) {
@@ -59,39 +56,34 @@ function mutateLibrary(library, action) {
   } else throw new Error('Unknown profile operation.');
   return validateLibrary(next);
 }
+const file = 'playback-profiles.json', backup = '.backup';
 // Save library: receives directory, library. Completes after validated data has been written; failures reject the Promise.
 async function saveLibrary(directory, library) {
-  const validated = validateLibrary(library);
-  await fs.mkdir(directory, { recursive: true });
-  const temp = path.join(directory, `.library-${crypto.randomUUID()}.tmp`);
-  try {
-    // Preserve the last valid library as a recovery file before replacement.
-    const target = path.join(directory, 'playback-profiles.json');
-    let previous;
-    try { previous = await fs.readFile(target, 'utf8'); }
-    catch (error) {
-      if (error.code !== 'ENOENT') throw new Error('Existing profile library is unreadable.', { cause: error });
-    }
-    if (previous !== undefined) {
-      let validPrevious = false;
-      try { validateLibrary(JSON.parse(previous)); validPrevious = true; }
-      catch { /* Corrupt data must not block saving or replace a good backup. */ }
-      if (validPrevious) {
-        try { await fs.writeFile(`${target}.backup`, previous, { mode: 0o600 }); }
-        catch (error) { throw new Error('Profile library backup failed with OS error.', { cause: error }); }
-      }
-    }
-    await fs.writeFile(temp, JSON.stringify(validated, null, 2), { mode: 0o600 });
-    await retryWindows(() => fs.rename(temp, target));
-  } finally { await fs.unlink(temp).catch(() => {}); }
-  return validated;
+  return saveState(directory, file, library, validateLibrary, { backup });
+}
+// Keep every readable profile. A damaged one comes back from the last good copy when it is there.
+function repairLibrary(value, saved) {
+  if (value?.version !== 2 || !Array.isArray(value.profiles)) return undefined;
+  const readable = profile => { try { return validateLibrary({ version: 2, activeId: profile.id, profiles: [profile] }).profiles[0]; } catch { return undefined; } };
+  const profiles = [], restored = [], lost = [];
+  for (const profile of value.profiles) {
+    const earlier = !readable(profile) && Array.isArray(saved?.profiles) && saved.profiles.find(other => other?.id && other.id === profile?.id);
+    const kept = readable(profile) || readable(earlier || undefined);
+    const name = typeof profile?.name === 'string' && profile.name.trim() ? `“${profile.name.trim().slice(0, 100)}”` : 'an unnamed profile';
+    if (!kept || profiles.some(other => other.id === kept.id)) lost.push(name);
+    else { profiles.push(kept); if (earlier) restored.push(name); }
+  }
+  if (!profiles.length) return undefined;
+  const activeId = profiles.some(profile => profile.id === value.activeId) ? value.activeId : profiles[0].id;
+  return { state: { version: 2, activeId, profiles }, note: [
+    restored.length ? `Restored from the last good copy: ${restored.join(', ')}.` : '',
+    lost.length ? `Left out: ${lost.join(', ')}.` : '', 'Check which profile is active before converting.'
+  ].filter(Boolean).join(' ') };
 }
 // Load library: receives directory. Returns loaded state plus recovery/default information.
 async function loadLibrary(directory) {
-  try { return { library: validateLibrary(JSON.parse(await fs.readFile(path.join(directory, 'playback-profiles.json'), 'utf8'))), warning: '' }; }
-  catch (error) {
-    if (error.code !== 'ENOENT') return { library: emptyLibrary(), warning: 'Profile library could not be read. It has not been overwritten; restore the .backup file to recover profiles. Saving a new valid library can replace damaged data.' };
-  }
+  const loaded = await loadState(directory, file, emptyLibrary, validateLibrary, { label: 'playback profiles', repair: repairLibrary, backup });
+  if (!loaded.missing) return { library: loaded.state, warning: loaded.warning };
   const legacy = await loadSettings(directory);
   if (!legacy.settings) return { library: emptyLibrary(), warning: legacy.warning };
   const library = mutateLibrary(emptyLibrary(), { type: 'save', name: 'My playback setup', settings: legacy.settings });

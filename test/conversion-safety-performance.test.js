@@ -8,7 +8,6 @@ const path = require('node:path');
 const { Engine, run } = require('../src/engine');
 const { toolPaths } = require('../src/tools');
 const { estimatedAudioBytes } = require('../src/conversion-estimates');
-const { createResourceBudget } = require('../src/resource-budget');
 const { preferencesDefaults, validatePreferences } = require('../src/app-state');
 
 test('space estimates use planned PCM precision/rate/channels and compressed bitrates', () => {
@@ -22,24 +21,10 @@ test('space estimates use planned PCM precision/rate/channels and compressed bit
   assert.equal(estimatedAudioBytes({ ...item, duration: NaN }), 100);
 });
 
-test('adaptive budget requires sustained headroom and backs off on pressure or invalid telemetry', () => {
-  let time = 0, total = 0, idle = 0, free = 4 * 1024 ** 3, bad = false;
-  const budget = createResourceBudget('adaptive', { now: () => time,
-    sample: () => bad ? {} : ({ total, idle, free, cores: 8, memory: 8 * 1024 ** 3 }) });
-  const tick = usage => { time += 1000; total += 100; idle += 100 * (1 - usage); return budget.limit(); };
-  try {
-    assert.equal(budget.limit(), 1);
-    for (let i = 0; i < 4; i++) assert.equal(tick(0.1), 1);
-    assert.equal(tick(0.1), 2);
-    assert.equal(tick(0.9), 1);
-    for (let i = 0; i < 5; i++) tick(0.1);
-    assert.equal(budget.limit(), 2);
-    free = 100; assert.equal(tick(0.1), 1);
-    bad = true; assert.equal(tick(0), 1);
-  } finally { budget.close(); }
-  assert.equal(preferencesDefaults().performanceMode, 'balanced');
-  assert.equal(validatePreferences({ ...preferencesDefaults(), performanceMode: 'adaptive' }).performanceMode, 'adaptive');
-  assert.throws(() => validatePreferences({ ...preferencesDefaults(), performanceMode: 'unlimited' }));
+test('settings saved with the removed verification mode still load', () => {
+  const saved = validatePreferences({ ...preferencesDefaults(), performanceMode: 'adaptive', threads: 3 });
+  assert.equal(saved.threads, 3);
+  assert.equal('performanceMode' in saved, false);
 });
 
 test('subprocess callback exceptions reject safely after the child drains', async () => {
@@ -61,7 +46,7 @@ test('real conversion rejects source changes and consolidated audio checks detec
     await assert.rejects(engine.convert(stale, dir), /Source changed since inspection/);
     const item = await engine.inspect(input);
     const stages = [];
-    const result = await engine.convert(item, dir, { preferences: { ...preferencesDefaults(), performanceMode: 'adaptive' },
+    const result = await engine.convert(item, dir, { preferences: preferencesDefaults(),
       onVerification: label => stages.push(label) });
     assert.deepEqual(Object.keys(result.timings).sort(), ['audio', 'conversion', 'integrity', 'publication', 'structure', 'subtitlesAndAttachments', 'total', 'video']);
     assert.equal(result.verificationMetrics.packetScans, 2);

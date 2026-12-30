@@ -12,6 +12,8 @@ function parsePacket(line) {
     if (split > start && split < end) {
       const key = line.slice(start, split), value = line.slice(split + 1, end);
       if (key === 'data_hash') packet.hash = value;
+      // Marked by the container as never shown or played.
+      else if (key === 'flags') packet.hidden = value.includes('D');
       else {
         const number = value === '' ? NaN : Number(value);
         if (Number.isFinite(number)) {

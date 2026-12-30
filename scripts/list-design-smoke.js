@@ -9,6 +9,12 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { toolPaths } = require('../src/tools');
 const { newProfileSettings } = require('../src/profiles');
+const { Engine } = require('../src/engine');
+// Records the order movies start in, and can hold one open so the queue stays running.
+const started = [];
+let hold;
+const convert = Engine.prototype.convert;
+Engine.prototype.convert = async function (item, ...rest) { started.push(item.name); await hold; return convert.call(this, item, ...rest); };
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority-list-'));
 app.setPath('userData', userData);
 app.on('will-quit', () => fs.rmSync(userData, { recursive: true, force: true }));
@@ -39,6 +45,12 @@ app.on('browser-window-created', (_event, window) => {
   const outside = `[...(document.documentElement.scrollWidth > innerWidth + 1 ? ['page is ' + document.documentElement.scrollWidth + ' wide in ' + innerWidth] : []),
     ...[...document.querySelectorAll('#list-tools button, #list-menu > summary, #start, #folder, #inspector select, #library-nav button, #deck button, #inspector .track-choice button, #profile-picker, #import-files')].filter(node => node.checkVisibility({ contentVisibilityAuto: true })).map(node => [node.id || node.textContent.slice(0, 20), node.getBoundingClientRect()])
       .filter(([, box]) => box.left < -1 || box.right > innerWidth + 1).map(([name, box]) => name + ' ' + Math.round(box.left) + '–' + Math.round(box.right) + ' in ' + innerWidth)]`;
+  // Header controls that cover each other, or whose label no longer fits.
+  const covered = `[...document.querySelectorAll('.sidebar, #inspector')].filter(node => node.checkVisibility() && node.scrollWidth > node.clientWidth + 1).map(node => (node.id || node.className) + ' scrolls sideways').concat([$('view-title'), ...document.querySelectorAll('#list-tools :is(button, input, #import-progress), #list-menu > summary, #deck-keys button')].filter(node => node.checkVisibility()).flatMap((node, i, all) => {
+    const name = node.id || node.textContent, box = node.getBoundingClientRect();
+    return [...(node.tagName === 'BUTTON' && node.id !== 'folder' && node.scrollWidth > node.clientWidth + 1 ? [name + ' is cut off'] : []),
+      ...all.slice(i + 1).filter(other => { const b = other.getBoundingClientRect(); return box.right - 1 > b.left && b.right - 1 > box.left && box.bottom - 1 > b.top && b.bottom - 1 > box.top; }).map(other => name + ' covers ' + (other.id || other.textContent))];
+  }))`;
   window.webContents.once('did-finish-load', async () => {
     try {
       const files = [movie('Harbor Lights S01E01.mkv', [6, 'dca', 'eng']), movie('Harbor Lights S01E02.mkv', [6, 'dca', 'eng'], [2, 'aac', 'eng']),
@@ -76,6 +88,22 @@ app.on('browser-window-created', (_event, window) => {
       await choose(0, 'keep');
       await waitFor(`${row('Voyage')}.cells[4].textContent === 'Ready' && !recoveryBusy`);
 
+      // At the smallest window, a long import summary scrolls by itself, and “Cancel import” stays inside its button.
+      const usual = window.getContentSize(); window.setContentSize(960, 680); await new Promise(r => setTimeout(r, 200));
+      for (const design of ['list', 'classic', 'receiver', 'glass']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        await waitFor(`document.documentElement.dataset.design === '${design}' && !themePending`);
+        await run(`void ($('import-report').hidden = false, $('import-report').open = true, $('import-result').textContent = Array.from({ length: 80 }, (_, i) => 'Movie ' + i + '.mkv could not be read.').join('\\n'))`);
+        if (design === 'list' || design === 'receiver') await check(`$('import-report').getBoundingClientRect().height <= innerHeight * .35 && $('import-report').scrollHeight > $('import-report').clientHeight`);
+        if (design === 'list') await check(`$('folder').getBoundingClientRect().bottom <= innerHeight`);
+        await run(`void (importing = true, updateControls())`);
+        await check(`(() => { const button = $('cancel-import'), box = button.getBoundingClientRect(); return !button.hidden && box.width > 0 && button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight && box.right <= innerWidth; })()`);
+        await run(`void (importing = false, updateControls(), $('import-report').open = false, $('import-report').hidden = true)`);
+      }
+      await run(`changeTheme({ type: 'design', design: 'list' })`);
+      await waitFor(`document.documentElement.dataset.design === 'list' && !themePending`);
+      window.setContentSize(...usual);
+
       // Profile editing hides the queue tools and returns to the same list.
       await run(`$('change-setup').click()`);
       await check(`!$('setup').hidden && $('list-tools').hidden && !document.querySelector('main').classList.contains('with-inspector')`);
@@ -103,7 +131,70 @@ app.on('browser-window-created', (_event, window) => {
         }
         window.webContents.setZoomFactor(1);
       }
-      await run(`$('list-menu').open = false`); window.setSize(...size);
+      // The widths between a normal window and the stacked layout, as at 125% or 150% zoom.
+      await run(`$('list-menu').open = false`); window.setMinimumSize(400, 400);
+      for (const design of ['receiver', 'glass', 'list']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        for (const width of [1240, 960, 900, 860, 827, 810]) {
+          window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 100));
+          assert.deepEqual(await run(covered), [], `${design} header at ${width}`);
+        }
+      }
+      // "New track" must show enough to tell stereo from 5.1, with the side panel open, in the Windows layout.
+      const platform = await run(`document.documentElement.dataset.platform`), cut = [];
+      await run(`document.documentElement.dataset.platform = 'win32'`);
+      for (const design of ['receiver', 'list']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        for (const width of [960, 1240]) {
+          window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 150));
+          await check(`!$('inspector').hidden`);
+          cut.push(...await run(`['Dolby Digital stereo', 'Dolby Digital 5.1'].flatMap(text => {
+            const cell = $('list').tBodies[0].rows[0].cells[2], before = cell.textContent;
+            cell.textContent = text; const hidden = cell.scrollWidth - cell.clientWidth; cell.textContent = before;
+            return hidden > 0 ? ['${design} at ${width}: ' + text + ' cut by ' + hidden] : [];
+          })`));
+        }
+      }
+      assert.deepEqual(cut, []);
+      await run(`document.documentElement.dataset.platform = '${platform}'; changeTheme({ type: 'design', design: 'list' })`);
+      // Adding files shows a count and Cancel, which must not push the other controls over each other.
+      await run(`$('list-menu').open = false; importing = true; render(); $('import-progress').textContent = '1,204 found · 1,180 inspected · 24 skipped'`);
+      for (const width of [960, 1240]) {
+        window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 150));
+        assert.deepEqual(await run(`${covered}.concat(${outside})`), [], `header while adding files at ${width}`);
+      }
+      await run(`importing = false; $('import-progress').textContent = ''; render()`); window.setSize(...size);
+
+      // Glass draws the ring and the selection bar on the row itself. Its cells stay clean.
+      await run(`changeTheme({ type: 'design', design: 'glass' })`);
+      // Focus styles apply even when this window is behind another one.
+      window.webContents.debugger.attach('1.3');
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      assert.deepEqual(await run(`(() => { const row = $('list').tBodies[0].rows[0]; row.click(); const chosen = $('list').querySelector('tr[aria-selected=true]'); chosen.focus({ focusVisible: true });
+        return [chosen.matches(':focus-visible'), [...new Set([...chosen.cells].map(cell => getComputedStyle(cell).boxShadow))]]; })()`), [true, ['none']], 'Glass cells of the selected, focused row have no shadow');
+      window.webContents.debugger.detach();
+      await run(`changeTheme({ type: 'design', design: 'list' })`);
+
+      // Files can be dropped anywhere on the queue page, and nowhere else.
+      for (const [design, target] of [['receiver', '#deck-detail'], ['glass', '.sidebar'], ['list', '#view-title']]) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        await check(`[...$('theme-presets').querySelectorAll('button')].every(button => !button.disabled)`);
+        const drop = () => run(`(() => { const add = importFiles; let dropped = 0; importFiles = () => { dropped++; };
+          const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File(['x'], 'movie.mkv'));
+          for (const type of ['dragover', 'drop']) document.querySelector('${target}').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+          importFiles = add; return dropped; })()`);
+        assert.equal(await drop(), 1, design);
+        if (design === 'receiver') {
+          // The label is white, so the key has to stay dark under the pointer.
+          const at = await run(`(() => { const key = $('start'); key.hidden = key.disabled = false; key.classList.add('primary'); const box = key.getBoundingClientRect(); return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }; })()`);
+          window.webContents.sendInputEvent({ type: 'mouseMove', ...at }); await waitFor(`$('start').matches(':hover')`);
+          await check(`(() => { const style = getComputedStyle($('start')); return style.backgroundImage.match(/\\d+, \\d+, \\d+/g).every(color => contrastRatio('#' + color.split(', ').map(value => Number(value).toString(16).padStart(2, '0')).join(''), '#ffffff') >= 4.5); })()`);
+          window.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 }); await run('render()');
+        }
+        await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
+        assert.equal(await drop(), 0, `${design} settings`);
+        await run(`$('nav-queue').click()`); await waitFor(`!$('workspace').hidden`);
+      }
 
       // Classic and back: same queue, shared controls return to their places.
       await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
@@ -112,7 +203,11 @@ app.on('browser-window-created', (_event, window) => {
       assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'appearance.json'), 'utf8')).design, 'classic');
       await run(`$('nav-queue').click()`);
       await waitFor(`$('queue').querySelectorAll('.item').length === 4`);
-      await check(`!!$('workspace').querySelector('.workspace-profile') && !!$('workspace').querySelector('.import-controls') && !!$('queue-section').querySelector('.queue-tools') && $('list-view').offsetParent === null && $('view-title').textContent === 'Convert'`);
+      // An error stays on screen however far down the page it happens.
+      await run(`document.body.style.minHeight = '4000px'; document.querySelector('main').style.minHeight = '4000px'; $('message').textContent = 'Something went wrong'; scrollTo(0, 2000)`);
+      await check(`(() => { const box = $('message').getBoundingClientRect(); return scrollY > 1000 && box.top >= 0 && box.bottom <= innerHeight; })()`);
+      await run(`document.body.style.minHeight = document.querySelector('main').style.minHeight = ''; $('message').textContent = ''; scrollTo(0, 0)`);
+      await check(`!!$('workspace').querySelector('.workspace-profile') && !!$('workspace').querySelector('.import-controls') && !!$('queue-section').querySelector('.queue-tools') && $('list-view').offsetParent === null && $('view-title').textContent === 'Queue'`);
       await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
       await run(`document.querySelector('#design-choice [data-design=list]').click()`);
       await waitFor(`document.documentElement.dataset.design === 'list' && !themePending`);
@@ -122,8 +217,23 @@ app.on('browser-window-created', (_event, window) => {
       // Convert everything and look at the result the way a person would.
       picked = [output]; await run(`$('folder').click()`);
       await waitFor(`!!output && !$('start').hidden && $('start').textContent === 'Convert 3' && $('destination').textContent === 'Saving to converted'`);
+      // A waiting movie can be moved up during a run and while paused, without touching the one being converted.
+      await run(`api.getAppSettings().then(({ preferences }) => api.saveAppSettings({ ...preferences, parallelJobs: 1 }))`);
+      let release; hold = new Promise(resolve => { release = resolve; });
+      const moveToTop = `[...$('inspector').querySelectorAll('button')].find(button => button.textContent === 'Move to top')`;
       await run(`$('start').click()`);
+      await waitFor(`running && [...items.values()].some(item => item.status === 'Converting')`);
+      await run(`${row('Voyage')}.click()`);
+      await check(`${moveToTop}.disabled === false && $('inspector').querySelector('.inspector-remove').disabled`);
+      await run('api.pause()'); await waitFor(`queuePaused`);
+      await check(`${moveToTop}.disabled === false`);
+      await run('api.resume()'); await waitFor(`!queuePaused && !pauseRequestPending`);
+      await run(`${moveToTop}.click()`);
+      await waitFor(`!priorityRequestPending && !${moveToTop}`);
+      assert.deepEqual(started, ['Harbor Lights S01E01.mkv']);
+      release(); hold = undefined;
       await waitFor(`!running && [...items.values()].filter(item => item.output).length === 3`);
+      assert.deepEqual(started, ['Harbor Lights S01E01.mkv', 'The Long Voyage (2019).mkv', 'Harbor Lights S01E02.mkv']);
       await run(`document.querySelector('[data-view=finished]').click()`);
       await waitFor(`$('list').tBodies[0].rows.length === 3 && [...$('list').tBodies[0].rows].every(row => row.cells[4].textContent === 'Done')`);
       await run(`${row('S01E01')}.click()`);
@@ -162,6 +272,7 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`!importing && [...items.values()].some(item => item.inspectionFailed)`);
       await run(`document.querySelector('[data-view=queue]').click(); ${row('Broken')}.click()`);
       await check(`!!$('inspector').querySelector('.export-failure-report') && !!$('inspector').querySelector('.retry-inspection')`);
+      await check(`$('inspector').textContent.includes('This file can’t be read.') && !$('inspector').textContent.includes('Tool ffprobe')`);
       // Closing the report returns to its button even when the panel was rebuilt meanwhile.
       await run(`$('inspector').querySelector('.export-failure-report').focus(); $('inspector').querySelector('.export-failure-report').click()`);
       await run(`{ const old = $('inspector').querySelector('.export-failure-report'); old.replaceWith(old.cloneNode(true)); $('diagnostic-close').click(); }`);

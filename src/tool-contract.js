@@ -92,7 +92,7 @@ async function checkToolPair(tools, run, parseCapabilities, { signal } = {}) {
       return result;
     } catch (error) {
       if (signal?.aborted) throw new Error('Cancelled');
-      throw Object.assign(new Error(`Media tools do not support safe conversion. ${error.message}\nFFmpeg: ${tools.ffmpeg} (${versions.ffmpeg})\nFFprobe: ${tools.ffprobe} (${versions.ffprobe}). Use the prepared tools or configure supported AUDIORITY_FFMPEG/AUDIORITY_FFPROBE paths.`, { cause: error }), { code: 'ETOOL_CONTRACT', toolVersions: versions, ...(error.toolExit ? { toolExit: error.toolExit } : {}) });
+      throw Object.assign(new Error(`Media tools do not support safe conversion. ${error.toolOutput || error.message}\nFFmpeg: ${tools.ffmpeg} (${versions.ffmpeg})\nFFprobe: ${tools.ffprobe} (${versions.ffprobe}). Use the prepared tools or configure supported AUDIORITY_FFMPEG/AUDIORITY_FFPROBE paths.`, { cause: error }), { code: 'ETOOL_CONTRACT', toolVersions: versions, ...(error.toolExit ? { toolExit: error.toolExit } : {}) });
     } finally { await fs.rm(directory, { recursive: true, force: true }); }
   })();
   cache.set(signature, work);

@@ -9,7 +9,7 @@
 
 Audiority inspects each audio track and applies the selected receiver, player, connection, and speaker-layout rules. Compatible tracks are copied unchanged; other tracks can have a verified DTS core extracted or be encoded to DTS, Dolby Digital, or stereo PCM. Downmixing requires an approved layout policy. Playback compatibility still depends on the complete playback setup.
 
-Video is copied without re-encoding into a new MKV. Audiority writes and verifies a private temporary output before publishing it under a unique final name. The source stays in place unless eligible Auto-Trash is enabled and all publication, persistence, and cleanup checks succeed. DTS and AC-3 encoding is lossy; the app does not measure or guarantee the least possible quality loss.
+Video is copied without re-encoding into a new MKV. Audiority writes and verifies a private temporary output before publishing it under a unique final name. Writing stops if the temporary file grows far larger than expected, and nothing is published. The media tools also stop if the app is force-quit. The source stays in place unless eligible Auto-Trash is enabled and all publication, persistence, and cleanup checks succeed. DTS and AC-3 encoding is lossy; the app does not measure or guarantee the least possible quality loss.
 
 ## ✨ Key features
 
@@ -17,7 +17,7 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 - **DTS → Dolby Digital mode** — add AC-3 versions of DTS/DTS-HD audio without receiver setup, retain original DTS, and move a default DTS track’s default flag to its AC-3 version. Bigger layouts such as 7.1 get a 5.1 version, and the original always stays. Other audio is copied and language filtering still applies.
 - **Custom playback profiles** — save named receiver, player and connection setups with custom rules.
 - **Four designs** — a compact list with a side panel for the selected movie, the Classic cards, a hi-fi Receiver with a display and dial, or frosted Glass panels over a landscape. Switch any time in Settings → Appearance.
-- **Custom themes** — 13 presets, custom palettes and theme-matched runtime window/Dock icons.
+- **Custom themes** — 15 presets, custom palettes and theme-matched runtime window/Dock icons.
 - **Whole-show imports and watch folders** — recursive season discovery, deduplication and optional background MKV imports.
 - **Anime-friendly preservation** — preserve and verify ASS/SSA subtitles and embedded fonts; copy matching subtitle sidecars.
 - **Recoverable queues** — restore pending jobs after restart, prioritize files and pause between conversions.
@@ -33,6 +33,8 @@ Video is copied without re-encoding into a new MKV. Audiority writes and verifie
 Packaged applications check GitHub Releases at startup. Windows downloads newer
 installers in the background and offers **Install and restart** once work is idle.
 Installation saves the queue first, runs without further questions and reopens the app.
+The downloaded installer is checked against its published checksum again just before it runs. If it no longer
+matches, nothing is installed, and **Retry update check** downloads it again.
 Running a newer installer yourself also upgrades in place, keeping your data and install folder. Current-user installs normally update without administrator permission; existing all-users installs retain their scope and may request elevation.
 Checks continue every four hours, so a newer version replaces one that is waiting.
 A download that receives nothing for three minutes is cancelled and can be retried.
@@ -98,9 +100,9 @@ Each queued file shows its plan before you start, such as “Keep English FLAC 5
 
 ### 2. Import files or a show folder
 
-Use the import buttons or drag media onto the import area. Folder imports discover season subfolders. Expand a file’s Details to review its output audio and warnings. Select **Copy only for this file** to skip conversion of an individual audio track while keeping it in the MKV. Choices are saved with that queued source and reset if the source changes.
+Use the import buttons or drop media anywhere on the queue page. Folder imports discover season subfolders. Expand a file’s Details to review its output audio and warnings. Select **Copy only for this file** to skip conversion of an individual audio track while keeping it in the MKV. Choices are saved with that queued source and reset if the source changes.
 
-Choose an output folder in **Settings → Files & queue**, or use **Output folder** at the bottom of Convert. Same-folder imports and exports are supported.
+Choose an output folder in **Settings → Files & queue**, or use **Output folder** at the bottom of Queue. Same-folder imports and exports are supported.
 
 ### 3. Convert and review
 
@@ -147,8 +149,11 @@ it is replaced, and a finished job stays beside the new one. Converted files sta
 recognized after the output suffix changes. Changing the watch folder or turning
 it off and on resets that memory. Show and season folders inside the watch folder
 are kept when that setting is on. Imports use the active profile and the usual inspection
-pipeline. Conversions are **not automatically started**. Watching only runs while
-the app is open, and a configured playback profile is required.
+pipeline. Conversions start by themselves only when **Convert new movies from the
+watch folder automatically** is on; it is off by default. That converts only what
+the watch folder adds, with the active profile and output folder. Movies that need
+a decision wait for you, and each one is tried once. Watching only runs while the
+app is open, and a configured playback profile is required.
 
 #### Auto-trash originals (optional)
 
@@ -170,7 +175,7 @@ Filters only change the view: **Convert** still runs all eligible jobs.
 **Retry failed** runs only eligible Error jobs; it does not start Ready or Cancelled
 jobs. **Clear completed** and **Remove selected** remove queue entries only,
 never source or output media. Jobs with pending recovery saves or inaccessible
-outputs must be resolved before targeted removal. Retry queue save and Recheck outputs verify the recorded output again after saving. Missing or changed outputs remain Needs attention; inaccessible outputs retain their saved references for reconnection. These recovery actions never retry Auto-Trash. Selection lasts for the current
+outputs must be resolved before targeted removal. A job whose output could not be confirmed can be removed with **Remove selected** after you have looked at the files. Retry queue save and Recheck outputs verify the recorded output again after saving. Missing or changed outputs remain Needs attention; inaccessible outputs retain their saved references for reconnection. These recovery actions never retry Auto-Trash. Selection lasts for the current
 window session and can include jobs hidden by a filter.
 
 Expand **Destinations & disk space** and refresh to see planned paths, existing-name
@@ -226,6 +231,16 @@ MKV cannot hold MP4 `mov_text` subtitles, so they become SubRip whenever a new f
 
 If the source has read errors, the job stops and says so. **Convert what can be read** makes a new file from the readable part. That file cannot be compared with its damaged source, so only its own structure and new audio are checked, the finished job says how much was recovered, and Auto-Trash keeps the original.
 
+A recording that starts in the middle of a scene is not damaged. Every frame is copied, including the first ones, which players skip until the next full picture.
+
+### Trimmed MP4 files
+
+Trimming an MP4 without re-encoding leaves the video before the cut in the file and hides it. MKV cannot hide it, so up to a few seconds of video come back at the start of the new file. The plan and the finished job say how much, sound stays in step with the picture, and Auto-Trash keeps the original.
+
+### Damaged saved files
+
+If a settings, profile, queue, appearance or activity file cannot be read completely, Audiority keeps every part that is still valid. If none of it can be read, the last good copy is used. A message says what was reset, restored or left out, and a copy of the damaged file is kept beside the new one as `<name>.damaged-…`.
+
 ### Queue priority
 
 Click **↑ Move to Top** on a Ready item to prioritize it. Most recently prioritized items appear first on page 1 and are chosen first when the runner selects its next job. The current conversion is never interrupted. Unprioritized jobs keep their insertion order.
@@ -269,25 +284,25 @@ The chosen receiver, player/connection restrictions, confirmed path formats and 
 
 #### Multiple named profiles
 
-Create as many named profiles as you need: there is no artificial profile-count limit (available memory/storage still applies). The profile picker sits beside **Edit** and **New profile**. Each profile independently stores receiver, playback path, custom rules, and codec limits. **Edit** changes the active profile. **Manage** holds **Rename**, **Duplicate**, and **Delete**. Names are limited to 100 characters; duplicate names are allowed and profiles are identified by unique IDs.
+Create as many named profiles as you need: there is no artificial profile-count limit (available memory/storage still applies). The profile picker sits beside **Edit** and **New profile**. Each profile independently stores receiver, playback path, custom rules, and codec limits. **Edit** changes the active profile. **Manage** holds **Rename**, **Duplicate**, and **Delete**. Names are limited to 100 characters; a new name must differ from the other profiles’ names, ignoring capitals, and a duplicate is given “copy” and a number if needed. Profiles that already share a name, from an earlier version, still load. Profiles are identified by unique IDs.
 
-Settings are saved locally in Electron's user-data directory as `playback-profiles.json`, using validated main-process IPC and atomic file replacement. The previous valid library is retained as `playback-profiles.json.backup`. An existing single `playback-profile.json` is automatically migrated to a profile named **My playback setup**, with the legacy file left intact. Corrupt libraries are not overwritten; restore the backup or move the damaged file aside before saving.
+Settings are saved locally in Electron's user-data directory as `playback-profiles.json`, using validated main-process IPC and atomic file replacement. The previous valid library is retained as `playback-profiles.json.backup`. An existing single `playback-profile.json` is automatically migrated to a profile named **My playback setup**, with the legacy file left intact. See [Damaged saved files](#damaged-saved-files) for what happens when it cannot be read.
 
 Subsequent launches restore the active profile. Switching profiles or editing active conversion settings recalculates unfinished plans while preserving completed outputs, their execution reports and recovery state. Renaming alone does not reset results. Profile operations are rejected during imports/conversions. Deleting the active profile selects the first remaining profile; deleting the last returns to setup. Canceling an edit/new profile discards the draft. Conversion uses one active profile for the entire queue; there is no automatic multi-profile batch export or per-file profile selection.
 
 #### Desktop workflow
 
-**Convert** centers the queue, with a compact profile picker and an **Output folder** shortcut next to the conversion controls. The queue toolbar exposes selection, retry, clearing completed jobs and clearing the queue. **Queue options** holds filters and the destination and disk-space preview. Open a file’s **Details** to see its track plan; blocked plans and safety warnings are shown without opening Details. **Settings → Privacy & updates** contains diagnostics and app limitations. Receiver setup keeps advanced audio rules in a dialog; Done or Escape closes it without saving the profile. The UI requires a minimum 960×680 desktop window.
+**Queue** centers the queue, with a compact profile picker and an **Output folder** shortcut next to the conversion controls. The queue toolbar exposes selection, retry, clearing completed jobs and clearing the queue. **Queue options** holds filters and the destination and disk-space preview. Open a file’s **Details** to see its track plan; blocked plans and safety warnings are shown without opening Details. **Settings → Privacy & updates** contains diagnostics and app limitations. Receiver setup keeps advanced audio rules in a dialog; Done or Escape closes it without saving the profile. The UI requires a minimum 960×680 desktop window.
 
 #### Themes
 
-Open **Settings → Appearance** for the **Design** choice and grouped palette previews of 13 presets: Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate and Plum Dark. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores the design's default colors: Clean Light for New, Warm Light for Classic. Switching design takes effect immediately and keeps the queue, profiles, settings and any theme you picked.
+Open **Settings → Appearance** for the **Design** choice and grouped palette previews of 15 presets: Clean Light, Warm Light, Graphite Dark, Midnight, High Contrast, Paper, Sandstone, Ocean Light, Rose Light, OLED Black, Forest Dark, Slate, Plum Dark, Receiver and Glass. Theme selection, custom color editing and JSON import/export are all available inline in Settings. Create a custom theme from the current palette, preview its colors, name it, and save it. Custom themes can be edited or deleted, and themes can be exported/imported as JSON. Selection and custom palettes persist locally in `appearance.json`, independently of playback profiles. Deleting the active custom theme restores the design's default colors: Clean Light for New, Warm Light for Classic. Switching design takes effect immediately and keeps the queue, profiles, settings and any theme you picked, also when it is another design’s default. **Default colors** goes back to following the design. A theme you are still editing stays open while you export or cancel an import, and the editor warns about a link color that is too faint for its backgrounds.
 
 #### Application settings and statistics
 
-Use **Convert / Activity / Settings** navigation. Settings groups preferences under **Files & queue**, **Audio & subtitles**, **Performance**, **Appearance**, and **Privacy & updates**. Unsaved changes stay in place when switching categories. App-wide preferences are saved in `app-settings.json`, with validation, atomic replacement and a previous-valid-file backup. Receiver, exclusion and downmix rules remain per profile.
+Use **Queue / Activity / Settings** navigation. Settings groups preferences under **Files & queue**, **Audio & subtitles**, **Performance**, **Appearance**, and **Privacy & updates**. Unsaved changes stay in place when switching categories. App-wide preferences are saved in `app-settings.json`, with validation, atomic replacement and a previous-valid-file backup. Receiver, exclusion and downmix rules remain per profile.
 
-Settings include compact queue, reduced motion, remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; the bundled AC-3, DTS and PCM encoders report no threading support, so the saved 0–16 limit is retained while the control explains that limitation. Display sleep is permitted. The Settings diagnostics export includes application/tool versions and encoder capabilities. Failed jobs also offer a report preview and export. Shared job reports redact paths and filenames by default; including full local details requires an explicit checkbox. Preview the exact JSON before saving. Changing the selected attempt or path checkbox immediately clears the previous preview and disables Save until the new report loads. Nothing is uploaded.
+Settings include compact queue, reduced motion, remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; the bundled AC-3, DTS and PCM encoders report no threading support, so the saved 0–16 limit is retained while the control explains that limitation. Display sleep is permitted. The Settings diagnostics export includes application/tool versions and encoder capabilities. Failed jobs also offer a report preview and export. Shared job reports redact paths, file and folder names and track titles by default, leaving very short or common words; including full local details requires an explicit checkbox. Preview the exact JSON before saving. Changing the selected attempt or path checkbox immediately clears the previous preview and disables Save until the new report loads. Nothing is uploaded. Sleep is prevented only while a queue runs: pausing it lets the computer sleep once nothing is converting.
 
 Settings, profiles, themes, statistics and queue state live in Electron’s per-user application-data directory: `~/Library/Application Support/audiority` on macOS and `%APPDATA%/audiority` on Windows.
 
@@ -307,7 +322,7 @@ Theme files use version 1, a name, light/dark mode, and the 13 color tokens show
 
 #### Folder imports and anime subtitles
 
-Use **Import folder** or drop a folder onto the import area to recursively discover media, including season subfolders. There is no fixed file-count cap; discovery is cancelable and inspection uses bounded concurrency, while queue memory still limits very large libraries. Overlapping imports are deduplicated. Hidden directory entries and generated outputs matching the current suffix or standard Audiority/partial filenames are skipped. The output folder itself is not excluded, so importing from the same folder is supported; other unmarked media in that folder is eligible for import. Folder discovery uses a media-extension allowlist; individual file selection can still probe other extensions.
+Use **Import folder** or drop a folder on the queue page to recursively discover media, including season subfolders. There is no fixed file-count cap; discovery is cancelable and inspection uses bounded concurrency, while queue memory still limits very large libraries. Overlapping imports are deduplicated. Hidden directory entries and generated outputs matching the current suffix or standard Audiority/partial filenames are skipped. The output folder itself is not excluded, so importing from the same folder is supported; other unmarked media in that folder is eligible for import. Folder discovery uses a media-extension allowlist; individual file selection can still probe other extensions.
 
 The output preserves the selected root folder and its season paths. For example, importing `Anime/Season 01/Episode 01.mkv` from the `Anime` folder writes `Converted/Anime/Season 01/Episode 01.audiority.mkv`. Already compatible files are skipped rather than copied, so the destination is not necessarily a complete duplicate of the show.
 
@@ -362,7 +377,7 @@ npm run test:ui
 npm audit
 ```
 
-`npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
+`npm run test:ui:themes`, which `test:ui:list` runs too, checks the theme editor and measures the colors drawn for every built-in theme in every design. `npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
 
 ### Conversion policy
 
@@ -466,7 +481,7 @@ Input file and directory symlinks are followed, including targets outside the se
 
 Dialogue boost recognizes `7.1`, `7.1(wide)`, and `7.1(wide-side)` sources when a matching downmix rule explicitly permits conversion to 5.1. It still requires the boost setting, affects only the center channel, and may clip loud peaks. It does not automatically authorize new downmix rules.
 
-Profile-library saves can replace malformed or schema-invalid data while preserving the last valid backup. Filesystem read or backup-write failures still block replacement. If legacy migration cannot be saved, the migrated profile remains usable in memory with a warning; it must be saved successfully to persist across restarts.
+When the profile library is damaged, every readable profile is kept and an unreadable one is restored from the last good copy where possible (see [Damaged saved files](#damaged-saved-files)). The next save keeps a copy of the damaged file and leaves the last valid backup in place. If the old file cannot be read, or its copy or backup cannot be written, it is not replaced. If legacy migration cannot be saved, the migrated profile remains usable in memory with a warning; it must be saved successfully to persist across restarts.
 
 ### Windows desktop and installed-app validation
 

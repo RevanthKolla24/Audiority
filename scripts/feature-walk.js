@@ -285,7 +285,7 @@ function runPhase() {
 
         await feature('Every setting is saved, and Discard changes puts the old ones back', async () => {
           const changes = { files: { rememberOutput: true, preserveFolders: false, outputSuffix: '.walk', clearCompletedOnRestart: true }, audio: { allowedLanguages: 'eng', keepDefaultTrack: false, keepOriginal: true, normalizeVolume: true, dialogueBoost: true },
-            performance: { performanceMode: 'adaptive', parallelJobs: '3', threads: '2', inspectionConcurrency: '2', preventSleep: false }, privacy: { statsEnabled: true, storeFilenames: true }, appearance: { compact: true, reducedMotion: true } };
+            performance: { parallelJobs: '3', threads: '2', inspectionConcurrency: '2', preventSleep: false }, privacy: { statsEnabled: true, storeFilenames: true }, appearance: { compact: true, reducedMotion: true } };
           await settings('files'); await set('pref-outputSuffix', '.gone'); await press('#settings-discard'); await until(`$('pref-outputSuffix').value !== '.gone'`);
           for (const [panel, values] of Object.entries(changes)) { await press(`[data-settings="${panel}"]`); for (const [key, value] of Object.entries(values)) if (key !== 'threads' || !await run(`$('pref-threads').disabled`)) await set(`pref-${key}`, value); }
           await save(); await queue(); await settings('files');
@@ -308,7 +308,7 @@ function runPhase() {
           answer = 1; await press('#stats-reset'); await until(`$('stats-cards').querySelector('strong').textContent === '0'`);
         });
         await feature('Auto-Trash asks first, then moves only the original', async () => {
-          await empty(); await settings('files'); answer = 0; await set('pref-trashOriginals', true); await press('#settings-save'); await until(`/^Auto-Trash was not enabled/.test($('message').textContent)`); await press('#dismiss-message');
+          await empty(); await settings('files'); answer = 0; await set('pref-trashOriginals', true); await press('#settings-save'); await until(`/^Auto-Trash was not enabled/.test($('message').textContent) && $('settings-result').textContent === $('message').textContent`); await press('#dismiss-message');
           answer = 1; await save(); await queue(); await until(`!$('trash-warning').hidden`);
           await run(`performProfile({ type: 'save', id: setupData.library.activeId, name: 'Walk', settings: { ...setupData.newProfileDefaults, rules: [{ source: 'dts', scope: 'any', target: 'ac3' }] } })`);
           const file = movie(path.join(media, 'Trash me.mkv'), [6, 'dca', 'eng']); await add(file); await convert();
