@@ -88,7 +88,7 @@ function showPage(page) {
   $('setup').hidden = page !== 'queue' || !!savedSettings;
   $('workspace').hidden = page !== 'queue' || !savedSettings;
   for (const name of ['queue', 'settings', 'statistics']) { if (page === name) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current'); }
-  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create an audio profile';
+  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Queue' : 'Create an audio profile';
   if (typeof syncListNavigation === 'function') syncListNavigation();
   if (page === 'queue') render();
 }
@@ -177,7 +177,7 @@ $('settings-pick-watch').addEventListener('click', () => safe(async () => {
     if (folder && preferencesData === original) editWatchFolder(folder);
   } finally { pickingWatchFolder = false; updateWatchControls(); }
 }));
-$('settings-edit-profile').addEventListener('click', () => safe(async () => { if (!savedSettings) throw new Error('Create a playback profile first.'); showPage('queue'); openSetup(); }));
+$('settings-edit-profile').addEventListener('click', () => safe(async () => { if (!savedSettings) throw new Error('Create an audio profile first.'); showPage('queue'); openSetup(); }));
 $('settings-diagnostics').addEventListener('click', () => safe(() => api.exportDiagnostics()));
 const gb = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e3).toFixed(1)} kB`;
 // Render statistics: receives { stats, warning, enabled }. Updates state or visible controls; callers use the side effect.

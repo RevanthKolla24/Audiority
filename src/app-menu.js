@@ -15,7 +15,7 @@ function appMenu(sendCommand, platform = process.platform) {
     ] },
     { label: mac ? 'Edit' : '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, separator, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: mac ? 'View' : '&View', submenu: [
-      command('&Convert', '1', 'queue'), command('&Activity', '2', 'statistics'),
+      command('&Queue', '1', 'queue'), command('&Activity', '2', 'statistics'),
       separator, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
       separator, { role: 'togglefullscreen' }
     ] },

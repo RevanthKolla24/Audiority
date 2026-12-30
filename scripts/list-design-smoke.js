@@ -181,7 +181,7 @@ app.on('browser-window-created', (_event, window) => {
       await run(`document.body.style.minHeight = '4000px'; document.querySelector('main').style.minHeight = '4000px'; $('message').textContent = 'Something went wrong'; scrollTo(0, 2000)`);
       await check(`(() => { const box = $('message').getBoundingClientRect(); return scrollY > 1000 && box.top >= 0 && box.bottom <= innerHeight; })()`);
       await run(`document.body.style.minHeight = document.querySelector('main').style.minHeight = ''; $('message').textContent = ''; scrollTo(0, 0)`);
-      await check(`!!$('workspace').querySelector('.workspace-profile') && !!$('workspace').querySelector('.import-controls') && !!$('queue-section').querySelector('.queue-tools') && $('list-view').offsetParent === null && $('view-title').textContent === 'Convert'`);
+      await check(`!!$('workspace').querySelector('.workspace-profile') && !!$('workspace').querySelector('.import-controls') && !!$('queue-section').querySelector('.queue-tools') && $('list-view').offsetParent === null && $('view-title').textContent === 'Queue'`);
       await run(`$('nav-settings').click()`); await waitFor(`!$('settings-page').hidden`);
       await run(`document.querySelector('#design-choice [data-design=list]').click()`);
       await waitFor(`document.documentElement.dataset.design === 'list' && !themePending`);

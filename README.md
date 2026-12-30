@@ -102,7 +102,7 @@ Each queued file shows its plan before you start, such as “Keep English FLAC 5
 
 Use the import buttons or drop media anywhere on the queue page. Folder imports discover season subfolders. Expand a file’s Details to review its output audio and warnings. Select **Copy only for this file** to skip conversion of an individual audio track while keeping it in the MKV. Choices are saved with that queued source and reset if the source changes.
 
-Choose an output folder in **Settings → Files & queue**, or use **Output folder** at the bottom of Convert. Same-folder imports and exports are supported.
+Choose an output folder in **Settings → Files & queue**, or use **Output folder** at the bottom of Queue. Same-folder imports and exports are supported.
 
 ### 3. Convert and review
 
@@ -289,7 +289,7 @@ Subsequent launches restore the active profile. Switching profiles or editing ac
 
 #### Desktop workflow
 
-**Convert** centers the queue, with a compact profile picker and an **Output folder** shortcut next to the conversion controls. The queue toolbar exposes selection, retry, clearing completed jobs and clearing the queue. **Queue options** holds filters and the destination and disk-space preview. Open a file’s **Details** to see its track plan; blocked plans and safety warnings are shown without opening Details. **Settings → Privacy & updates** contains diagnostics and app limitations. Receiver setup keeps advanced audio rules in a dialog; Done or Escape closes it without saving the profile. The UI requires a minimum 960×680 desktop window.
+**Queue** centers the queue, with a compact profile picker and an **Output folder** shortcut next to the conversion controls. The queue toolbar exposes selection, retry, clearing completed jobs and clearing the queue. **Queue options** holds filters and the destination and disk-space preview. Open a file’s **Details** to see its track plan; blocked plans and safety warnings are shown without opening Details. **Settings → Privacy & updates** contains diagnostics and app limitations. Receiver setup keeps advanced audio rules in a dialog; Done or Escape closes it without saving the profile. The UI requires a minimum 960×680 desktop window.
 
 #### Themes
 
@@ -297,7 +297,7 @@ Open **Settings → Appearance** for the **Design** choice and grouped palette p
 
 #### Application settings and statistics
 
-Use **Convert / Activity / Settings** navigation. Settings groups preferences under **Files & queue**, **Audio & subtitles**, **Performance**, **Appearance**, and **Privacy & updates**. Unsaved changes stay in place when switching categories. App-wide preferences are saved in `app-settings.json`, with validation, atomic replacement and a previous-valid-file backup. Receiver, exclusion and downmix rules remain per profile.
+Use **Queue / Activity / Settings** navigation. Settings groups preferences under **Files & queue**, **Audio & subtitles**, **Performance**, **Appearance**, and **Privacy & updates**. Unsaved changes stay in place when switching categories. App-wide preferences are saved in `app-settings.json`, with validation, atomic replacement and a previous-valid-file backup. Receiver, exclusion and downmix rules remain per profile.
 
 Settings include compact queue, reduced motion, remembering the output destination (on by default), preserving imported season structure, output suffix, encoder threads (automatic or a limit), 1–4 concurrent inspections (default 2), idle sleep prevention during conversion, and local statistics privacy. Changes save only while import/conversion is idle. Thread settings are hints to supported encoders, not a strict CPU cap; the bundled AC-3, DTS and PCM encoders report no threading support, so the saved 0–16 limit is retained while the control explains that limitation. Display sleep is permitted. The Settings diagnostics export includes application/tool versions and encoder capabilities. Failed jobs also offer a report preview and export. Shared job reports redact paths, file and folder names and track titles by default, leaving very short or common words; including full local details requires an explicit checkbox. Preview the exact JSON before saving. Changing the selected attempt or path checkbox immediately clears the previous preview and disables Save until the new report loads. Nothing is uploaded.
 

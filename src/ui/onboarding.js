@@ -314,7 +314,7 @@ function enterWorkspace(profile) {
   if ($('advanced-rules-dialog').open) $('advanced-rules-dialog').close();
   if (typeof showPage === 'function') showPage('queue');
   $('setup').hidden = true; $('workspace').hidden = false;
-  $('view-title').textContent = 'Convert';
+  $('view-title').textContent = 'Queue';
   $('active-profile').textContent = profileText(profile);
   $('profile-policy-detail').textContent = effectivePolicyText(profile);
   profileWarningSet = new Set(profile.warnings);
