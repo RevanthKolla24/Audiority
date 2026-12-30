@@ -57,6 +57,12 @@ test('Edit active profile is off while converting, and says why', () => {
   assert.equal(page.$('settings-edit-profile-note').textContent, '');
 });
 
+test('the Edit button is off while the profile editor is open', () => {
+  const page = queuePage({ profileEditing: true });
+  page.render();
+  assert.equal(page.$('change-setup').disabled, true);
+});
+
 test('Queue and Finished say what to do while a profile is being edited', async () => {
   const context = vm.createContext({ profileEditing: true, showPage() { assert.fail('The profile editor must stay open'); } });
   vm.runInContext(between(read('src/ui/pages.js'), 'let navigationVersion', "\nfor (const name of ['queue'"), context);

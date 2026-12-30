@@ -468,7 +468,8 @@ function updateControls() {
   $('import-folder').disabled = checking || running || importing || profileOperationPending;
   $('import-files').disabled = $('import-folder').disabled;
   $('cancel-import').hidden = !importing;
-  $('change-setup').disabled = checking || running || importing || profileOperationPending;
+  // The profile editor is already open, so Edit would have nothing to do.
+  $('change-setup').disabled = checking || running || importing || profileOperationPending || (typeof profileEditing !== 'undefined' && profileEditing);
   const editWait = running ? 'You can edit the profile when the conversion finishes.' : importing ? 'You can edit the profile when the files are added.'
     : checking || profileOperationPending ? 'You can edit the profile in a moment.' : '';
   $('settings-edit-profile').disabled = !!editWait;
