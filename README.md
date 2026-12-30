@@ -9,7 +9,7 @@
 
 Audiority inspects each audio track and applies the selected receiver, player, connection, and speaker-layout rules. Compatible tracks are copied unchanged; other tracks can have a verified DTS core extracted or be encoded to DTS, Dolby Digital, or stereo PCM. Downmixing requires an approved layout policy. Playback compatibility still depends on the complete playback setup.
 
-Video is copied without re-encoding into a new MKV. Audiority writes and verifies a private temporary output before publishing it under a unique final name. The source stays in place unless eligible Auto-Trash is enabled and all publication, persistence, and cleanup checks succeed. DTS and AC-3 encoding is lossy; the app does not measure or guarantee the least possible quality loss.
+Video is copied without re-encoding into a new MKV. Audiority writes and verifies a private temporary output before publishing it under a unique final name. Writing stops if the temporary file grows past the space expected for the job, and nothing is published. The source stays in place unless eligible Auto-Trash is enabled and all publication, persistence, and cleanup checks succeed. DTS and AC-3 encoding is lossy; the app does not measure or guarantee the least possible quality loss.
 
 ## ✨ Key features
 

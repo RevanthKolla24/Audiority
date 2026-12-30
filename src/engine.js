@@ -19,7 +19,7 @@ const os = require('node:os');
 const { resolveOutputDirectory } = require('./imports');
 const { validatePreferences, preferencesDefaults } = require('./app-state');
 const { sourceIdentity, sameSource, sameContent } = require('./source-safety');
-const { checkSpace } = require('./batch-preflight');
+const { checkSpace, outputLimit } = require('./batch-preflight');
 const { audioOutputMap, compatibilityTitle } = require('./audio-output-map');
 const { isGeneratedAc3, ac3ChecksumArgs, explainAc3Damage } = require('./generated-ac3');
 const { compareCoverage, needsDecodedCoverage } = require('./audio-coverage');
@@ -650,7 +650,8 @@ class Engine {
           for (const [key, value] of Object.entries(entry.tags)) args.push(`-metadata:s:t:${attachments.length + ordinal}`, `${key}=${value}`);
         });
       }
-      args.push('-progress', outputTransport.progressUrl, '-nostats', ...outputTransport.args);
+      const limit = outputLimit(item);
+      args.push('-fs', String(limit), '-progress', outputTransport.progressUrl, '-nostats', ...outputTransport.args);
       staging = await reserveStaging(directory);
       temp = staging.file;
       // Persist ownership before a child can write, and pass the owned open
@@ -679,6 +680,8 @@ class Engine {
       reader = await fs.open(temp, 'r');
       if (!matchesCreation(await reader.stat({ bigint: true }), staging.creation)) throw changedOutput();
       await assertOwned(temp, staging.creation);
+      // FFmpeg stops at the limit without reporting an error, so what it wrote is incomplete.
+      if ((await reader.stat()).size >= limit) throw Object.assign(new Error('The new file reached its size limit before it was finished. The original file may state the wrong length.'), { code: 'EOUTPUT_LIMIT' });
       // Close the writer before snapshotting: Windows can defer last-write
       // timestamps until the last writable handle closes.
       await staging.handle.close();
