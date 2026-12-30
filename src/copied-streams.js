@@ -185,7 +185,7 @@ async function verifyCopiedStreams(item, outputFile, outputProbe, { tools, run, 
         timelines.read(filteredIndex < 0 ? `source-subtitle-${entry.source.index}` : `reference-subtitle-${filteredIndex}`), timelines.read(`output-subtitle-${entry.output.index}`),
         { shift: clock.shift, tolerance: timingTolerance(entry.source, entry.output) + clock.tolerance, signal: controller.signal });
     }
-    return { source: source.coverage, output: output.coverage, outputProbe, clock, packetScans: 2 + Number(normalized.length > 0) + Number(filtered.length > 0) };
+    return { source: source.coverage, output: output.coverage, sourceTiming: source.timing, outputProbe, clock, packetScans: 2 + Number(normalized.length > 0) + Number(filtered.length > 0) };
   } catch (error) { verificationError = error; throw error; }
   finally {
     signal?.removeEventListener('abort', abort);

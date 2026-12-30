@@ -35,6 +35,7 @@ const { mediaArguments } = require('./media-paths');
 const { matroskaPlan } = require('./matroska-plan');
 const { compareTiming } = require('./stream-timing');
 const { coverageTolerance } = require('./audio-coverage');
+const { hasStoredLength } = require('./stream-types');
 const { isTimedVideo } = require('./stream-types');
 const { ownedOutputTransport } = require('./owned-output');
 const { reportsDamage, withoutVideoStartup, salvageArguments, verifySalvage } = require('./damaged-source');
@@ -715,6 +716,7 @@ class Engine {
       timings.video = 0; timings.subtitlesAndAttachments = 0;
       // A damaged source cannot be compared packet by packet, so only the new file is checked.
       const coverage = salvage ? { packetScans: 0 } : await measure('integrity', () => this.verifyCopiedStreams(item, temp, signal, onVerification, output));
+      if (!salvage && !hasStoredLength(item.probe)) verifyScannedLength(item, output, coverage.sourceTiming);
       const salvageWarning = await measure('audio', async () => salvage ? verifySalvage(this, item, temp, { signal, onVerification })
         : this.verifyChangedAudio(item, temp, signal, onVerification, coverage));
       const conversionReport = require('./conversion-report').conversionReport(item, output, preferences, this.profile);
@@ -903,8 +905,16 @@ function verifyOutput(item, output) {
   // Filtering can intentionally remove the longest stream. Some containers also
   // report end PTS as duration after a common timestamp shift. The full packet
   // and per-track coverage checks below remain authoritative for those cases.
-  if (item.duration && !reappeared && !item.plan.droppedStreams?.length && !item.plan.subtitleConversions?.length &&
+  // A guessed length is not compared here. The packet scan gives the real one later.
+  if (item.duration && hasStoredLength(item.probe) && !reappeared && !item.plan.droppedStreams?.length && !item.plan.subtitleConversions?.length &&
       (!Number.isFinite(outputDuration) || Math.abs(outputDuration - item.duration) > durationTolerance && Math.abs(outputDuration - item.duration - clockShift) > durationTolerance)) throw new Error('Verification failed: output duration differs from input.');
+}
+
+// For sources without a stored length: the new file must be as long as the packets read from the source.
+function verifyScannedLength(item, output, timing) {
+  const spans = item.plan.tracks.map(track => timing.get(track.index)).map(state => state.end - state.first);
+  const expected = Math.max(...spans), actual = Number(output.format?.duration);
+  if (!Number.isFinite(expected) || !(expected > 0) || !Number.isFinite(actual) || Math.abs(actual - expected) > Math.max(1, expected * .001)) throw new Error('Verification failed: output duration differs from input.');
 }
 
 // Muxer-written encoder/duration tags are not user metadata. Preserve all other
