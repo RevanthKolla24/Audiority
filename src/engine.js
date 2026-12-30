@@ -597,9 +597,15 @@ class Engine {
     const retainedSubtitles = item.probe.streams.filter(stream => stream.codec_type === 'subtitle' && !(item.plan.droppedStreams || []).includes(stream.index));
     retainedSubtitles.forEach((stream, outputIndex) => {
       if (item.plan.subtitleConversions?.includes(stream.index)) args.push(`-c:s:${outputIndex}`, 'subrip');
+      // With no audio flags requested, FFmpeg picks a default subtitle itself. Ask for the source flags instead.
       // +forced adds one flag without clearing default, hearing_impaired, etc.
       // s:N is the retained subtitle ordinal, not the input's absolute index.
-      if (needsForcedSubtitleFlag(stream)) args.push(`-disposition:s:${outputIndex}`, '+forced');
+      const forced = needsForcedSubtitleFlag(stream);
+      if (!item.plan.tracks.length) {
+        const flags = Object.keys(stream.disposition || {}).filter(key => stream.disposition[key]);
+        if (forced) flags.push('forced');
+        args.push(`-disposition:s:${outputIndex}`, flags.join('+') || '0');
+      } else if (forced) args.push(`-disposition:s:${outputIndex}`, '+forced');
     });
     const duplicated = appendAudioOptions(args, item, preferences, this.profile);
     // Keep added audio with the other audio tracks instead of after the subtitles.
