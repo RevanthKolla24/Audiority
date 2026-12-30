@@ -274,9 +274,9 @@ class Engine {
       return { ...result, stderr: withoutVideoStartup(result.stderr) };
     };
   }
-  // Accepts global settings; stores original-retention behavior for later planning.
   // Replaceable, so that tests need not write gigabytes to reach it.
   outputLimit(item) { return outputLimit(item); }
+  // Accepts global settings; stores original-retention behavior for later planning.
   setPreferences(preferences) { this.keepOriginal = !!preferences.keepOriginal; this.preferences = preferences; }
   // Profile language lists override global ones; an empty profile list inherits Settings.
   languageProfile(profile = this.profile) {
