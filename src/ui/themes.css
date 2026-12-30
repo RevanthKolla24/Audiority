@@ -59,7 +59,9 @@ html:root body :is(input:not([type=checkbox], [type=radio], [type=color]), selec
 #accent-choice [aria-pressed=true], #accent-choice .accent-other.chosen input { outline: 3px solid var(--theme-text); outline-offset: 2px; }
 #accent-choice .swatch:focus-visible { outline: 3px solid var(--theme-accent); outline-offset: 4px; }
 #appearance-panel .accent-other { display: flex; align-items: center; gap: 6px; margin: 0; }
-#appearance-panel .accent-other input { width: 44px; }
+#appearance-panel .accent-other input { flex: none; width: 46px; min-width: 46px; margin: 0; }
+#appearance-panel label.check { display: flex; align-items: center; gap: 8px; font-size: calc(14px * var(--text-size, 1)); }
+#appearance-panel label.check input { flex: none; margin: 0; }
 .segmented button[aria-pressed=true] { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); font-weight: 600; }
 #follow-themes { display: flex; flex-wrap: wrap; gap: 0 20px; }
 #follow-themes label { flex: 1 1 200px; }
