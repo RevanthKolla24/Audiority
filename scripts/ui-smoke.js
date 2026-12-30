@@ -651,6 +651,10 @@ app.on('browser-window-created', (_event, window) => {
       fs.writeFileSync(path.join(os.tmpdir(), 'audiority-statistics-preview.png'), (await capture('statistics')).toPNG());
       const stats = JSON.parse(fs.readFileSync(path.join(userData, 'statistics.json'), 'utf8'));
       assert.equal(stats.totals.completed, 1); assert.equal(stats.totals.encoded, 1);
+      // Each profile line counts cancelled movies as the daily lines do.
+      await execute(`renderStatistics({ enabled: true, warning: '', stats: ${JSON.stringify({ ...stats, profiles: { Counted: { ...stats.totals, completed: 1, failed: 2, cancelled: 3, sourceBytes: 0 } } })} })`);
+      assert.match(await execute(`$('stats-profiles').textContent`), /^Counted1 completed · 0\.0 kB · 2 failed · 3 cancelled$/);
+      await execute(`api.getStatistics().then(renderStatistics)`);
       assert.ok(stats.totals.outputBytes > 0); assert.equal(stats.recent[0].filename, undefined);
       assert.ok(fs.existsSync(path.join(outputFolder, 'Anime', 'Season 01', 'Episode 01.compatible.mkv')));
       const savedJob = JSON.parse(fs.readFileSync(path.join(userData, 'queue.json'), 'utf8')).items.find(item => item.output);
