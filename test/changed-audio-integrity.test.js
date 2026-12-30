@@ -100,7 +100,7 @@ test('complete core payload verification rejects wrong-track and truncated DTS; 
     await assert.rejects(engine.verifyChangedAudio(item, short), /payload differs/);
     await fs.writeFile(invalid, 'not media');
     const encoded = { ...item, plan: { tracks: [{ index: 0, action: 'encode', codec: 'ac3' }] } };
-    await assert.rejects(engine.verifyChangedAudio(encoded, invalid), /exited/);
+    await assert.rejects(engine.verifyChangedAudio(encoded, invalid), error => /exited/.test(error.toolOutput || error.message));
     const controller = new AbortController(); controller.abort();
     await assert.rejects(engine.verifyChangedAudio(item, input, controller.signal), /Cancelled/);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }

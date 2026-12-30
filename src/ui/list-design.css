@@ -89,9 +89,10 @@ html:root[data-layout=list][data-platform] body {
   #list :is(th, td):first-child { padding-left: 16px; }
   #list tbody th { font-weight: 500; }
   #list thead th { position: sticky; top: 0; z-index: 1; padding-block: 8px; color: var(--theme-muted); background: var(--theme-background); border-bottom: 1px solid var(--theme-border); }
-  #list thead th:nth-child(1) { width: 32%; }
-  #list thead th:nth-child(2) { width: 20%; }
-  #list thead th:nth-child(3) { width: 20%; }
+  #list thead th:nth-child(1) { width: 27%; }
+  #list thead th:nth-child(2) { width: 19%; }
+  /* The part that tells two new tracks apart, stereo or 5.1, comes last, so this column needs the room. */
+  #list thead th:nth-child(3) { width: 26%; }
   #list thead th:nth-child(4) { width: 11%; }
   #list tbody tr { cursor: default; user-select: none; outline: none; }
   #list tbody tr:nth-child(even) > * { background: color-mix(in srgb, var(--theme-text) 4%, transparent); }
@@ -158,6 +159,9 @@ html:root[data-layout=list][data-platform].compact body #list tbody > tr > * { p
     main.with-inspector { padding-right: 256px; }
     #inspector { width: 256px; padding: 16px 14px; }
     #list :is(th, td):nth-child(4) { display: none; }
+    #list thead th:nth-child(1) { width: 24%; }
+    #list thead th:nth-child(2) { width: 21%; }
+    #list thead th:nth-child(3) { width: 33%; }
     #list-search { flex: 0 1 96px; min-width: 60px; }
     #list-tools, .import-controls { gap: 6px; }
     #list-tools button, #list-menu > summary { padding-inline: 9px; }

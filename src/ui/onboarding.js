@@ -41,7 +41,7 @@ function receiverDetail() {
     reference.append(element('summary', '', 'Preset notes'), element('p', '', receiver.note));
     showSources(reference, receiver.sources);
     detail.append(reference);
-  } else detail.textContent = 'Custom receiver: enable Advanced and confirm your receiver’s supported formats.';
+  } else detail.textContent = 'Custom receiver: open Audio rules… and confirm your receiver’s supported formats.';
   const playback = $('conversion-mode').value === 'playback';
   $('receiver-next').disabled = playback && ((!selectedReceiver || receiver?.status === 'directory-only') && !$('advanced-enabled').checked);
   $('receiver-help').textContent = $('receiver-next').disabled ? 'Choose a supported preset or confirm capabilities in Audio rules.' : '';

@@ -79,11 +79,17 @@ test('a movie trimmed without re-encoding converts in full, says what reappears 
 
 test('a recording that starts in the middle of a scene keeps every frame', async t => {
   const root = await folder(t);
-  for (const codec of [['mpeg2video'], ['libx264', '-bf', '2']]) {
-    const whole = path.join(root, 'whole.ts'), file = path.join(root, `${codec[0]}.ts`);
-    await ff(...picture(8), ...tone(8), '-c:v', ...codec, '-g', '48', '-c:a', 'mp2', whole);
+  const cases = [
+    { name: 'mpeg2video', codec: ['mpeg2video'], source: picture(8), seconds: 8, at: 0.3 },
+    { name: 'libx264', codec: ['libx264', '-bf', '2'], source: picture(8), seconds: 8, at: 0.3 },
+    // With several reference frames, the decoder also complains that it cannot drop frames it never saw.
+    { name: 'libx264-references', codec: ['libx264', '-bf', '3', '-refs', '4', '-b_strategy', '0'], source: ['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=12'], seconds: 12, at: 0.15 }
+  ];
+  for (const { name, codec, source, seconds, at } of cases) {
+    const whole = path.join(root, `${name}-whole.ts`), file = path.join(root, `${name}.ts`);
+    await ff(...source, ...tone(seconds), '-c:v', ...codec, '-g', '48', '-c:a', 'mp2', whole);
     const bytes = await fs.readFile(whole);
-    await fs.writeFile(file, bytes.subarray(Math.floor(bytes.length * 0.3 / 188) * 188));
+    await fs.writeFile(file, bytes.subarray(Math.floor(bytes.length * at / 188) * 188));
     const { item, probe } = await convert(root, file);
     const frames = async (source, stream) => (await run(tools.ffprobe, ['-v', 'quiet', '-select_streams', String(stream.index), '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', source])).stdout.trim().split(/\s+/).length;
     const video = value => value.streams.find(stream => stream.codec_type === 'video');
@@ -98,6 +104,13 @@ test('only complaints about undecoded video are set aside', () => {
     assert.equal(withoutVideoStartup(`${noise}\n${real}`).trim(), real);
   }
   assert.ok(reportsDamage(noise));
+  const references = '[h264 @ 0x1] mmco: unref short failure\n    Last message repeated 2 times';
+  assert.equal(withoutVideoStartup(references).trim(), '');
+  assert.ok(reportsDamage(references));
+  // Only this message, from this decoder, and only as the whole line.
+  for (const real of ['[hevc @ 0x1] mmco: unref short failure', '[h264 @ 0x1] mmco: unref short failure in frame 4', 'mmco: unref short failure']) {
+    assert.equal(withoutVideoStartup(real), real);
+  }
 });
 
 test('details that change while the movie itself does not leave its conversion alone', async t => {

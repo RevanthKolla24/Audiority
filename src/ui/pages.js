@@ -88,7 +88,7 @@ function showPage(page) {
   $('setup').hidden = page !== 'queue' || !!savedSettings;
   $('workspace').hidden = page !== 'queue' || !savedSettings;
   for (const name of ['queue', 'settings', 'statistics']) { if (page === name) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current'); }
-  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create a playback profile';
+  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create an audio profile';
   if (typeof syncListNavigation === 'function') syncListNavigation();
   if (page === 'queue') render();
 }
@@ -189,7 +189,7 @@ function renderStatistics({ stats, warning, enabled }) {
   }
   const breakdown = (id, entries) => { const parent = $(id); parent.replaceChildren(); if (!entries.length) parent.append(element('p', 'meta', 'No activity yet.')); for (const [label, value] of entries) { const row = element('div', 'stats-row'); row.append(element('span', '', label), element('span', '', String(value))); parent.append(row); } };
   breakdown('stats-codecs', [...Object.entries(stats.codecs), ...Object.entries(stats.downmixes)]);
-  breakdown('stats-profiles', Object.entries(stats.profiles).map(([name, n]) => [name, `${n.completed} completed · ${gb(n.sourceBytes)} · ${n.failed} failed`]));
+  breakdown('stats-profiles', Object.entries(stats.profiles).map(([name, n]) => [name, `${n.completed} completed · ${gb(n.sourceBytes)} · ${n.failed} failed · ${n.cancelled} cancelled`]));
   breakdown('stats-days', Object.entries(stats.days).sort(([a], [b]) => b.localeCompare(a)).slice(0, 30).map(([day, n]) => [day, `${n.completed} completed · ${gb(n.sourceBytes)} · ${n.failed} failed · ${n.cancelled} cancelled`]));
   breakdown('stats-recent', stats.recent.map(job => [`${new Date(job.at).toLocaleString()} · ${job.profile}${job.filename ? ` · ${job.filename}` : ''}`, `${job.status} · ${job.counts.processingSeconds.toFixed(1)} s · ${gb(job.counts.sourceBytes)}`]));
 }

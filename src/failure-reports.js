@@ -108,7 +108,7 @@ function captureFailure(item, error, { version = require('../package.json').vers
   const clip = (value, bytes) => { const result = clipped(value, bytes); if (result !== String(value ?? '')) truncated = true; return result; };
   const tracks = item.plan?.tracks || [];
   const paths = [item.file, item.output, item.temporaryOutput, ...(item.sidecars || []).map(sidecar => sidecar.file)].filter(file => typeof file === 'string').slice(0, 64).map(file => clip(file, 4096));
-  const rawMessage = String(error.message || error), message = clippedMessage(rawMessage, 32 * 1024);
+  const rawMessage = [String(error.message || error), error.toolOutput].filter(Boolean).join(' '), message = clippedMessage(rawMessage, 32 * 1024);
   if (message !== rawMessage) truncated = true;
   const report = { version: 1, id: crypto.randomUUID(), at: new Date().toISOString(), appVersion: String(version), platform: process.platform, arch: process.arch, stage: clip(stage, 512), verificationStage: clip(item.verificationStage || '', 1024), message, code: clip(error.code || '', 128),
     plan: tracks.slice(0, 64).map(track => {

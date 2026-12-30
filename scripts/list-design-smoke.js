@@ -9,6 +9,12 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { toolPaths } = require('../src/tools');
 const { newProfileSettings } = require('../src/profiles');
+const { Engine } = require('../src/engine');
+// Records the order movies start in, and can hold one open so the queue stays running.
+const started = [];
+let hold;
+const convert = Engine.prototype.convert;
+Engine.prototype.convert = async function (item, ...rest) { started.push(item.name); await hold; return convert.call(this, item, ...rest); };
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority-list-'));
 app.setPath('userData', userData);
 app.on('will-quit', () => fs.rmSync(userData, { recursive: true, force: true }));
@@ -118,6 +124,23 @@ app.on('browser-window-created', (_event, window) => {
           assert.deepEqual(await run(covered), [], `${design} header at ${width}`);
         }
       }
+      // "New track" must show enough to tell stereo from 5.1, with the side panel open, in the Windows layout.
+      const platform = await run(`document.documentElement.dataset.platform`), cut = [];
+      await run(`document.documentElement.dataset.platform = 'win32'`);
+      for (const design of ['receiver', 'list']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        for (const width of [960, 1240]) {
+          window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 150));
+          await check(`!$('inspector').hidden`);
+          cut.push(...await run(`['Dolby Digital stereo', 'Dolby Digital 5.1'].flatMap(text => {
+            const cell = $('list').tBodies[0].rows[0].cells[2], before = cell.textContent;
+            cell.textContent = text; const hidden = cell.scrollWidth - cell.clientWidth; cell.textContent = before;
+            return hidden > 0 ? ['${design} at ${width}: ' + text + ' cut by ' + hidden] : [];
+          })`));
+        }
+      }
+      assert.deepEqual(cut, []);
+      await run(`document.documentElement.dataset.platform = '${platform}'; changeTheme({ type: 'design', design: 'list' })`);
       // Adding files shows a count and Cancel, which must not push the other controls over each other.
       await run(`$('list-menu').open = false; importing = true; render(); $('import-progress').textContent = '1,204 found · 1,180 inspected · 24 skipped'`);
       for (const width of [960, 1240]) {
@@ -168,8 +191,23 @@ app.on('browser-window-created', (_event, window) => {
       // Convert everything and look at the result the way a person would.
       picked = [output]; await run(`$('folder').click()`);
       await waitFor(`!!output && !$('start').hidden && $('start').textContent === 'Convert 3' && $('destination').textContent === 'Saving to converted'`);
+      // A waiting movie can be moved up during a run and while paused, without touching the one being converted.
+      await run(`api.getAppSettings().then(({ preferences }) => api.saveAppSettings({ ...preferences, parallelJobs: 1 }))`);
+      let release; hold = new Promise(resolve => { release = resolve; });
+      const moveToTop = `[...$('inspector').querySelectorAll('button')].find(button => button.textContent === 'Move to top')`;
       await run(`$('start').click()`);
+      await waitFor(`running && [...items.values()].some(item => item.status === 'Converting')`);
+      await run(`${row('Voyage')}.click()`);
+      await check(`${moveToTop}.disabled === false && $('inspector').querySelector('.inspector-remove').disabled`);
+      await run('api.pause()'); await waitFor(`queuePaused`);
+      await check(`${moveToTop}.disabled === false`);
+      await run('api.resume()'); await waitFor(`!queuePaused && !pauseRequestPending`);
+      await run(`${moveToTop}.click()`);
+      await waitFor(`!priorityRequestPending && !${moveToTop}`);
+      assert.deepEqual(started, ['Harbor Lights S01E01.mkv']);
+      release(); hold = undefined;
       await waitFor(`!running && [...items.values()].filter(item => item.output).length === 3`);
+      assert.deepEqual(started, ['Harbor Lights S01E01.mkv', 'The Long Voyage (2019).mkv', 'Harbor Lights S01E02.mkv']);
       await run(`document.querySelector('[data-view=finished]').click()`);
       await waitFor(`$('list').tBodies[0].rows.length === 3 && [...$('list').tBodies[0].rows].every(row => row.cells[4].textContent === 'Done')`);
       await run(`${row('S01E01')}.click()`);
@@ -208,6 +246,7 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`!importing && [...items.values()].some(item => item.inspectionFailed)`);
       await run(`document.querySelector('[data-view=queue]').click(); ${row('Broken')}.click()`);
       await check(`!!$('inspector').querySelector('.export-failure-report') && !!$('inspector').querySelector('.retry-inspection')`);
+      await check(`$('inspector').textContent.includes('This file can’t be read.') && !$('inspector').textContent.includes('Tool ffprobe')`);
       // Closing the report returns to its button even when the panel was rebuilt meanwhile.
       await run(`$('inspector').querySelector('.export-failure-report').focus(); $('inspector').querySelector('.export-failure-report').click()`);
       await run(`{ const old = $('inspector').querySelector('.export-failure-report'); old.replaceWith(old.cloneNode(true)); $('diagnostic-close').click(); }`);
