@@ -407,8 +407,8 @@ app.whenReady().then(async () => {
     // The window frame is fixed at creation; every design lays out correctly in either frame.
     const insetTitle = insetWindow = process.platform === 'darwin' && appearance.design !== 'classic';
     // The window and the page start in the colors in use, so a dark theme never opens on white.
-    const { id, mode, colors, field } = [...builtins, ...appearance.custom].find(theme => theme.id === appearance.activeId) || builtins[0];
-    const startColors = `--audiority-theme=${encodeURIComponent(JSON.stringify({ id: id || '', mode, colors, field }))}`;
+    const { id, mode, colors } = [...builtins, ...appearance.custom].find(theme => theme.id === appearance.activeId) || builtins[0];
+    const startColors = `--audiority-theme=${encodeURIComponent(JSON.stringify({ id: id || '', mode, colors }))}`;
     // Windows takes the app's own icon, which has a sharp version for each size.
     window = new BrowserWindow({ ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: appIcon }), ...windowOptions, backgroundColor: colors.background, title: 'Audiority', ...(insetTitle ? { titleBarStyle: 'hiddenInset', trafficLightPosition: windowButtons() } : {}), webPreferences: { additionalArguments: [`--audiority-design=${appearance.design}`, startColors, ...(insetTitle ? ['--audiority-inset-title'] : [])], preload: path.join(__dirname, 'preload.js'), spellcheck: false, contextIsolation: true, nodeIntegration: false, sandbox: true } });
     if (process.platform === 'win32') {

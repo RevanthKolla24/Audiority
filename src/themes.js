@@ -38,14 +38,6 @@ builtins.push(
   { id: 'receiver', name: 'Receiver', mode: 'dark', colors: palette(['#202528','#191d1e','#2b3134','#eef1f1','#a9b2b4','#a6f0dc','#0d1715','#3b4245','#2d3437','#e8bf7e','#392e20','#ffb1a5','#402722']) },
   { id: 'glass', name: 'Glass', mode: 'light', colors: palette(['#f1f8fa','#ffffff','#e3eff3','#14252b','#3a4f59','#14252b','#ffffff','#b9c8cd','#e6eff2','#7a4e12','#fbf0dc','#9c3326','#fae4de']) }
 );
-// The divider color is too faint for the edge of a text field, which needs 3:1. Each built-in theme gets a second,
-// stronger edge: its divider color moved toward its text color. Custom themes keep the border color they were given.
-const mix = (a, b, amount) => `#${[1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - amount) + parseInt(b.slice(i, i + 2), 16) * amount).toString(16).padStart(2, '0')).join('')}`;
-for (const theme of builtins) {
-  const { border, text, surface, background, sidebar } = theme.colors;
-  theme.field = border;
-  for (let step = 1; step <= 40 && Math.min(...[surface, background, sidebar].map(color => contrast(theme.field, color))) < 3.2; step++) theme.field = mix(border, text, step / 40);
-}
 // Validate theme: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateTheme(value) {
   if (!value || value.version !== 1 || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 80 || !['light','dark'].includes(value.mode)) throw new Error('Invalid theme: use version 1, a name (1–80 characters), and light/dark mode.');
