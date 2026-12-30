@@ -13,7 +13,7 @@ const { toolPaths } = require('../src/tools');
 const { newProfileSettings } = require('../src/profiles');
 const { builtins } = require('../src/themes');
 
-const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority-contrast-'));
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority-themes-'));
 app.setPath('userData', userData);
 app.on('will-quit', () => fs.rmSync(userData, { recursive: true, force: true }));
 // A dark custom theme is in use before the app starts, so its colors must be there from the first frame.
@@ -74,14 +74,19 @@ app.on('browser-window-created', (_e, window) => {
   const run = code => window.webContents.executeJavaScript(code);
   const pause = ms => new Promise(r => setTimeout(r, ms));
   const waitFor = async code => { for (let i = 0; i < 600; i++) { if (await run(code)) return; await pause(100); } throw new Error('timeout ' + code); };
-  async function picture() {
-    await run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
-    await pause(30);
-    const data = (await window.webContents.capturePage()).toBitmap();
-    // The bitmap is in device pixels.
-    const [width, height] = await run('[innerWidth, innerHeight]'), scale = Math.sqrt(data.length / 4 / (width * height)), stride = Math.round(width * scale);
-    return { scale, data, at(x, y) { const column = Math.round(x), i = (Math.round(y) * stride + column) * 4; return column >= 0 && column < stride && i >= 0 && i < data.length ? [data[i + 2], data[i + 1], data[i]] : null; } };
+  // Only the part asked for is captured, which is much quicker than the whole window.
+  async function picture(part) {
+    // Two frames, so the change asked for is the one captured. One was not always enough.
+    await run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))))');
+    const [width, height] = await run('[innerWidth, innerHeight]');
+    const x = part ? Math.max(0, Math.floor(part[0])) : 0, y = part ? Math.max(0, Math.floor(part[1])) : 0;
+    const w = part ? Math.min(width - x, Math.ceil(part[2])) : width, h = part ? Math.min(height - y, Math.ceil(part[3])) : height;
+    const data = (await window.webContents.capturePage(part ? { x, y, width: w, height: h } : undefined)).toBitmap();
+    // The bitmap is in device pixels, and callers ask with page positions in the same unit.
+    const scale = Math.sqrt(data.length / 4 / (w * h)), stride = Math.round(w * scale), left = Math.round(x * scale), top = Math.round(y * scale);
+    return { scale, data, at(px, py) { const column = Math.round(px) - left, i = ((Math.round(py) - top) * stride + column) * 4; return column >= 0 && column < stride && i >= 0 && i < data.length ? [data[i + 2], data[i + 1], data[i]] : null; } };
   }
+
   // The page refuses added <style> elements, so this goes in through Electron.
   let inserted;
   const style = async css => {
@@ -93,7 +98,8 @@ app.on('browser-window-created', (_e, window) => {
   const results = [];
   const record = (where, kind, name, value, need) => results.push({ ...where, kind, name, ratio: Math.round(value * 100) / 100, need });
 
-  async function measure(where) {
+  // Focus rings and borders do not depend on which movie is selected, so the second selection measures only text.
+  async function measure(where, textOnly) {
     await run(`void document.activeElement?.blur()`); await style('');
     // Text: hide the letters, then compare their color with what is painted behind them.
     const texts = await run('__texts()');
@@ -111,6 +117,7 @@ app.on('browser-window-created', (_e, window) => {
       }
       if (worst < Infinity) record(where, text.kind, text.name, worst, 4.5);
     }
+    if (textOnly) return;
     // Field borders: the painted edge against what is painted just outside it.
     const fields = await run('__fields()'), shown = await picture(), s = shown.scale;
     for (const { name, rect: [x, y, w, h], radius } of fields) {
@@ -129,10 +136,10 @@ app.on('browser-window-created', (_e, window) => {
     // Focus rings: the pixels that change when an element is focused.
     for (const selector of await run('__focusTargets()')) {
       await run(`void document.activeElement?.blur()`);
-      const before = await picture();
-      const box = await run(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.focus({ focusVisible: true, preventScroll: true }); const r = node.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`);
-      const after = await picture(), k = after.scale, changed = [];
-      const [x, y, w, h] = box;
+      const [x, y, w, h] = await run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`);
+      const around = [x - 8, y - 8, w + 16, h + 16], before = await picture(around);
+      await run(`void document.querySelector(${JSON.stringify(selector)}).focus({ focusVisible: true, preventScroll: true })`);
+      const after = await picture(around), k = after.scale, changed = [];
       for (let py = Math.round((y - 7) * k); py < (y + h + 7) * k; py++) for (let px = Math.round((x - 7) * k); px < (x + w + 7) * k; px++) {
         const a = before.at(px, py), b = after.at(px, py);
         if (a && b && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) > 12) changed.push(ratio(a, b));
@@ -150,9 +157,9 @@ app.on('browser-window-created', (_e, window) => {
     const box = await run(`(() => { const node = document.querySelector('#list tbody tr[aria-selected=true]'); if (!node || !__visible(node)) return null; const r = node.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`);
     if (!box) return;
     await style('');
-    const selected = await picture();
+    const selected = await picture(box);
     await run(`void document.querySelector('#list tbody tr[aria-selected=true]').setAttribute('aria-selected', 'false')`);
-    const plain = await picture(), k = plain.scale, strong = [];
+    const plain = await picture(box), k = plain.scale, strong = [];
     await run(`render()`);
     const [x, y, w, h] = box;
     for (let py = Math.round(y * k); py < (y + h) * k; py++) for (let px = Math.round(x * k); px < (x + w) * k; px++) {
@@ -239,15 +246,15 @@ app.on('browser-window-created', (_e, window) => {
         for (const theme of builtins) {
           step = `${design} ${theme.id}`;
           await run(`void (applyTheme(${JSON.stringify(theme)}), $('message').textContent = '')`);
-          await run(`$('nav-queue').click()`); await pause(150);
+          await run(`$('nav-queue').click()`); await pause(20);
           if (design === 'classic') await measure({ design, theme: theme.id, page: 'queue' });
           else for (const index of [0, 1]) {
-            await run(`void document.querySelectorAll('#list tbody tr')[${index}].click()`); await pause(100);
-            await measure({ design, theme: theme.id, page: 'queue' });
+            await run(`void document.querySelectorAll('#list tbody tr')[${index}].click()`); await pause(20);
+            await measure({ design, theme: theme.id, page: 'queue' }, index === 1);
             if (index === 0) await measureSelection({ design, theme: theme.id, page: 'queue' });
           }
-          await run(`$('nav-settings').click()`); await pause(150);
-          await run(`document.querySelector('[data-settings="files"]').click()`); await pause(100);
+          await run(`$('nav-settings').click()`); await pause(20);
+          await run(`document.querySelector('[data-settings="files"]').click()`); await pause(20);
           await measure({ design, theme: theme.id, page: 'settings' });
         }
       }
@@ -256,7 +263,7 @@ app.on('browser-window-created', (_e, window) => {
       const worst = new Map();
       for (const r of failed) { const key = `${r.design} | ${r.kind} | ${r.name}`; const entry = worst.get(key) || { themes: new Set(), ratio: 99 }; entry.themes.add(r.theme); entry.ratio = Math.min(entry.ratio, r.ratio); worst.set(key, entry); }
       for (const [key, entry] of worst) console.log(`${key} | worst ${entry.ratio} | ${entry.themes.size} themes: ${[...entry.themes].join(' ')}`);
-      console.log(`${results.length} measurements, ${failed.length} below their limit.`);
+      console.log(`Theme smoke test: ${results.length} measurements, ${failed.length} below their limit.`);
       for (const kind of ['warning', 'count', 'focus ring', 'field border', 'selected row']) if (!results.some(r => r.kind === kind)) throw new Error(`Nothing measured for: ${kind}`);
       clearTimeout(timeout); app.exit(failed.length ? 1 : 0);
     } catch (error) { console.error(step, error); clearTimeout(timeout); app.exit(1); }

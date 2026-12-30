@@ -377,7 +377,7 @@ npm run test:ui
 npm audit
 ```
 
-`npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
+`npm run test:ui:themes`, which `test:ui:list` runs too, checks the theme editor and measures the colors drawn for every built-in theme in every design. `npm run test:features` opens the app in every design, uses every feature by its own button and checks the result, including after a restart. `npm test` runs policy tests and real conversions of generated media, including mixed audio, stream copying, subtitles, metadata, unchanged inputs, output-name collisions, unsupported 7.1, corrupt input, and cancellation.
 
 ### Conversion policy
 

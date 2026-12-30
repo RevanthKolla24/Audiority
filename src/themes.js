@@ -45,7 +45,7 @@ const mix = (a, b, amount) => `#${[1, 3, 5].map(i => Math.round(parseInt(a.slice
 for (const theme of builtins) {
   const { border, text, surface, background, sidebar } = theme.colors;
   theme.field = border;
-  for (let step = 1; step <= 40 && Math.min(...[surface, background, sidebar].map(color => contrast(theme.field, color))) < 3.2; step++) theme.field = mix(border, text, step / 40);
+  for (let step = 1; step <= 40 && Math.min(...[surface, background, sidebar].map(color => contrast(theme.field, color))) < 3.35; step++) theme.field = mix(border, text, step / 40);
 }
 // Validate theme: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateTheme(value) {
