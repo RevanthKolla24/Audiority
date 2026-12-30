@@ -108,7 +108,7 @@ async function pollWatchFolder() {
   } finally { watchBusy = false; }
 }
 const { builtins, designThemes, tokenNames, loadThemes, saveThemes, mutateThemes, validateTheme } = require('./themes');
-const { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
+const { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, latestJob, confirmJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
 let preferences = preferencesDefaults(), stats = statsDefaults(), preferencesWarning = '', statsWarning = '', appStateBusy = false;
 
 let window, engine, outputDirectory = '', running = false, importing = false, profileBusy = false, controller, settings = null, settingsWarning = '', library = emptyLibrary();
@@ -151,6 +151,31 @@ const { createQueueWriter, snapshotQueue } = require('./queue-writer');
 const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: snapshot => saveQueue(app.getPath('userData'), snapshot),
   onError: error => send('queue-warning', { message: `Queue could not be saved: ${error.message}` }) });
 function persistQueue(required = false) { return queuePersistence.save(required); }
+// A save that fails keeps the new totals here, and the next save writes them as well.
+const UNSAVED_STATS = 'Statistics could not be saved:';
+async function keepStats(next) {
+  stats = next;
+  try {
+    stats = await saveState(app.getPath('userData'), 'statistics.json', next, validateStats);
+    if (statsWarning.startsWith(UNSAVED_STATS)) statsWarning = '';
+  } catch (error) { statsWarning = `${UNSAVED_STATS} ${error.message}. Conversion results are unaffected.`; }
+  send('statistics-changed', {});
+}
+async function retryUnsavedStats() {
+  if (preferences.statsEnabled && statsWarning.startsWith(UNSAVED_STATS)) await keepStats(stats);
+}
+// A job counted as unfinished whose new file is confirmed afterwards has its own record corrected.
+async function correctConfirmedJobs() {
+  if (!preferences.statsEnabled) return;
+  for (const item of items.values()) {
+    if (item.status !== 'Complete' || !item.output || item.outputUnavailable) continue;
+    const job = latestJob(stats, item, item.output);
+    if (!job || job.status === 'completed') continue;
+    // A job restored from the saved queue may not carry the source size.
+    const size = item.size || (await fs.stat(item.file).catch(() => null))?.size || 0;
+    await keepStats(confirmJob(stats, { item: { ...item, size }, destination: item.output, outputBytes: size && item.outputSnapshot?.size }));
+  }
+}
 // The page has one line for these, so several at once are sent together.
 const waitingWarnings = [];
 let pageLoaded = false;
@@ -256,7 +281,8 @@ app.whenReady().then(async () => {
   const loadedPreferences = await loadState(app.getPath('userData'), 'app-settings.json', preferencesDefaults, validatePreferences, { label: 'settings', repair: repairPreferences });
   preferences = loadedPreferences.state; preferencesWarning = loadedPreferences.warning;
   engine.setPreferences(preferences);
-  watcher.restore((await loadState(app.getPath('userData'), 'watch-folder.json', () => watcher.memory(''), validateMemory)).state, preferences.watchFolder);
+  const loadedWatchMemory = await loadState(app.getPath('userData'), 'watch-folder.json', () => watcher.memory(''), validateMemory, { label: 'watch folder record' });
+  watcher.restore(loadedWatchMemory.state, preferences.watchFolder);
   outputDirectory = preferences.rememberOutput ? preferences.outputDirectory : '';
   const loadedStats = await loadState(app.getPath('userData'), 'statistics.json', statsDefaults, validateStats, { label: 'activity' });
   stats = loadedStats.state; statsWarning = loadedStats.warning;
@@ -286,7 +312,7 @@ app.whenReady().then(async () => {
   const cleanupDirectories = [outputDirectory, ...recovered.state.items.flatMap(item =>
     [item.temporaryOutput, item.output].filter(Boolean).map(file => path.dirname(file)))];
   await cleanupOrphanedTempFiles(cleanupDirectories, { items: recovered.state.items });
-  const recoveryWarnings = [preferencesWarning, settingsWarning, appearanceWarning, statsWarning, recovered.warning, ...publicationWarnings].filter(Boolean);
+  const recoveryWarnings = [preferencesWarning, loadedWatchMemory.warning, settingsWarning, appearanceWarning, statsWarning, recovered.warning, ...publicationWarnings].filter(Boolean);
   // Keep every saved record in memory before exposing the window. A cancelled
   // startup must never replace the queue with just the jobs inspected so far.
   for (const saved of recovered.state.items) {
@@ -352,6 +378,7 @@ app.whenReady().then(async () => {
       if (!recovered.warning) {
         if (!startupController.signal.aborted) await persistQueue();
       }
+      if (!startupController.signal.aborted) await correctConfirmedJobs();
     } finally {
       recovered.state.items = [];
       initializing = false;
@@ -489,12 +516,15 @@ app.whenReady().then(async () => {
         if (confirmation.response !== 1) throw new Error('Auto-Trash was not enabled. Settings were not saved.');
         if (queueQuitPending) throw new Error('Application shutdown is in progress.');
       }
-      if (next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled) { watcher.reset(); savedWatchMemory = ''; }
-      // One last look under the old name, so files converted a moment ago are remembered too.
-      if (next.watchEnabled && next.outputSuffix !== preferences.outputSuffix) await watcher.scan(next.watchFolder, { outputSuffix: preferences.outputSuffix }).catch(() => {});
+      const watchChanged = next.watchFolder !== preferences.watchFolder || next.watchEnabled !== preferences.watchEnabled;
+      const previousSuffix = preferences.outputSuffix;
       const purgeFilenames = preferences.storeFilenames && !next.storeFilenames;
       const planningChanged = ['allowedLanguages', 'keepDefaultTrack', 'keepOriginal'].some(key => JSON.stringify(next[key]) !== JSON.stringify(preferences[key]));
       preferences = await saveState(app.getPath('userData'), 'app-settings.json', next, validatePreferences);
+      // The watch folder forgets what it has seen only once the change is saved.
+      if (watchChanged) { watcher.reset(); savedWatchMemory = ''; }
+      // One last look under the old name, so files converted a moment ago are remembered too.
+      if (preferences.watchEnabled && preferences.outputSuffix !== previousSuffix) await watcher.scan(preferences.watchFolder, { outputSuffix: previousSuffix }).catch(() => {});
       scheduleWatchFolder();
       preferencesWarning = '';
       engine.setPreferences(preferences);
@@ -852,6 +882,7 @@ app.whenReady().then(async () => {
           }
         }
       }
+      await correctConfirmedJobs();
       if (saveError) throw saveError;
     };
     if ([...items.values()].some(item => item.publicationIntent) && !nextQueueItem(items, new Set())) {
@@ -919,23 +950,24 @@ app.whenReady().then(async () => {
     controller = new AbortController();
     send('running', { value: true });
     let sleepBlocker = null;
+    const stayAwake = () => { if (preferences.preventSleep && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension'); };
+    const allowSleep = () => { if (sleepBlocker !== null) powerSaveBlocker.stop(sleepBlocker); sleepBlocker = null; };
     const finished = { completed: 0, failed: 0, cancelled: false };
     // Movies can finish together; each result must build on the one saved before it.
     let recording = Promise.resolve();
     const record = (status, item, started, outputBytes = 0) => {
       if (status !== 'cancelled') finished[status]++;
-      return recording = recording.then(() => recordResult(status, item, started, outputBytes));
+      const destination = item.output || item.publicationIntent?.destination;
+      return recording = recording.then(() => recordResult(status, item, started, outputBytes, destination));
     };
-    const recordResult = async (status, item, started, outputBytes) => {
+    const recordResult = async (status, item, started, outputBytes, destination) => {
       if (!preferences.statsEnabled) return;
       try {
-        const next = recordJob(stats, { status, item, outputBytes, seconds: (performance.now() - started) / 1000, profile: library.profiles.find(p => p.id === library.activeId)?.name || '', storeFilenames: preferences.storeFilenames });
-        stats = await saveState(app.getPath('userData'), 'statistics.json', next, validateStats);
-        send('statistics-changed', {});
+        await keepStats(recordJob(stats, { status, item, destination, outputBytes, seconds: (performance.now() - started) / 1000, profile: library.profiles.find(p => p.id === library.activeId)?.name || '', storeFilenames: preferences.storeFilenames }));
       } catch (error) { statsWarning = `Statistics could not be saved: ${error.message}. Conversion results are unaffected.`; send('statistics-changed', {}); }
     };
     try {
-      if (preferences.preventSleep) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension');
+      stayAwake();
       const attempted = new Set(options.failedOnly || options.jobId || options.jobIds ? [...items.values()].filter(item => !eligible.includes(item)).map(item => item.id) : []);
       const active = new Map();
       let stopped = false, failure, limit;
@@ -998,10 +1030,13 @@ app.whenReady().then(async () => {
             await record('completed', item, started, item.outputSnapshot?.size || 0);
           } else {
             const diagnostic = item.diagnostic;
-            send('status', { id: item.id, status: item.publicationIntent ? 'Needs attention' : controller.signal.aborted ? 'Cancelled' : 'Error', error: item.publicationIntent ? item.error : error.message, publicationIntent: item.publicationIntent || null, diagnostic, failureReports: item.failureReports });
+            const message = error.systemDrive ? `The system drive is full. ${error.message}` : error.message;
+            send('status', { id: item.id, status: item.publicationIntent ? 'Needs attention' : controller.signal.aborted ? 'Cancelled' : 'Error', error: item.publicationIntent ? item.error : message, publicationIntent: item.publicationIntent || null, diagnostic, failureReports: item.failureReports });
             await record(controller.signal.aborted ? 'cancelled' : 'failed', item, started);
             if (error.code === 'ENOSPC') {
-              if (!stopped) send('queue-warning', { message: 'Queue stopped because destination space is insufficient. Free space or change destination before retrying.' });
+              if (!stopped) send('queue-warning', { message: error.systemDrive
+                ? 'Queue stopped because the system drive is full. Audiority keeps temporary files and its queue there. Free space on it before retrying.'
+                : 'Queue stopped because the drive you are saving to is full. Free space on it or choose another output folder before retrying.' });
               stopped = true;
             }
           }
@@ -1015,7 +1050,12 @@ app.whenReady().then(async () => {
           // No work means completion, even if Pause was clicked during the final job.
           if (!item) break;
           // After waking, rescan: priorities may have changed while we were waiting.
-          if (isQueuePaused) { await queuePausePromise; continue; }
+          if (isQueuePaused) {
+            // Pausing lets the running movies finish. Once nothing is converting, the computer may sleep.
+            if (active.size) await Promise.race([queuePausePromise, ...active.values()]);
+            else { allowSleep(); await queuePausePromise; stayAwake(); }
+            continue;
+          }
           if (active.size) {
             limit ??= await parallelLimit(preferences.parallelJobs, [outputDirectory, ...eligible.map(job => path.dirname(job.file))]);
             if (active.size >= limit || active.size && !await hasRoom(outputDirectory, [...active.keys(), item])) { if (active.size) await Promise.race(active.values()); continue; }
@@ -1031,7 +1071,10 @@ app.whenReady().then(async () => {
       try {
         resumeQueue();
         try {
-          if (sleepBlocker !== null) powerSaveBlocker.stop(sleepBlocker);
+          allowSleep();
+          // One more try for totals that could not be saved while the queue ran.
+          await recording;
+          await retryUnsavedStats();
         } finally { await persistQueue(); }
       } finally {
         finished.cancelled = controller.signal.aborted;

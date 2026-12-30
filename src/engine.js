@@ -28,7 +28,7 @@ const { checkToolPair, checkPlanContract } = require('./tool-contract');
 const { conversionActivity } = require('./conversion-activity');
 const { publicationHelperPath, publishOutput, checkPublicationSupport, fileIdentity } = require('./publication');
 const { reserveStaging, assertOwned, assertSnapshot, removeOwned, matchesCreation, changedOutput } = require('./staging');
-const { checkNameHeadroom, availableOutputName } = require('./output-names');
+const { checkNameHeadroom, availableOutputName, hasSeparator } = require('./output-names');
 const { verifyCopiedStreams, copiedStreamMap } = require('./copied-streams');
 const { prepareArtwork, artworkStreams, artworkTags } = require('./artwork');
 const { mediaArguments } = require('./media-paths');
@@ -274,9 +274,9 @@ class Engine {
       return { ...result, stderr: withoutVideoStartup(result.stderr) };
     };
   }
-  // Accepts global settings; stores original-retention behavior for later planning.
   // Replaceable, so that tests need not write gigabytes to reach it.
   outputLimit(item) { return outputLimit(item); }
+  // Accepts global settings; stores original-retention behavior for later planning.
   setPreferences(preferences) { this.keepOriginal = !!preferences.keepOriginal; this.preferences = preferences; }
   // Profile language lists override global ones; an empty profile list inherits Settings.
   languageProfile(profile = this.profile) {
@@ -772,7 +772,7 @@ class Engine {
       for (const sidecar of item.sidecars || []) {
         if (signal?.aborted) { warnings.push('Cancelled during external subtitle copy; media output is complete.'); break; }
         try {
-          if (typeof sidecar.suffix !== 'string' || !/^\.[^/\\]+\.(ass|ssa|srt)$/i.test(sidecar.suffix) && !/^\.(ass|ssa|srt)$/i.test(sidecar.suffix)) throw new Error('Unsafe subtitle suffix.');
+          if (typeof sidecar.suffix !== 'string' || hasSeparator(sidecar.suffix) || !/^(\.[\s\S]+)?\.(ass|ssa|srt)$/i.test(sidecar.suffix)) throw new Error('Unsafe subtitle suffix.');
           const target = path.join(directory, `${path.parse(destination).name}${sidecar.suffix}`);
           onStage('Publishing', 'Copying external subtitles…');
           activity.start('subtitles', (await fs.stat(sidecar.file)).size);

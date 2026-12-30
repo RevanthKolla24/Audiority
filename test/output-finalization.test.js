@@ -21,10 +21,10 @@ async function fixture(t, { save = async () => {}, state = outputState, trash = 
   const item = { id: 'job', file: source, name: 'source.mkv', status: 'Ready', plan: { needsConversion: true, tracks: [], warnings: [] } };
   const events = [], records = [], saves = [], handlers = {};
   let trashes = 0, conversions = 0;
-  const context = vm.createContext({ finishedSummary: require('../src/finished-summary').finishedSummary,
+  const context = vm.createContext({ async correctConfirmedJobs() {}, async retryUnsavedStats() {}, finishedSummary: require('../src/finished-summary').finishedSummary,
     items: new Map([[item.id, item]]), running: false, importing: false, profileBusy: false, appStateBusy: false,
     settings: {}, outputDirectory: root, isQueuePaused: false, resumeQueue() {}, AbortController, performance,
-    preferences: { ...preferencesDefaults(), preventSleep: false, statsEnabled: true, trashOriginals: true }, library: { profiles: [] }, stats: {},
+    preferences: { ...preferencesDefaults(), preventSleep: false, statsEnabled: true, trashOriginals: true }, library: { profiles: [] }, stats: {}, statsWarning: '',
     app: { getPath: () => root }, validateStats: value => value, saveState: async (_root, _name, value) => value,
     recordJob: (value, event) => { records.push(event.status); return value; }, nextQueueItem, path: require('node:path'), parallelLimit: async () => 1, hasRoom: async () => true, outputState: state,
     reconcileTemporary: async () => {}, captureFailure, recoverPublicationIntents,
@@ -38,6 +38,7 @@ async function fixture(t, { save = async () => {}, state = outputState, trash = 
     } }
   });
   const main = await fs.readFile(path.join(__dirname, '../src/main.js'), 'utf8');
+  vm.runInContext(main.slice(main.indexOf('const UNSAVED_STATS'), main.indexOf('async function retryUnsavedStats')), context);
   vm.runInContext(main.slice(main.indexOf("handle('start',"), main.indexOf('  window.loadFile(page)')), context);
   return { root, source, output, snapshot, item, context, events, records, saves, start: handlers.start,
     get trashes() { return trashes; }, get conversions() { return conversions; } };

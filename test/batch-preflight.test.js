@@ -21,7 +21,7 @@ const { captureFailure } = require('../src/failure-reports');
     const items = new Map(jobs.map(item => [item.id, item]));
     const converted = [], warnings = [];
     let handler;
-    const context = vm.createContext({ failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
+    const context = vm.createContext({ async correctConfirmedJobs() {}, async retryUnsavedStats() {}, failureMetadata: require('../src/failure-reports').failureMetadata, reconcileTemporary: require('../src/app-state').reconcileTemporary, scheduleWatchFolder() {}, queuePersistence: { idle: async () => {} }, captureFailure,
       handle: (_name, fn) => { handler = fn; }, items, nextQueueItem, path: { dirname: () => '' }, parallelLimit: async () => 1, hasRoom: async () => true,
       running: false, profileBusy: false, appStateBusy: false, importing: false,
       settings: {}, preferences: {}, outputDirectory: '/output', isQueuePaused: false,

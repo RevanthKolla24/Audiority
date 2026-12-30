@@ -25,7 +25,7 @@
     <div class="brand"><span class="brand-mark" aria-hidden="true">a</span><strong>Audiority</strong></div>
     <div id="sidebar-list" class="glass-only"></div>
     <nav id="library-nav" class="list-only" aria-label="Queue"><button type="button" data-view="queue">Queue<span></span></button><button type="button" data-view="converting">Converting<span></span></button><button type="button" data-view="finished">Finished<span></span></button><button type="button" data-view="attention">Needs attention<span></span></button></nav>
-    <nav class="app-nav" aria-label="Application pages"><button id="nav-queue" aria-current="page">Convert</button><button id="nav-statistics">Activity</button><button id="nav-settings">Settings</button></nav>
+    <nav class="app-nav" aria-label="Application pages"><button id="nav-queue" aria-current="page">Queue</button><button id="nav-statistics">Activity</button><button id="nav-settings">Settings</button></nav>
     <div id="sidebar-profile" class="list-only"></div>
   </aside>
   <main>
@@ -71,7 +71,7 @@
         <div class="inline-actions"><button id="custom-receiver" class="quiet">Custom receiver</button><button id="advanced-rules-open" type="button" class="quiet">Audio rules…</button></div>
       </section>
       <section id="playback-page" class="setup-card" hidden>
-        <h2>Where will you play your media?</h2><p>Include your player, connection, and TV as well as your receiver. After saving, choose an output folder in Convert.</p>
+        <h2>Where will you play your media?</h2><p>Include your player, connection, and TV as well as your receiver. After saving, choose an output folder in Queue.</p>
         <div class="form-grid">
           <label>Media platform<select id="media-platform"><option value="local">Local player / files</option><option value="plex">Plex</option><option value="jellyfin">Jellyfin</option><option value="other">Other</option></select></label>
           <label>Find a playback device<input id="device-search" type="search" placeholder="e.g. Firestick, 4K Max, Windows" aria-label="Search playback devices"></label>
@@ -141,7 +141,8 @@
           <label class="check"><input id="pref-dialogueBoost" type="checkbox">Raise the center channel on eligible 7.1 → 5.1 downmixes</label>
           <details><summary>How these audio settings apply</summary><p class="meta">Explicit profile retention overrides the global retention preference. Retaining originals increases output size. Normalization changes overall dynamics; center gain raises all center content and may increase peaks. Neither is required for compatibility.</p></details>
           <h2>Subtitles</h2><p class="meta">MP4 text subtitles become SRT, because MKV can’t hold them. Their styling may be lost. Your original file is never changed.</p>
-          <button id="settings-edit-profile" type="button">Edit active profile…</button>
+          <p id="settings-edit-profile-note" class="meta" role="status"></p>
+          <button id="settings-edit-profile" type="button" aria-describedby="settings-edit-profile-note">Edit active profile…</button>
         </section>
         <section class="setup-card" data-settings-panel="appearance" hidden><h2>Design</h2><p class="meta">Every design uses the same queue, profiles and settings.</p><div id="design-choice" role="group" aria-label="Design"><button type="button" data-design="list">New</button><button type="button" data-design="classic">Classic</button><button type="button" data-design="receiver">Receiver</button><button type="button" data-design="glass">Glass</button></div><h2>Display</h2><div id="theme-presets" class="theme-presets"></div><label class="check"><input id="pref-compact" type="checkbox">Compact queue</label><label class="check"><input id="pref-reducedMotion" type="checkbox">Reduce animations and motion</label></section>
         <section class="setup-card" data-settings-panel="performance" hidden>

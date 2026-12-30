@@ -13,6 +13,8 @@ const { sameSource, validateIdentity } = require('./source-safety');
 const { validateFailureReports, uniqueLegacyDiagnostic } = require('./failure-reports');
 const { retryWindows } = require('./fs-retry');
 const { creationIdentity, matchesCreation, removeOwned } = require('./staging');
+const { hasSeparator } = require('./output-names');
+const { onSystemDrive } = require('./system-drive');
 
 const preferencesDefaults = () => ({ version: 1, watchFolder: "", watchEnabled: false, watchConvert: false, notifyFinished: true, background: true, parallelJobs: 0, trashOriginals: false, allowedLanguages: [], keepDefaultTrack: true, keepOriginal: false, normalizeVolume: false, dialogueBoost: false, clearCompletedOnRestart: false, rememberOutput: true, outputDirectory: '', preserveFolders: true, outputSuffix: '.audiority', threads: 0, inspectionConcurrency: 2, preventSleep: true, compact: false, reducedMotion: false, statsEnabled: true, storeFilenames: false });
 // Validate preferences: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
@@ -62,10 +64,11 @@ function validateStats(value) {
   }
   return structuredClone(value);
 }
-function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile = '', storeFilenames = false, at = new Date().toISOString(), id = crypto.randomUUID() }) {
-  if (!['completed', 'failed', 'cancelled'].includes(status)) throw new Error('Invalid job status.');
-  const next = validateStats(state);
-  if (next.recent.some(job => job.id === id)) return next;
+// Jobs with a new file share the start of their ID, so one confirmed later can be found again, also after a restart.
+// The hash includes the queue's random job ID, so the history still holds nothing about the path.
+const jobTag = (item, destination) => `${crypto.createHash('sha256').update(`${item.id}\0${destination}`).digest('hex').slice(0, 32)}.`;
+const latestJob = (state, item, destination) => state.recent.find(job => job.id.startsWith(jobTag(item, destination)));
+function jobCounts(next, { status, item, outputBytes, seconds }) {
   const counts = counters(); counts[status] = 1; counts.processingSeconds = Math.max(0, seconds);
   if (status === 'completed') {
     counts.sourceBytes = item.size; counts.outputBytes = outputBytes; counts.mediaSeconds = item.duration;
@@ -79,6 +82,24 @@ function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile 
       if (track.downmix) { const key = `${track.sourceLayout} → ${track.layout}`; next.downmixes[key] = (next.downmixes[key] || 0) + 1; }
     }
   }
+  return counts;
+}
+// Turns the record of a failed or cancelled job into a completed one. Returns the state unchanged if there is none.
+function confirmJob(state, { item, destination, outputBytes = 0 }) {
+  const next = validateStats(state), job = latestJob(next, item, destination);
+  if (!job || job.status === 'completed') return next;
+  const counts = jobCounts(next, { status: 'completed', item, outputBytes, seconds: job.counts.processingSeconds });
+  const day = job.at.slice(0, 10);
+  const targets = [next.totals, Object.hasOwn(next.days, day) && next.days[day], Object.hasOwn(next.profiles, job.profile) && next.profiles[job.profile]].filter(Boolean);
+  for (const target of targets) for (const field of Object.keys(counts)) target[field] = Math.max(0, target[field] - job.counts[field]) + counts[field];
+  Object.assign(job, { status: 'completed', counts });
+  return validateStats(next);
+}
+function recordJob(state, { status, item, destination, outputBytes = 0, seconds = 0, profile = '', storeFilenames = false, at = new Date().toISOString(), id = (destination ? jobTag(item, destination) : '') + crypto.randomUUID() }) {
+  if (!['completed', 'failed', 'cancelled'].includes(status)) throw new Error('Invalid job status.');
+  const next = validateStats(state);
+  if (next.recent.some(job => job.id === id)) return next;
+  const counts = jobCounts(next, { status, item, outputBytes, seconds });
   const day = at.slice(0, 10);
   // Profile names are intentionally retained; media paths never are.
   const profileKey = profile || 'Unnamed profile';
@@ -199,14 +220,17 @@ async function saveState(directory, name, state, validate, { backup = '.bak' } =
     catch { /* Invalid old state must not prevent saving a valid replacement. */ }
     if (validPrevious) {
       try { await fs.writeFile(`${target}${backup}`, previous, { mode: 0o600 }); }
-      catch (error) { throw new Error(`Cannot save ${name}: backup failed with OS error.`, { cause: error }); }
+      catch (error) {
+        const full = error.code === 'ENOSPC' ? { code: 'ENOSPC', systemDrive: true } : {};
+        throw Object.assign(new Error(`Cannot save ${name}: backup failed with OS error.`, { cause: error }), full);
+      }
     } else {
       try { await preserveDamagedState(target, previous); }
       catch (error) { throw new Error(`Cannot save ${name}: damaged data could not be preserved.`, { cause: error }); }
     }
   }
   const temp = `${target}.${crypto.randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }); await retryWindows(() => fs.rename(temp, target)); }
+  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }).catch(onSystemDrive); await retryWindows(() => fs.rename(temp, target)).catch(onSystemDrive); }
   finally { await fs.unlink(temp).catch(() => {}); }
   return next;
 }
@@ -235,7 +259,7 @@ function validateQueue(value) {
     if (item.priority !== undefined && (!Number.isSafeInteger(item.priority) || item.priority < 0)) throw new Error('Invalid queue priority.');
     for (const key of ['output', 'temporaryOutput']) if (item[key] && !path.isAbsolute(item[key])) throw new Error('Invalid queue output path.');
     if (item.relativeDirectory && (path.isAbsolute(item.relativeDirectory) || item.relativeDirectory.split(process.platform === 'win32' ? /[\\/]/ : '/').includes('..'))) throw new Error('Invalid queue folder.');
-    if (item.sidecars && (!Array.isArray(item.sidecars) || item.sidecars.some(s => !path.isAbsolute(s.file || '') || typeof s.suffix !== 'string' || /[\\/]/.test(s.suffix)))) throw new Error('Invalid queue subtitles.');
+    if (item.sidecars && (!Array.isArray(item.sidecars) || item.sidecars.some(s => !path.isAbsolute(s.file || '') || typeof s.suffix !== 'string' || hasSeparator(s.suffix)))) throw new Error('Invalid queue subtitles.');
     const outputSnapshot = item.outputSnapshot === undefined ? undefined : validateIdentity(item.outputSnapshot);
     const finished = item.output ? require('./finished-summary').validateFinished(item.finished) : undefined;
     let trackSelection;
@@ -407,4 +431,4 @@ async function cleanupOrphanedTempFiles(outputDirectories, { io = fs, items = []
   for (const root of roots) await walk(root);
   return removed;
 }
-module.exports = { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, validateQueue, cleanupInterrupted, cleanupOrphanedTempFiles, removeRecoveryTemp, reconcileTemporary };
+module.exports = { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, latestJob, confirmJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, validateQueue, cleanupInterrupted, cleanupOrphanedTempFiles, removeRecoveryTemp, reconcileTemporary };

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Audiority-1.0
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { onSystemDrive } = require('./system-drive');
 const os = require('node:os');
 const { isAttachedPicture } = require('./stream-types');
 
@@ -14,7 +15,7 @@ function artworkTags(stream) {
 async function prepareArtwork(item, { tools, run, signal }) {
   const streams = artworkStreams(item);
   if (!streams.length) return { entries: [], close: async () => {} };
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-artwork-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'audiority-artwork-')).catch(onSystemDrive);
   const close = () => fs.rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   try {
     const entries = [];
@@ -27,7 +28,7 @@ async function prepareArtwork(item, { tools, run, signal }) {
     return { entries, close };
   } catch (error) {
     await close().catch(cleanup => { error.message += ` Temporary artwork cleanup failed: ${cleanup.message}`; });
-    throw error;
+    onSystemDrive(error);
   }
 }
 module.exports = { prepareArtwork, artworkStreams, artworkTags };

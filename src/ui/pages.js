@@ -81,14 +81,14 @@ function showPage(page) {
   navigationVersion++;
   if (typeof profileEditing !== 'undefined' && profileEditing) {
     if (page === 'queue') return;
-    throw new Error('Save or cancel your profile edits first.');
+    throw new Error('Save or cancel the profile first.');
   }
   currentPage = page;
   $('settings-page').hidden = page !== 'settings'; $('statistics-page').hidden = page !== 'statistics';
   $('setup').hidden = page !== 'queue' || !!savedSettings;
   $('workspace').hidden = page !== 'queue' || !savedSettings;
   for (const name of ['queue', 'settings', 'statistics']) { if (page === name) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current'); }
-  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Convert' : 'Create an audio profile';
+  $('view-title').textContent = page === 'settings' ? 'Settings' : page === 'statistics' ? 'Activity' : savedSettings ? 'Queue' : 'Create an audio profile';
   if (typeof syncListNavigation === 'function') syncListNavigation();
   if (page === 'queue') render();
 }
@@ -96,10 +96,8 @@ function showPage(page) {
 let navigationVersion = 0;
 async function navigatePage(name) {
   const version = ++navigationVersion;
-  if (profileEditing) {
-    if (name === 'queue') return;
-    throw new Error('Save or cancel your profile edits first.');
-  }
+  // Say why nothing happens. The menu command and the sidebar views all come through here.
+  if (profileEditing) throw new Error('Save or cancel the profile first.');
   let data;
   try {
     if (name === 'settings' && !(typeof preferencesDirty !== 'undefined' && preferencesDirty)) data = await api.getAppSettings();
@@ -127,7 +125,7 @@ $('settings-discard').addEventListener('click', () => safe(async () => {
 }));
 $('app-settings-form').addEventListener('submit', event => { event.preventDefault(); safe(async () => {
   if (!preferencesData || $('settings-save').disabled) return;
-  const pageVersion = navigationVersion, editVersion = preferencesEditVersion, originalData = preferencesData;
+  const editVersion = preferencesEditVersion, originalData = preferencesData;
   const value = { ...preferencesData.preferences };
   value.watchEnabled = $('pref-watchEnabled').checked;
   for (const key of preferenceBooleans) value[key] = $(`pref-${key}`).checked;
@@ -139,7 +137,8 @@ $('app-settings-form').addEventListener('submit', event => { event.preventDefaul
   updateWatchControls();
   try {
     const data = await api.saveAppSettings(value);
-    if (pageVersion !== navigationVersion || profileEditing || preferencesData !== originalData) return;
+    // Also after leaving the page: the form must not go on calling saved values unsaved.
+    if (preferencesData !== originalData) return;
     if (editVersion === preferencesEditVersion) {
       fillPreferences(data);
       $('settings-result').textContent = data.warning || 'Settings saved.';
@@ -177,7 +176,7 @@ $('settings-pick-watch').addEventListener('click', () => safe(async () => {
     if (folder && preferencesData === original) editWatchFolder(folder);
   } finally { pickingWatchFolder = false; updateWatchControls(); }
 }));
-$('settings-edit-profile').addEventListener('click', () => safe(async () => { if (!savedSettings) throw new Error('Create a playback profile first.'); showPage('queue'); openSetup(); }));
+$('settings-edit-profile').addEventListener('click', () => safe(async () => { if (!savedSettings) throw new Error('Create an audio profile first.'); showPage('queue'); openSetup(); }));
 $('settings-diagnostics').addEventListener('click', () => safe(() => api.exportDiagnostics()));
 const gb = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e3).toFixed(1)} kB`;
 // Render statistics: receives { stats, warning, enabled }. Updates state or visible controls; callers use the side effect.

@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 test('Windows native menus route actions without reload/devtools or bypassing conversion guards', () => {
   const calls = [], menu = appMenu(value => calls.push(value), 'win32');
   const entries = menu.flatMap(item => item.submenu);
-  assert.equal(entries.find(item => item.accelerator === 'Ctrl+1').label, '&Convert');
+  assert.equal(entries.find(item => item.accelerator === 'Ctrl+1').label, '&Queue');
   for (const entry of entries) entry.click?.();
   assert.deepEqual(calls, ['add-files', 'add-folder', 'new-profile', 'settings', 'queue', 'statistics']);
   assert.equal(new Set(entries.filter(item => item.accelerator).map(item => item.accelerator)).size, 6);

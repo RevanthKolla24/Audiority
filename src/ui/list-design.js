@@ -64,7 +64,7 @@ function applyDesign(design) {
     document.querySelector('main').classList.remove('with-inspector');
   }
   listSignature = '';
-  if (currentPage === 'queue' && $('setup').hidden) $('view-title').textContent = 'Convert';
+  if (currentPage === 'queue' && $('setup').hidden) $('view-title').textContent = 'Queue';
   syncOutputFolder(); render(); syncListNavigation();
 }
 for (const button of $('design-choice').querySelectorAll('button')) button.addEventListener('click', () => changeTheme({ type: 'design', design: button.dataset.design }));
