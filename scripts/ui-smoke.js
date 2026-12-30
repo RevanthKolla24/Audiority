@@ -153,6 +153,7 @@ app.on('browser-window-created', (_event, window) => {
         const original = readDraft();
         fillDraft({ ...original, receiverId: '', advanced: false, conversionMode: 'playback' });
         const playbackBlocked = $('receiver-next').disabled;
+        const customReceiverHelp = $('avr-detail').textContent === 'Custom receiver: open ' + $('advanced-rules-open').textContent + ' and confirm your receiver’s supported formats.';
         $('conversion-mode').value = 'dts-core';
         $('conversion-mode').dispatchEvent(new Event('change', { bubbles: true }));
         const coreEnabled = !$('receiver-next').disabled;
@@ -167,7 +168,7 @@ app.on('browser-window-created', (_event, window) => {
         const playbackBlockedAgain = $('receiver-next').disabled;
         fillDraft(original);
         previewProfile();
-        return { playbackBlocked, coreEnabled, advancedWithoutReceiver, manualEnabled, playbackBlockedAgain };
+        return { playbackBlocked, customReceiverHelp, coreEnabled, advancedWithoutReceiver, manualEnabled, playbackBlockedAgain };
       })()`);
       assert.ok(Object.values(workflowGating).every(Boolean), JSON.stringify(workflowGating));
       const reconciliationChecks = await execute(`(() => {
