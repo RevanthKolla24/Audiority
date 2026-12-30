@@ -710,8 +710,15 @@ class Engine {
       };
       onVerification('Checking output structure…');
       const output = await measure('structure', async () => {
-        const probe = await this.probe(temp, signal, 120000);
-        await this.completeAudioProbe(item, temp, probe, signal);
+        let probe;
+        try {
+          probe = await this.probe(temp, signal, 120000);
+          await this.completeAudioProbe(item, temp, probe, signal);
+        } catch (error) {
+          // Say which file could not be read. The tool's own words stay on toolOutput.
+          if (error.toolOutput) Object.assign(error, { message: 'The new file could not be checked. The original is unchanged.', newFileUnreadable: true });
+          throw error;
+        }
         verifyOutput(salvage ? { ...item, duration: 0 } : item, probe);
         return probe;
       });
@@ -780,7 +787,7 @@ class Engine {
     } catch (error) {
       if (/audio coverage has missing|changed audio.*timing changed/.test(error.message) &&
           item.plan.tracks.some(track => require('./audio-processing').audioFilters(track, preferences, this.profile).some(filter => filter.startsWith('dynaudnorm=')))) error.code = 'EAUDIO_NORMALIZATION_TIMING';
-      if (!error.code && !salvage && !signal?.aborted && ['conversion', 'structure', 'integrity', 'audio'].includes(executionPhase) && (sourceDamaged || reportsDamage(error.toolOutput || error.message))) error.code = 'EDAMAGED_SOURCE';
+      if (!error.code && !salvage && !signal?.aborted && ['conversion', 'structure', 'integrity', 'audio'].includes(executionPhase) && (sourceDamaged || !error.newFileUnreadable && reportsDamage(error.toolOutput || error.message))) error.code = 'EDAMAGED_SOURCE';
       conversionError = error;
       rememberProgress(true);
       conversionContext.phase = executionPhase;
