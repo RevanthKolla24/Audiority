@@ -17,7 +17,8 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'audiority-contrast-'));
 app.setPath('userData', userData);
 app.on('will-quit', () => fs.rmSync(userData, { recursive: true, force: true }));
 // A dark custom theme is in use before the app starts, so its colors must be there from the first frame.
-const own = { ...builtins.find(theme => theme.id === 'graphite'), version: 1, id: 'own-dark', name: 'Own dark' };
+// Its name is as long and as odd as a name may be: the colors reach the page in a launch argument.
+const own = { ...builtins.find(theme => theme.id === 'graphite'), version: 1, id: 'own-dark', name: `Own "dark" = 100% 'é' ✓ <b> & \\ --audiority-design=glass ${'long '.repeat(9)}`.slice(0, 80).trim() };
 own.colors = { ...own.colors, background: '#102030', accent: '#20304a' };
 delete own.field;
 fs.writeFileSync(path.join(userData, 'appearance.json'), JSON.stringify({ version: 1, design: 'list', activeId: own.id, chosen: true, custom: [own] }));
@@ -169,6 +170,8 @@ app.on('browser-window-created', (_e, window) => {
       assert.equal(window.getBackgroundColor().toLowerCase(), '#102030', 'the window starts with the theme background');
       assert.equal(await run(`window.audiority.theme?.colors.background`), '#102030', 'the page is given the colors before it is painted');
       await waitFor(`!!appearanceData`);
+      assert.equal(await run(`window.audiority.design`), 'list', 'the name does not leak into another launch argument');
+      assert.equal(await run(`$('theme-select').selectedOptions[0].textContent`), own.name);
       assert.equal(await run(`document.documentElement.style.getPropertyValue('--theme-background')`), '#102030');
 
       step = 'setting up';
@@ -208,6 +211,22 @@ app.on('browser-window-created', (_e, window) => {
       assert.notEqual(await run(`$('theme-error').textContent`), '', 'the failure is shown');
       assert.equal(await run(`$('theme-select').value`), own.id, 'the menu goes back to the theme in use');
       fs.rmdirSync(backup);
+
+      step = 'picked theme and default colors';
+      const saved = () => JSON.parse(fs.readFileSync(path.join(userData, 'appearance.json'), 'utf8'));
+      const design = async name => { await run(`changeTheme({ type: 'design', design: '${name}' })`); await changed(); };
+      // A design's own default, picked on purpose, stays.
+      await run(`void ($('theme-select').value = 'clean-light', $('theme-select').dispatchEvent(new Event('change')))`); await changed();
+      await design('glass');
+      assert.deepEqual([saved().activeId, saved().chosen], ['clean-light', true]);
+      // The button goes through the real handler and lets the design bring its own colors again.
+      await run(`$('theme-reset').click()`); await changed();
+      assert.equal(await run(`$('theme-error').textContent`), '');
+      assert.deepEqual([saved().activeId, saved().chosen], ['glass', undefined]);
+      await design('list');
+      assert.deepEqual([await run(`$('theme-select').value`), saved().activeId], ['clean-light', 'clean-light']);
+
+      if (process.argv.includes('--checks-only')) { clearTimeout(timeout); app.exit(0); return; }
 
       step = 'setting up';
       await window.webContents.insertCSS(still);
