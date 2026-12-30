@@ -124,6 +124,23 @@ app.on('browser-window-created', (_event, window) => {
           assert.deepEqual(await run(covered), [], `${design} header at ${width}`);
         }
       }
+      // "New track" must show enough to tell stereo from 5.1, with the side panel open, in the Windows layout.
+      const platform = await run(`document.documentElement.dataset.platform`), cut = [];
+      await run(`document.documentElement.dataset.platform = 'win32'`);
+      for (const design of ['receiver', 'list']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        for (const width of [960, 1240]) {
+          window.setSize(width, 680); await new Promise(resolve => setTimeout(resolve, 150));
+          await check(`!$('inspector').hidden`);
+          cut.push(...await run(`['Dolby Digital stereo', 'Dolby Digital 5.1'].flatMap(text => {
+            const cell = $('list').tBodies[0].rows[0].cells[2], before = cell.textContent;
+            cell.textContent = text; const hidden = cell.scrollWidth - cell.clientWidth; cell.textContent = before;
+            return hidden > 0 ? ['${design} at ${width}: ' + text + ' cut by ' + hidden] : [];
+          })`));
+        }
+      }
+      assert.deepEqual(cut, []);
+      await run(`document.documentElement.dataset.platform = '${platform}'; changeTheme({ type: 'design', design: 'list' })`);
       // Adding files shows a count and Cancel, which must not push the other controls over each other.
       await run(`$('list-menu').open = false; importing = true; render(); $('import-progress').textContent = '1,204 found · 1,180 inspected · 24 skipped'`);
       for (const width of [960, 1240]) {
