@@ -517,10 +517,12 @@ api.onUpdate(update => {
     render();
     return;
   }
-  // A new warning is added to any still showing. Dismissing clears them all.
+  // A new warning is added to those still showing. Dismissing clears them all.
   if (update.type === 'queue-warning') {
-    const shown = $('message').textContent;
-    if (!shown.includes(update.message)) $('message').textContent = shown ? `${shown}\n${update.message}` : update.message;
+    // These two repeat with changing details, so only the latest of each is kept.
+    const repeat = /^(Queue could not be saved|Watch folder): /.exec(update.message)?.[0];
+    const kept = $('message').textContent.split('\n').filter(line => line && !(repeat && line.startsWith(repeat)));
+    $('message').textContent = [...new Set([...kept, ...update.message.split('\n')])].join('\n');
   }
   if (update.type === 'item') items.set(update.item.id, update.item);
   if (update.type === 'item-removed') { items.delete(update.id); selectedJobs.delete(update.id); expandedTracks.delete(update.id); }

@@ -190,6 +190,29 @@ test('running out of room for temporary files is marked as the system drive', as
   await assert.rejects(prepareArtwork({ probe: { streams: [{ index: 1, codec_type: 'video', codec_name: 'png', disposition: { attached_pic: 1 } }] }, plan: {} }, {}), { systemDrive: true });
 });
 
+test('a full system drive is still recognised when the queue backup cannot be written', async t => {
+  const root = await temporary(t);
+  await saveQueue(root, new Map());
+  const write = fs.writeFile;
+  t.mock.method(fs, 'writeFile', async (file, ...rest) => {
+    if (String(file).endsWith('.bak')) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    return write(file, ...rest);
+  });
+  await assert.rejects(saveQueue(root, new Map()), { code: 'ENOSPC', systemDrive: true, message: /backup failed/ });
+});
+
+test('a job known only from the saved queue is counted with its source size', async t => {
+  const f = await runner(t, { convert: unplugged });
+  await f.start();
+  await reconnect(f);
+  await fs.writeFile(f.items.get('one').file, 'original');
+  delete f.items.get('one').finished;
+  const next = await relaunch(t, f);
+  const stats = await next.saved();
+  assert.deepEqual(counted(stats), { completed: 1, failed: 0, records: ['completed'] });
+  assert.deepEqual([stats.totals.sourceBytes, stats.totals.outputBytes], [8, 9]);
+});
+
 test('a failed settings save keeps what the watch folder has already seen', async t => {
   const root = await temporary(t), watcher = new WatchFolder();
   const preferences = { ...preferencesDefaults(), watchFolder: root, watchEnabled: true };
@@ -229,6 +252,10 @@ test('a later warning is added to the one showing, and each shows once', () => {
   receive({ type: 'queue-warning', message: 'Watch folder: not found.' });
   receive({ type: 'queue-warning', message: 'Watch folder: not found.' });
   assert.equal(message.textContent, 'Your saved settings could not be read.\nWatch folder: not found.');
+  // Each failed save names a different temporary file.
+  for (const name of ['a1', 'b2', 'c3']) receive({ type: 'queue-warning', message: `Queue could not be saved: no space, open '${name}.tmp'` });
+  receive({ type: 'queue-warning', message: 'Watch folder: drive disconnected.' });
+  assert.equal(message.textContent, "Your saved settings could not be read.\nQueue could not be saved: no space, open 'c3.tmp'\nWatch folder: drive disconnected.");
 });
 
 test('a dismissed startup warning does not come back when the window is opened again', async () => {

@@ -72,6 +72,7 @@ html:root[data-layout=list][data-platform] body {
   #list-menu details summary { padding: 4px 0; }
 
   :is(#message, #startup-status, #sample-banner:not([hidden])) { flex: none; margin: 10px 16px 0; }
+  #message { max-height: 30vh; overflow: auto; }
   #dismiss-message { flex: none; align-self: flex-start; margin: 6px 16px 0; }
   #workspace { flex: 1; min-height: 0; display: flex; }
   #workspace[hidden] { display: none; }
