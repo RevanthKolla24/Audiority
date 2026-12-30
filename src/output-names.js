@@ -3,6 +3,8 @@
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const MAX_NAMES = 10000;
+// A backslash is an ordinary character in a Mac filename and a folder separator on Windows.
+const hasSeparator = (name, platform = process.platform) => (platform === 'win32' ? /[\\/]/ : /\//).test(name);
 function outputName(basename, index = 0, suffix = '.mkv', platform = process.platform) {
   const name = `${basename}${index ? ` (${index})` : ''}${suffix}`;
   if (!name || name !== path.basename(name) || /[\x00]/.test(name)) throw new Error('Unsafe output filename.');
@@ -25,4 +27,4 @@ async function availableOutputName(directory, basename, { io = fs, platform = pr
   }
   throw new Error('Could not find an unused output filename.');
 }
-module.exports = { MAX_NAMES, checkNameHeadroom, outputName, availableOutputName };
+module.exports = { MAX_NAMES, hasSeparator, checkNameHeadroom, outputName, availableOutputName };

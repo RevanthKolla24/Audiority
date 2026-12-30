@@ -13,6 +13,7 @@ const { sameSource, validateIdentity } = require('./source-safety');
 const { validateFailureReports, uniqueLegacyDiagnostic } = require('./failure-reports');
 const { retryWindows } = require('./fs-retry');
 const { creationIdentity, matchesCreation, removeOwned } = require('./staging');
+const { hasSeparator } = require('./output-names');
 
 const preferencesDefaults = () => ({ version: 1, watchFolder: "", watchEnabled: false, watchConvert: false, notifyFinished: true, background: true, parallelJobs: 0, trashOriginals: false, allowedLanguages: [], keepDefaultTrack: true, keepOriginal: false, normalizeVolume: false, dialogueBoost: false, clearCompletedOnRestart: false, rememberOutput: true, outputDirectory: '', preserveFolders: true, outputSuffix: '.audiority', threads: 0, inspectionConcurrency: 2, preventSleep: true, compact: false, reducedMotion: false, statsEnabled: true, storeFilenames: false });
 // Validate preferences: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
@@ -235,7 +236,7 @@ function validateQueue(value) {
     if (item.priority !== undefined && (!Number.isSafeInteger(item.priority) || item.priority < 0)) throw new Error('Invalid queue priority.');
     for (const key of ['output', 'temporaryOutput']) if (item[key] && !path.isAbsolute(item[key])) throw new Error('Invalid queue output path.');
     if (item.relativeDirectory && (path.isAbsolute(item.relativeDirectory) || item.relativeDirectory.split(process.platform === 'win32' ? /[\\/]/ : '/').includes('..'))) throw new Error('Invalid queue folder.');
-    if (item.sidecars && (!Array.isArray(item.sidecars) || item.sidecars.some(s => !path.isAbsolute(s.file || '') || typeof s.suffix !== 'string' || /[\\/]/.test(s.suffix)))) throw new Error('Invalid queue subtitles.');
+    if (item.sidecars && (!Array.isArray(item.sidecars) || item.sidecars.some(s => !path.isAbsolute(s.file || '') || typeof s.suffix !== 'string' || hasSeparator(s.suffix)))) throw new Error('Invalid queue subtitles.');
     const outputSnapshot = item.outputSnapshot === undefined ? undefined : validateIdentity(item.outputSnapshot);
     const finished = item.output ? require('./finished-summary').validateFinished(item.finished) : undefined;
     let trackSelection;
