@@ -38,6 +38,14 @@ builtins.push(
   { id: 'receiver', name: 'Receiver', mode: 'dark', colors: palette(['#202528','#191d1e','#2b3134','#eef1f1','#a9b2b4','#a6f0dc','#0d1715','#3b4245','#2d3437','#e8bf7e','#392e20','#ffb1a5','#402722']) },
   { id: 'glass', name: 'Glass', mode: 'light', colors: palette(['#f1f8fa','#ffffff','#e3eff3','#14252b','#3a4f59','#14252b','#ffffff','#b9c8cd','#e6eff2','#7a4e12','#fbf0dc','#9c3326','#fae4de']) }
 );
+// The divider color is too faint for the edge of a text field, which needs 3:1. Each built-in theme gets a second,
+// stronger edge: its divider color moved toward its text color. Custom themes keep the border color they were given.
+const mix = (a, b, amount) => `#${[1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - amount) + parseInt(b.slice(i, i + 2), 16) * amount).toString(16).padStart(2, '0')).join('')}`;
+for (const theme of builtins) {
+  const { border, text, surface, background, sidebar } = theme.colors;
+  theme.field = border;
+  for (let step = 1; step <= 40 && Math.min(...[surface, background, sidebar].map(color => contrast(theme.field, color))) < 3.2; step++) theme.field = mix(border, text, step / 40);
+}
 // Validate theme: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
 function validateTheme(value) {
   if (!value || value.version !== 1 || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 80 || !['light','dark'].includes(value.mode)) throw new Error('Invalid theme: use version 1, a name (1–80 characters), and light/dark mode.');
@@ -61,14 +69,16 @@ function validateState(value) {
   if (value.design !== undefined && !Object.hasOwn(designThemes, value.design)) throw new Error('Unknown design.');
   // Files saved before there was a choice start in the new design with its colors.
   const activeId = value.design === undefined && value.activeId === designThemes.classic ? designThemes.list : value.activeId;
-  return { version: 1, design: value.design ?? 'list', activeId, custom };
+  // `chosen` marks colors picked on purpose, which a design switch keeps. Anything but true means they were not.
+  return { version: 1, design: value.design ?? 'list', activeId, custom, ...(value.chosen === true && { chosen: true }) };
 }
 function mutateThemes(state, action) {
   const next = structuredClone(validateState(state));
-  if (action.type === 'select') next.activeId = action.id;
+  if (action.type === 'select') { next.activeId = action.id; next.chosen = true; }
+  else if (action.type === 'reset') { next.activeId = designThemes[next.design]; delete next.chosen; }
   else if (action.type === 'design') {
     if (!Object.hasOwn(designThemes, action.design)) throw new Error('Unknown design.');
-    if (next.activeId === designThemes[next.design]) next.activeId = designThemes[action.design];
+    if (!next.chosen && next.activeId === designThemes[next.design]) next.activeId = designThemes[action.design];
     next.design = action.design;
   }
   else if (action.type === 'save') {
@@ -78,11 +88,11 @@ function mutateThemes(state, action) {
       if (i < 0) throw new Error('Only custom themes can be edited.');
       next.custom[i] = theme;
     } else next.custom.push(theme);
-    next.activeId = theme.id;
+    next.activeId = theme.id; next.chosen = true;
   } else if (action.type === 'delete') {
     if (!next.custom.some(t => t.id === action.id)) throw new Error('Only custom themes can be deleted.');
     next.custom = next.custom.filter(t => t.id !== action.id);
-    if (next.activeId === action.id) next.activeId = designThemes[next.design];
+    if (next.activeId === action.id) { next.activeId = designThemes[next.design]; delete next.chosen; }
   } else throw new Error('Unknown theme operation.');
   return validateState(next);
 }
@@ -93,7 +103,7 @@ function repairThemes(value) {
   if (Object.hasOwn(designThemes, value.design)) Object.assign(state, { design: value.design, activeId: designThemes[value.design] });
   const saved = Array.isArray(value.custom) ? value.custom : [];
   for (const theme of saved) try { state.custom = validateState({ ...state, custom: [...state.custom, theme] }).custom; } catch { /* Left out. */ }
-  try { validateState({ ...state, activeId: value.activeId }); state.activeId = value.activeId; } catch { /* The design's own colors are used. */ }
+  try { validateState({ ...state, activeId: value.activeId }); state.activeId = value.activeId; if (value.chosen === true) state.chosen = true; } catch { /* The design's own colors are used. */ }
   const lost = saved.length - state.custom.length;
   return { state, note: lost ? `${lost === 1 ? '1 custom theme was' : `${lost} custom themes were`} left out.` : 'The design or colors may have gone back to their defaults.' };
 }
