@@ -14,6 +14,7 @@ const { validateFailureReports, uniqueLegacyDiagnostic } = require('./failure-re
 const { retryWindows } = require('./fs-retry');
 const { creationIdentity, matchesCreation, removeOwned } = require('./staging');
 const { hasSeparator } = require('./output-names');
+const { onSystemDrive } = require('./system-drive');
 
 const preferencesDefaults = () => ({ version: 1, watchFolder: "", watchEnabled: false, watchConvert: false, notifyFinished: true, background: true, parallelJobs: 0, trashOriginals: false, allowedLanguages: [], keepDefaultTrack: true, keepOriginal: false, normalizeVolume: false, dialogueBoost: false, clearCompletedOnRestart: false, rememberOutput: true, outputDirectory: '', preserveFolders: true, outputSuffix: '.audiority', threads: 0, inspectionConcurrency: 2, preventSleep: true, compact: false, reducedMotion: false, statsEnabled: true, storeFilenames: false });
 // Validate preferences: receives value. Returns checked data or throws; do not trust saved/input JSON blindly.
@@ -226,7 +227,7 @@ async function saveState(directory, name, state, validate, { backup = '.bak' } =
     }
   }
   const temp = `${target}.${crypto.randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }); await retryWindows(() => fs.rename(temp, target)); }
+  try { await fs.writeFile(temp, JSON.stringify(next, null, 2), { mode: 0o600 }).catch(onSystemDrive); await retryWindows(() => fs.rename(temp, target)).catch(onSystemDrive); }
   finally { await fs.unlink(temp).catch(() => {}); }
   return next;
 }

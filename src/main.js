@@ -950,6 +950,8 @@ app.whenReady().then(async () => {
     controller = new AbortController();
     send('running', { value: true });
     let sleepBlocker = null;
+    const stayAwake = () => { if (preferences.preventSleep && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension'); };
+    const allowSleep = () => { if (sleepBlocker !== null) powerSaveBlocker.stop(sleepBlocker); sleepBlocker = null; };
     const finished = { completed: 0, failed: 0, cancelled: false };
     // Movies can finish together; each result must build on the one saved before it.
     let recording = Promise.resolve();
@@ -1028,10 +1030,13 @@ app.whenReady().then(async () => {
             await record('completed', item, started, item.outputSnapshot?.size || 0);
           } else {
             const diagnostic = item.diagnostic;
-            send('status', { id: item.id, status: item.publicationIntent ? 'Needs attention' : controller.signal.aborted ? 'Cancelled' : 'Error', error: item.publicationIntent ? item.error : error.message, publicationIntent: item.publicationIntent || null, diagnostic, failureReports: item.failureReports });
+            const message = error.systemDrive ? `The system drive is full. ${error.message}` : error.message;
+            send('status', { id: item.id, status: item.publicationIntent ? 'Needs attention' : controller.signal.aborted ? 'Cancelled' : 'Error', error: item.publicationIntent ? item.error : message, publicationIntent: item.publicationIntent || null, diagnostic, failureReports: item.failureReports });
             await record(controller.signal.aborted ? 'cancelled' : 'failed', item, started);
             if (error.code === 'ENOSPC') {
-              if (!stopped) send('queue-warning', { message: 'Queue stopped because destination space is insufficient. Free space or change destination before retrying.' });
+              if (!stopped) send('queue-warning', { message: error.systemDrive
+                ? 'Queue stopped because the system drive is full. Audiority keeps temporary files and its queue there. Free space on it before retrying.'
+                : 'Queue stopped because the drive you are saving to is full. Free space on it or choose another output folder before retrying.' });
               stopped = true;
             }
           }
