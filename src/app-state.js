@@ -63,10 +63,11 @@ function validateStats(value) {
   }
   return structuredClone(value);
 }
-function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile = '', storeFilenames = false, at = new Date().toISOString(), id = crypto.randomUUID() }) {
-  if (!['completed', 'failed', 'cancelled'].includes(status)) throw new Error('Invalid job status.');
-  const next = validateStats(state);
-  if (next.recent.some(job => job.id === id)) return next;
+// Jobs with a new file share the start of their ID, so one confirmed later can be found again, also after a restart.
+// The hash includes the queue's random job ID, so the history still holds nothing about the path.
+const jobTag = (item, destination) => `${crypto.createHash('sha256').update(`${item.id}\0${destination}`).digest('hex').slice(0, 32)}.`;
+const latestJob = (state, item, destination) => state.recent.find(job => job.id.startsWith(jobTag(item, destination)));
+function jobCounts(next, { status, item, outputBytes, seconds }) {
   const counts = counters(); counts[status] = 1; counts.processingSeconds = Math.max(0, seconds);
   if (status === 'completed') {
     counts.sourceBytes = item.size; counts.outputBytes = outputBytes; counts.mediaSeconds = item.duration;
@@ -80,6 +81,24 @@ function recordJob(state, { status, item, outputBytes = 0, seconds = 0, profile 
       if (track.downmix) { const key = `${track.sourceLayout} → ${track.layout}`; next.downmixes[key] = (next.downmixes[key] || 0) + 1; }
     }
   }
+  return counts;
+}
+// Turns the record of a failed or cancelled job into a completed one. Returns the state unchanged if there is none.
+function confirmJob(state, { item, destination, outputBytes = 0 }) {
+  const next = validateStats(state), job = latestJob(next, item, destination);
+  if (!job || job.status === 'completed') return next;
+  const counts = jobCounts(next, { status: 'completed', item, outputBytes, seconds: job.counts.processingSeconds });
+  const day = job.at.slice(0, 10);
+  const targets = [next.totals, Object.hasOwn(next.days, day) && next.days[day], Object.hasOwn(next.profiles, job.profile) && next.profiles[job.profile]].filter(Boolean);
+  for (const target of targets) for (const field of Object.keys(counts)) target[field] = Math.max(0, target[field] - job.counts[field]) + counts[field];
+  Object.assign(job, { status: 'completed', counts });
+  return validateStats(next);
+}
+function recordJob(state, { status, item, destination, outputBytes = 0, seconds = 0, profile = '', storeFilenames = false, at = new Date().toISOString(), id = (destination ? jobTag(item, destination) : '') + crypto.randomUUID() }) {
+  if (!['completed', 'failed', 'cancelled'].includes(status)) throw new Error('Invalid job status.');
+  const next = validateStats(state);
+  if (next.recent.some(job => job.id === id)) return next;
+  const counts = jobCounts(next, { status, item, outputBytes, seconds });
   const day = at.slice(0, 10);
   // Profile names are intentionally retained; media paths never are.
   const profileKey = profile || 'Unnamed profile';
@@ -408,4 +427,4 @@ async function cleanupOrphanedTempFiles(outputDirectories, { io = fs, items = []
   for (const root of roots) await walk(root);
   return removed;
 }
-module.exports = { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, validateQueue, cleanupInterrupted, cleanupOrphanedTempFiles, removeRecoveryTemp, reconcileTemporary };
+module.exports = { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, latestJob, confirmJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, validateQueue, cleanupInterrupted, cleanupOrphanedTempFiles, removeRecoveryTemp, reconcileTemporary };

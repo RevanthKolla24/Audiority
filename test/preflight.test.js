@@ -12,6 +12,7 @@ test('partial conversions require acknowledgment and revalidate plans after the 
     let handler, prompts = 0, started = false;
     const item = { id: 'job', name: 'Movie', status: 'Ready', plan: { needsConversion: true, unresolved: true, tracks: [{ index: 0, compatibility: 'unresolved', reason: 'No surround path confirmed' }] } };
     const context = vm.createContext({
+    async correctConfirmedJobs() {}, async retryUnsavedStats() {},
       handle: (_channel, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false, queueQuitPending: false,
       settings: {}, preferences: {}, outputDirectory: '/output', items: new Map([['job', item]]), window: {},
       dialog: { showMessageBox: async (_window, options) => {
@@ -34,6 +35,7 @@ test('blocked explicit plans do not start or display a partial-conversion overri
   const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   let handler;
   const context = vm.createContext({
+    async correctConfirmedJobs() {}, async retryUnsavedStats() {},
     handle: (_channel, fn) => { handler = fn; }, running: false, importing: false, profileBusy: false, appStateBusy: false,
     settings: {}, outputDirectory: '/output', items: new Map([['job', { status: 'Ready', plan: { needsConversion: true, blocked: true } }]])
   });

@@ -108,7 +108,7 @@ async function pollWatchFolder() {
   } finally { watchBusy = false; }
 }
 const { builtins, designThemes, tokenNames, loadThemes, saveThemes, mutateThemes, validateTheme } = require('./themes');
-const { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
+const { preferencesDefaults, validatePreferences, repairPreferences, statsDefaults, validateStats, recordJob, latestJob, confirmJob, loadState, saveState, inspectInOrder, loadQueue, saveQueue, cleanupInterrupted, cleanupOrphanedTempFiles, reconcileTemporary } = require('./app-state');
 let preferences = preferencesDefaults(), stats = statsDefaults(), preferencesWarning = '', statsWarning = '', appStateBusy = false;
 
 let window, engine, outputDirectory = '', running = false, importing = false, profileBusy = false, controller, settings = null, settingsWarning = '', library = emptyLibrary();
@@ -151,6 +151,31 @@ const { createQueueWriter, snapshotQueue } = require('./queue-writer');
 const queuePersistence = createQueueWriter({ snapshot: () => snapshotQueue(items), write: snapshot => saveQueue(app.getPath('userData'), snapshot),
   onError: error => send('queue-warning', { message: `Queue could not be saved: ${error.message}` }) });
 function persistQueue(required = false) { return queuePersistence.save(required); }
+// A save that fails keeps the new totals here, and the next save writes them as well.
+const UNSAVED_STATS = 'Statistics could not be saved:';
+async function keepStats(next) {
+  stats = next;
+  try {
+    stats = await saveState(app.getPath('userData'), 'statistics.json', next, validateStats);
+    if (statsWarning.startsWith(UNSAVED_STATS)) statsWarning = '';
+  } catch (error) { statsWarning = `${UNSAVED_STATS} ${error.message}. Conversion results are unaffected.`; }
+  send('statistics-changed', {});
+}
+async function retryUnsavedStats() {
+  if (preferences.statsEnabled && statsWarning.startsWith(UNSAVED_STATS)) await keepStats(stats);
+}
+// A job counted as unfinished whose new file is confirmed afterwards has its own record corrected.
+async function correctConfirmedJobs() {
+  if (!preferences.statsEnabled) return;
+  for (const item of items.values()) {
+    if (item.status !== 'Complete' || !item.output || item.outputUnavailable) continue;
+    const job = latestJob(stats, item, item.output);
+    if (!job || job.status === 'completed') continue;
+    // A job restored from the saved queue may not carry the source size.
+    const size = item.size || (await fs.stat(item.file).catch(() => null))?.size || 0;
+    await keepStats(confirmJob(stats, { item: { ...item, size }, destination: item.output, outputBytes: size && item.outputSnapshot?.size }));
+  }
+}
 // The page has one line for these, so several at once are sent together.
 const waitingWarnings = [];
 let pageLoaded = false;
@@ -353,6 +378,7 @@ app.whenReady().then(async () => {
       if (!recovered.warning) {
         if (!startupController.signal.aborted) await persistQueue();
       }
+      if (!startupController.signal.aborted) await correctConfirmedJobs();
     } finally {
       recovered.state.items = [];
       initializing = false;
@@ -856,6 +882,7 @@ app.whenReady().then(async () => {
           }
         }
       }
+      await correctConfirmedJobs();
       if (saveError) throw saveError;
     };
     if ([...items.values()].some(item => item.publicationIntent) && !nextQueueItem(items, new Set())) {
@@ -928,14 +955,13 @@ app.whenReady().then(async () => {
     let recording = Promise.resolve();
     const record = (status, item, started, outputBytes = 0) => {
       if (status !== 'cancelled') finished[status]++;
-      return recording = recording.then(() => recordResult(status, item, started, outputBytes));
+      const destination = item.output || item.publicationIntent?.destination;
+      return recording = recording.then(() => recordResult(status, item, started, outputBytes, destination));
     };
-    const recordResult = async (status, item, started, outputBytes) => {
+    const recordResult = async (status, item, started, outputBytes, destination) => {
       if (!preferences.statsEnabled) return;
       try {
-        const next = recordJob(stats, { status, item, outputBytes, seconds: (performance.now() - started) / 1000, profile: library.profiles.find(p => p.id === library.activeId)?.name || '', storeFilenames: preferences.storeFilenames });
-        stats = await saveState(app.getPath('userData'), 'statistics.json', next, validateStats);
-        send('statistics-changed', {});
+        await keepStats(recordJob(stats, { status, item, destination, outputBytes, seconds: (performance.now() - started) / 1000, profile: library.profiles.find(p => p.id === library.activeId)?.name || '', storeFilenames: preferences.storeFilenames }));
       } catch (error) { statsWarning = `Statistics could not be saved: ${error.message}. Conversion results are unaffected.`; send('statistics-changed', {}); }
     };
     try {
