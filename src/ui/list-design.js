@@ -45,7 +45,7 @@ function arrangeControls(design) {
 function applyDesign(design) {
   const root = document.documentElement, layout = design === 'classic' ? 'classic' : 'list';
   root.dataset.design = design; root.dataset.layout = layout;
-  for (const button of $('design-choice').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.design === design));
+  for (const button of $('design-choice').querySelectorAll('[data-design]')) button.setAttribute('aria-pressed', String(button.dataset.design === design));
   if (design === appliedDesign) return;
   const fromCards = !appliedDesign || appliedDesign === 'classic';
   appliedDesign = design;

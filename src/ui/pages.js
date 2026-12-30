@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Audiority-1.0
 /*
  * ui/pages.js
- * Renderer-side Settings and Statistics pages. Shares renderer helpers and asks the backend to save validated data. Guide: preferences; palette previews; page navigation; statistics; events.
+ * Renderer-side Settings and Statistics pages. Shares renderer helpers and asks the backend to save validated data. Guide: preferences; page navigation; statistics; events.
  */
 let currentPage = 'queue', preferencesData;
 let preferencesDirty = false;
@@ -29,7 +29,7 @@ $('update-check').addEventListener('click', () => safe(async () => renderUpdateS
 $('update-install').addEventListener('click', () => safe(async () => renderUpdateState(await api.installUpdate())));
 api.onUpdate(update => { if (update.type === 'app-update') renderUpdateState(update.state); });
 safe(async () => renderUpdateState(await api.getUpdateState()));
-const preferenceBooleans = ['watchConvert', 'notifyFinished', 'background', 'trashOriginals', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'clearCompletedOnRestart', 'rememberOutput', 'preserveFolders', 'preventSleep', 'compact', 'reducedMotion', 'statsEnabled', 'storeFilenames'];
+const preferenceBooleans = ['watchConvert', 'notifyFinished', 'background', 'trashOriginals', 'keepDefaultTrack', 'keepOriginal', 'normalizeVolume', 'dialogueBoost', 'clearCompletedOnRestart', 'rememberOutput', 'preserveFolders', 'preventSleep', 'statsEnabled', 'storeFilenames'];
 // Apply preferences: receives value. Updates state or visible controls; callers use the side effect.
 function applyPreferences(value) {
   document.documentElement.classList.toggle('compact', value.compact);
@@ -55,23 +55,6 @@ function fillPreferences(data) {
   if (typeof setupData !== 'undefined' && setupData?.profile && typeof effectivePolicyText === 'function') {
     $('active-profile').textContent = profileText(setupData.profile);
     $('profile-policy-detail').textContent = effectivePolicyText(setupData.profile);
-  }
-  renderPresetThemes();
-}
-// Render preset themes: receives no explicit arguments (uses current state). Updates state or visible controls; callers use the side effect.
-function renderPresetThemes() {
-  if (!appearanceData) return;
-  const parent = $('theme-presets'); parent.replaceChildren();
-  for (const mode of ['light', 'dark']) {
-    parent.append(element('h3', '', mode === 'light' ? 'Light' : 'Dark & high contrast'));
-    for (const theme of appearanceData.builtins.filter(t => t.mode === mode)) {
-      const button = element('button', 'theme-preset'); button.disabled = themePending; button.type = 'button';
-      button.setAttribute('aria-pressed', String(theme.id === appearanceData.state.activeId));
-      const palette = element('span', 'palette');
-      for (const token of ['background', 'surface', 'accent', 'text']) { const swatch = element('i'); swatch.style.backgroundColor = theme.colors[token]; palette.append(swatch); }
-      button.append(palette, document.createTextNode(theme.name));
-      button.addEventListener('click', () => safe(async () => { await changeTheme({ type: 'select', id: theme.id }); renderPresetThemes(); })); parent.append(button);
-    }
   }
 }
 // Show page: receives page. Updates state or visible controls; callers use the side effect.
@@ -205,6 +188,8 @@ safe(async () => { const data = await api.getAppSettings(); fillPreferences(data
 function showSettingsCategory(category) {
   for (const panel of document.querySelectorAll('[data-settings-panel]')) panel.hidden = panel.dataset.settingsPanel !== category;
   $('appearance-panel').hidden = category !== 'appearance';
+  // Appearance saves each change at once; the bar stays for unsaved settings from other categories.
+  document.querySelector('.settings-save-bar').hidden = category === 'appearance' && !preferencesDirty;
   $('about-panel').hidden = category !== 'privacy';
   for (const button of document.querySelectorAll('[data-settings]')) {
     if (button.dataset.settings === category) button.setAttribute('aria-current', 'true');
@@ -218,9 +203,3 @@ $('app-settings-form').addEventListener('invalid', event => {
   if (panel) showSettingsCategory(panel.dataset.settingsPanel);
 }, true);
 showSettingsCategory('files');
-
-// Keep secondary explanations available without burying everyday settings.
-const themeChoices = element('details', 'settings-explanation');
-themeChoices.append(element('summary', '', 'Browse theme presets'));
-$('theme-presets').before(themeChoices);
-themeChoices.append($('theme-presets'));

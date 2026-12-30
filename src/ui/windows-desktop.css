@@ -2,23 +2,23 @@
    SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* Windows controls share the workspace structure and theme tokens. Dimensions
  * are logical pixels; Windows/Electron retain control of display scaling. */
-html[data-platform=win32] { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; font-size: 14px; }
+html[data-platform=win32] { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; font-size: calc(14px * var(--text-size, 1)); }
 html:root[data-platform=win32] body .sidebar { width: 184px; padding: 20px 12px; }
 html:root[data-platform=win32] body main { margin-left: 184px; max-width: none; padding: 22px 26px 0; }
 html:root[data-platform=win32] body .sidebar .app-nav { display: grid; gap: 4px; }
 html[data-platform=win32] .app-nav button { position: relative; min-height: 38px; text-align: left; padding-inline: 12px; }
 html[data-platform=win32] .app-nav button[aria-current=page]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; background: var(--theme-accent); border-radius: 2px; }
-html[data-platform=win32] button { font-size: 13px; min-height: 36px; border-radius: 4px; padding: 7px 12px; }
-html[data-platform=win32] input:not([type=checkbox]), html[data-platform=win32] select, html[data-platform=win32] textarea { font-size: 14px; border-radius: 4px; }
+html[data-platform=win32] button { font-size: calc(13px * var(--text-size, 1)); min-height: 36px; border-radius: 4px; padding: 7px 12px; }
+html[data-platform=win32] input:not([type=checkbox]), html[data-platform=win32] select, html[data-platform=win32] textarea { font-size: calc(14px * var(--text-size, 1)); border-radius: 4px; }
 html[data-platform=win32] input:not([type=checkbox]), html[data-platform=win32] select { min-height: 36px; padding: 7px 10px; }
-html[data-platform=win32] .meta, html[data-platform=win32] .notice, html[data-platform=win32] .item summary, html[data-platform=win32] .progress-text, html[data-platform=win32] .warning-text, html[data-platform=win32] .error { font-size: 12px; line-height: 1.6; }
-html[data-platform=win32] .status, html[data-platform=win32] .track, html[data-platform=win32] legend, html[data-platform=win32] .check { font-size: 13px; }
-html[data-platform=win32] .name { font-size: 14px; }
+html[data-platform=win32] .meta, html[data-platform=win32] .notice, html[data-platform=win32] .item summary, html[data-platform=win32] .progress-text, html[data-platform=win32] .warning-text, html[data-platform=win32] .error { font-size: calc(12px * var(--text-size, 1)); line-height: 1.6; }
+html[data-platform=win32] .status, html[data-platform=win32] .track, html[data-platform=win32] legend, html[data-platform=win32] .check { font-size: calc(13px * var(--text-size, 1)); }
+html[data-platform=win32] .name { font-size: calc(14px * var(--text-size, 1)); }
 html[data-platform=win32] .track { grid-template-columns: minmax(130px, 1fr) minmax(0, 1.6fr); gap: 12px; }
 html[data-platform=win32] .track span { overflow-wrap: anywhere; }
 html[data-platform=win32] .progress-wrap { gap: 10px; }
 html[data-platform=win32] .progress-text { flex-basis: 300px; text-align: left; }
-html[data-platform=win32] .setup-card label, html[data-platform=win32] dialog label, html[data-platform=win32] dialog p { font-size: 13px; }
+html[data-platform=win32] .setup-card label, html[data-platform=win32] dialog label, html[data-platform=win32] dialog p { font-size: calc(13px * var(--text-size, 1)); }
 html[data-platform=win32] dialog { border-radius: 6px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: auto; }
 html[data-platform=win32] :is(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 3px; }
 #startup-status { padding: 10px 12px; border: 1px solid var(--theme-border); border-radius: 4px; color: var(--theme-text); background: var(--theme-surface); }

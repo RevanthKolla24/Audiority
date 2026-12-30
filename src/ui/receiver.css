@@ -10,11 +10,11 @@ html:root[data-design=receiver][data-platform] body {
 
   :is(.sidebar, #deck) {
     --theme-text: #14191b; --theme-muted: #3b4549; --theme-surface: #f5f6f7; --theme-background: #f5f6f7; --theme-border: #7f898d; --theme-field: #5f696d; --theme-hover: #e6e9eb;
-    --theme-accent: #1f5a4d; --accent: #1f5a4d; --theme-accentText: #ffffff; --theme-danger: #97301f;
+    --theme-accent: var(--theme-deckAccent, #1f5a4d); --accent: var(--theme-deckAccent, #1f5a4d); --theme-accentText: #ffffff; --theme-danger: #97301f;
     color: var(--theme-text); color-scheme: light; background: var(--metal);
   }
   .sidebar { position: relative; z-index: 6; flex-direction: row; align-items: center; gap: 14px; width: auto; height: auto; min-height: 52px; padding: 8px 22px; overflow: visible; border: 0; }
-  .brand { display: flex; margin: 0; font-size: 16px; }
+  .brand { display: flex; margin: 0; font-size: calc(16px * var(--text-size, 1)); }
   .brand-mark { display: none; }
   .app-nav { display: flex; margin: 0; }
   #sidebar-profile { margin: 0 0 0 auto; padding: 0; }
@@ -29,12 +29,12 @@ html:root[data-design=receiver][data-platform] body {
   .deck-screen { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; min-height: 176px; padding: 16px 22px; border: 2px solid #6d7678; border-radius: 6px; background: #0d1715; color: #a6f0dc; font-family: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace; }
   .deck-readout { display: flex; flex-direction: column; min-width: 0; }
   .deck-readout > * { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #deck-title { font-size: 22px; line-height: 1.35; font-weight: 400; letter-spacing: 0; }
-  #deck-audio { font-size: 14px; }
-  #deck-state { margin-top: auto; font-size: 32px; line-height: 1.2; }
-  #deck-detail { font-size: 13px; white-space: normal; }
+  #deck-title { font-size: calc(22px * var(--text-size, 1)); line-height: 1.35; font-weight: 400; letter-spacing: 0; }
+  #deck-audio { font-size: calc(14px * var(--text-size, 1)); }
+  #deck-state { margin-top: auto; font-size: calc(32px * var(--text-size, 1)); line-height: 1.2; }
+  #deck-detail { font-size: calc(13px * var(--text-size, 1)); white-space: normal; }
   #deck-meters { display: grid; align-content: space-evenly; gap: 4px; }
-  #deck-meters > div { display: grid; grid-template-columns: 34px 1fr; align-items: center; font-size: 12px; line-height: 1; }
+  #deck-meters > div { display: grid; grid-template-columns: 34px 1fr; align-items: center; font-size: calc(12px * var(--text-size, 1)); line-height: 1; }
   /* 28 segments; --lit of them are on. */
   #deck-meters i { height: 11px; background: linear-gradient(90deg, #a6f0dc calc(var(--lit, 0) / 28 * 100% - 2px), #21312e 0); mask: linear-gradient(90deg, #000 70%, #0000 0) 0 / calc(100% / 28) 100%; }
 
@@ -51,7 +51,7 @@ html:root[data-design=receiver][data-platform] body {
   /* Keys on a real panel stay where they are; the ones without work are greyed out. */
   #deck-keys :is(#start, #pause, #cancel)[hidden] { display: block !important; }
   #import-progress:empty { display: none; }
-  #import-progress:not(:empty) { order: 9; flex: 1 0 100%; font-size: 13px; color: var(--theme-text); }
+  #import-progress:not(:empty) { order: 9; flex: 1 0 100%; font-size: calc(13px * var(--text-size, 1)); color: var(--theme-text); }
 
   #deck-dial { grid-area: 1 / 2 / 3 / 3; display: grid; grid-template: auto 1fr auto / 1fr 116px 1fr; align-items: center; justify-items: center; gap: 6px 4px; }
   #deck-dial button { min-height: 30px; padding: 3px 7px; border: 0; background: transparent; font-weight: 600; white-space: nowrap; }
@@ -65,7 +65,7 @@ html:root[data-design=receiver][data-platform] body {
   #deck-dial[data-position=keep] .deck-knob { rotate: -90deg; box-shadow: -4px 0 0 #858d90, -7px 0 10px #0004; }
   #deck-dial[data-position=replace] .deck-knob { rotate: 90deg; box-shadow: 4px 0 0 #858d90, 7px 0 10px #0004; }
   #deck-dial[data-position=mixed] .deck-knob::before { display: none; }
-  #deck-note { grid-area: 3 / 1 / 4 / 4; min-height: 21px; margin: 6px 0 0; font-size: 13px; text-align: center; }
+  #deck-note { grid-area: 3 / 1 / 4 / 4; min-height: 21px; margin: 6px 0 0; font-size: calc(13px * var(--text-size, 1)); text-align: center; }
 
   main > header { justify-content: flex-start; padding: 0 22px; border: 0; }
   &.browsing main > header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -92,7 +92,7 @@ html:root[data-design=receiver][data-platform] body {
   #list tbody tr[aria-selected=true]:focus-visible > * { box-shadow: inset 0 2px var(--theme-text), inset 0 -2px var(--theme-text); }
   #list tbody tr[aria-selected=true]:focus-visible > :first-child { box-shadow: inset 4px 0 var(--theme-accent), inset 0 2px var(--theme-text), inset 0 -2px var(--theme-text); }
   #list :is(th, td):first-child { padding-left: 28px; position: relative; }
-  #list tbody tr.active > :first-child::before { content: "▶"; position: absolute; left: 11px; font-size: 10px; line-height: 21px; }
+  #list tbody tr.active > :first-child::before { content: "▶"; position: absolute; left: 11px; font-size: calc(10px * var(--text-size, 1)); line-height: 21px; }
   #list thead th:first-child { position: sticky; }
   #inspector { position: static; flex: none; width: 300px; background: var(--theme-surface); border: 0; border-radius: 6px; }
 }

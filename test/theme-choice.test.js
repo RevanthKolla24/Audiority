@@ -24,9 +24,9 @@ test('a theme picked on purpose stays when the design changes, also when it is a
   assert.equal(on(defaults(), 'glass').activeId, 'glass');
 });
 
-test('Default colors follows the design again', () => {
+test('Reset appearance follows the design again', () => {
   const reset = mutateThemes(on(pick(defaults(), 'graphite'), 'classic'), { type: 'reset' });
-  assert.equal(reset.activeId, 'warm-light');
+  assert.deepEqual([reset.design, reset.activeId], ['list', 'clean-light']);
   assert.equal(reset.chosen, undefined);
   assert.equal(on(reset, 'receiver').activeId, 'receiver');
 });

@@ -3,12 +3,12 @@
 /* Shared workspace layout. Colors come from the active theme. */
 :root body .sidebar { width: 156px; padding: 24px 12px; }
 :root body main { margin: 0 0 0 156px; max-width: 1180px; padding: 26px clamp(16px, 3vw, 40px) 0; }
-:root body .sidebar .brand { margin: 0 0 12px; font-size: 16px; }
+:root body .sidebar .brand { margin: 0 0 12px; font-size: calc(16px * var(--text-size, 1)); }
 :root body .sidebar .app-nav { display: grid; gap: 4px; border: 0; margin: 0; padding: 0; }
 .sidebar .app-nav button { border: 0; background: transparent; text-align: left; color: var(--theme-text); }
 .sidebar .app-nav button[aria-current] { background: var(--theme-hover); color: var(--theme-text); font-weight: 600; }
 :root body main > header { margin: 0 0 18px; }
-:root body h1 { font-size: 28px; margin: 0; letter-spacing: -.5px; }
+:root body h1 { font-size: calc(28px * var(--text-size, 1)); margin: 0; letter-spacing: -.5px; }
 /* The queue and Settings can be scrolled a long way from the top of the page. */
 html:not([data-layout=list]) #message:not(:empty) { position: sticky; top: 8px; z-index: 7; max-height: 40vh; overflow: auto; }
 #message:empty, #message:empty + #dismiss-message, #summary:empty { display: none; }
@@ -26,7 +26,7 @@ html:not([data-layout=list]) #message:not(:empty) { position: sticky; top: 8px; 
 #active-warnings { max-width: 70ch; }
 #queue-options, #profile-actions-menu { border: 0; padding: 0; margin: 0; }
 :root body .queue-heading { background: transparent; padding: 6px 0; flex-wrap: wrap; }
-:root body .queue-heading h2 { font-size: 15px; }
+:root body .queue-heading h2 { font-size: calc(15px * var(--text-size, 1)); }
 #queue-options, #profile-actions-menu { position: relative; }
 #queue-options > summary, #profile-actions-menu > summary { padding: 7px 10px; border: 0; cursor: pointer; }
 .queue-options-body, #profile-actions-menu > div {
@@ -48,10 +48,10 @@ html:not([data-layout=list]) #message:not(:empty) { position: sticky; top: 8px; 
 .job-details-toggle { flex-shrink: 0; }
 .item .job-details:not([open]), .item-messages:empty { display: none; }
 .item .job-details[open] { border-top: 1px solid var(--theme-border); padding-top: 10px; }
-.job-plan { margin: 4px 0; color: var(--theme-text); font-size: 13px; overflow-wrap: anywhere; }
+.job-plan { margin: 4px 0; color: var(--theme-text); font-size: calc(13px * var(--text-size, 1)); overflow-wrap: anywhere; }
 .item-head .meta, .item-head .warning-text { margin: 4px 0; }
 .job-details > summary, .queue-options-body summary { width: fit-content; padding: 4px 0; cursor: pointer; }
-:root body .item summary { font-size: 12px; }
+:root body .item summary { font-size: calc(12px * var(--text-size, 1)); }
 .item .job-details[open] { padding-bottom: 6px; }
 .job-details textarea { width: 100%; }
 :root body .convert-bar {
@@ -71,7 +71,7 @@ html:not([data-layout=list]) #message:not(:empty) { position: sticky; top: 8px; 
 #setup .steps { margin: 10px 0 6px; }
 #setup #workflow-help { margin: 8px 0; }
 #profile-options .rule-row, .rule-headings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; margin-block: 10px; }
-.rule-headings { color: var(--theme-muted); font-size: 12px; }
+.rule-headings { color: var(--theme-muted); font-size: calc(12px * var(--text-size, 1)); }
 #profile-options select { min-width: 0; }
 #profile-options #downmix-list .rule-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 #profile-options details { border-top: 1px solid var(--theme-border); padding-block: 12px; margin-block: 12px; }

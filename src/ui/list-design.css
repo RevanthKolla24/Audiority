@@ -2,24 +2,21 @@
    SPDX-License-Identifier: LicenseRef-Audiority-1.0 */
 /* New design, and the shared base for Receiver and Glass. Every rule is scoped so Classic keeps its own layout. */
 html:not([data-layout=list]) .list-only { display: none !important; }
-#design-choice { display: flex; gap: 8px; margin: 8px 0 20px; }
-#design-choice button { min-width: 110px; }
-#design-choice button[aria-pressed=true] { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); font-weight: 600; }
 html[data-inset-title]:not([data-layout=list]) body .sidebar { padding-top: 48px; }
 html[data-inset-title] :is(.sidebar, main > header) { -webkit-app-region: drag; }
 html[data-inset-title] :is(button, input, select, summary, details) { -webkit-app-region: no-drag; }
 
 html:root[data-layout=list][data-platform] body {
-  display: grid; grid-template-columns: 208px minmax(0, 1fr); height: 100vh; overflow: hidden; font-size: 14px;
+  display: grid; grid-template-columns: 208px minmax(0, 1fr); height: 100vh; overflow: hidden; font-size: calc(14px * var(--text-size, 1));
 
-  button, select, input:not([type=checkbox], [type=color]) { min-height: 32px; font-size: 14px; border-radius: 7px; }
+  button, select, input:not([type=checkbox], [type=color]) { min-height: 32px; font-size: calc(14px * var(--text-size, 1)); border-radius: 7px; }
   /* Windows controls are taller than Mac ones throughout the app. */
   &:is([data-platform=win32] body) :is(button, select, input:not([type=checkbox], [type=color])) { min-height: 36px; border-radius: 4px; }
   &:is([data-platform=win32] body) #list-menu > summary { padding-block: 7px; border-radius: 4px; }
   button { padding: 5px 13px; }
   select, input:not([type=checkbox], [type=color]) { padding: 5px 9px; margin-top: 0; background: var(--theme-surface); }
-  summary { color: var(--theme-text); font-weight: 400; font-size: 14px; }
-  .meta, .notice, .warning-text, .error, .check, .setup-card label, .setup-card h3, legend, .capability, .capability .meta, .theme-preset, .stats-row, #import-result, #import-progress { font-size: 14px; line-height: 1.5; }
+  summary { color: var(--theme-text); font-weight: 400; font-size: calc(14px * var(--text-size, 1)); }
+  .meta, .notice, .warning-text, .error, .check, .setup-card label, .setup-card h3, legend, .capability, .capability .meta, .stats-row, #import-result, #import-progress { font-size: calc(14px * var(--text-size, 1)); line-height: 1.5; }
   .setup-card label { margin: 14px 0 6px; }
   .setup-card label.check { margin: 10px 0; }
 
@@ -43,7 +40,7 @@ html:root[data-layout=list][data-platform] body {
   }
   #sidebar-profile { margin-top: auto; padding: 18px 0 0; }
   #sidebar-profile .workspace-profile { display: grid; grid-template-columns: auto 1fr; gap: 6px; margin: 0; }
-  #sidebar-profile label { grid-column: 1 / -1; padding-left: 10px; font-size: 14px; }
+  #sidebar-profile label { grid-column: 1 / -1; padding-left: 10px; font-size: calc(14px * var(--text-size, 1)); }
   #sidebar-profile #profile-picker { grid-column: 1 / -1; width: 100%; }
   #sidebar-profile button { padding-inline: 10px; white-space: nowrap; }
   #profile-actions-menu { grid-column: 1 / -1; }
@@ -53,7 +50,7 @@ html:root[data-layout=list][data-platform] body {
   main { margin: 0; padding: 0; max-width: none; height: 100vh; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--theme-background); position: relative; }
   main.with-inspector { padding-right: 300px; }
   main > header { flex: none; min-height: 54px; margin: 0; padding: 0 16px; gap: 12px; border-bottom: 1px solid var(--theme-border); }
-  h1 { font-size: 16px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+  h1 { font-size: calc(16px * var(--text-size, 1)); font-weight: 600; letter-spacing: 0; white-space: nowrap; }
   #list-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
   #list-search { width: 150px; min-width: 70px; flex: 0 1 150px; }
   .import-controls { display: flex; flex-wrap: nowrap; order: -1; margin: 0; padding: 0; gap: 8px; border: 0; background: transparent; white-space: nowrap; }
@@ -85,7 +82,7 @@ html:root[data-layout=list][data-platform] body {
   /* A long summary scrolls by itself, so it cannot push Convert out of the window. */
   #import-report { max-height: 30vh; overflow: auto; }
   #drop { margin: auto; padding: 24px; border: 0; background: transparent; }
-  #drop h2 { font-size: 22px; font-weight: 600; margin: 0; }
+  #drop h2 { font-size: calc(22px * var(--text-size, 1)); font-weight: 600; margin: 0; }
   #drop p { color: var(--theme-muted); }
 
   #list-view { flex: 1; min-height: 0; overflow: auto; }
@@ -112,14 +109,14 @@ html:root[data-layout=list][data-platform] body {
 
   .convert-bar { position: static; flex: none; min-height: 56px; margin: 0; padding: 8px 16px; flex-wrap: nowrap; gap: 12px; background: var(--theme-background); border-top: 1px solid var(--theme-border); }
   .convert-bar[hidden] { display: none; }
-  .convert-bar #folder { flex: 0 1 auto; min-width: 90px; max-width: 46%; margin: 0; font-size: 14px; }
+  .convert-bar #folder { flex: 0 1 auto; min-width: 90px; max-width: 46%; margin: 0; font-size: calc(14px * var(--text-size, 1)); }
   .convert-bar #destination { font-size: inherit; }
-  .convert-bar #summary { flex: 1; min-width: 0; color: var(--theme-muted); font-size: 14px; }
+  .convert-bar #summary { flex: 1; min-width: 0; color: var(--theme-muted); font-size: calc(14px * var(--text-size, 1)); }
   .queue-footer-actions { flex-wrap: nowrap; }
 
   #inspector { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; padding: 18px; overflow: auto; background: color-mix(in srgb, var(--theme-sidebar) 45%, var(--theme-surface)); border-left: 1px solid var(--theme-border); overflow-wrap: anywhere; }
-  #inspector h2 { margin: 0 0 4px; font-size: 16px; line-height: 1.3; font-weight: 600; }
-  #inspector h3 { margin: 22px 0 6px; font-size: 14px; font-weight: 600; }
+  #inspector h2 { margin: 0 0 4px; font-size: calc(16px * var(--text-size, 1)); line-height: 1.3; font-weight: 600; }
+  #inspector h3 { margin: 22px 0 6px; font-size: calc(14px * var(--text-size, 1)); font-weight: 600; }
   #inspector > p { margin: 0 0 10px; }
   #inspector ul { list-style: none; margin: 0 0 12px; padding: 0; }
   #inspector li { display: grid; gap: 3px; padding: 10px 0; border-top: 1px solid var(--theme-border); }
@@ -150,11 +147,11 @@ html:root[data-layout=list][data-platform] body {
   #settings-page .settings-nav { gap: 2px; padding: 0 0 12px; margin-bottom: 6px; }
   #settings-page .settings-nav button { border: 0; }
   #settings-page .settings-nav button[aria-current] { background: color-mix(in srgb, var(--theme-text) 11%, transparent); }
-  .setup-card h2 { font-size: 16px; font-weight: 600; letter-spacing: 0; margin: 14px 0 8px; }
+  .setup-card h2 { font-size: calc(16px * var(--text-size, 1)); font-weight: 600; letter-spacing: 0; margin: 14px 0 8px; }
   #statistics-page .setup-card { padding: 4px 0; border: 0; border-radius: 0; background: transparent; max-width: 760px; }
   .stats-grid { gap: 0 28px; max-width: 760px; margin-top: 12px; }
   .stat-card { padding: 12px 0; border: 0; border-top: 1px solid var(--theme-border); border-radius: 0; background: transparent; gap: 2px; }
-  .stat-card strong { font-size: 20px; }
+  .stat-card strong { font-size: calc(20px * var(--text-size, 1)); }
   .settings-save-bar { padding: 12px 0; }
   .settings-explanation, #settings-page details { border: 0; padding: 0; }
 }
