@@ -473,7 +473,8 @@ function updateControls() {
   const editWait = running ? 'You can edit the profile when the conversion finishes.' : importing ? 'You can edit the profile when the files are added.'
     : checking || profileOperationPending ? 'You can edit the profile in a moment.' : '';
   $('settings-edit-profile').disabled = !!editWait;
-  $('settings-edit-profile-note').textContent = editWait;
+  // A screen reader announces each write, and this runs many times during a conversion.
+  if ($('settings-edit-profile-note').textContent !== editWait) $('settings-edit-profile-note').textContent = editWait;
   for (const id of ['rename-profile', 'duplicate-profile', 'delete-profile']) $(id).disabled = recoveryBusy || running || importing || profileOperationPending;
   if (typeof renderProfiles === 'function') renderProfiles();
   $('summary').textContent = running && queuePaused ? 'Queue Paused. Movies already converting will finish.' : running ? listDesign() ? '' : 'Processing locally' : blocked ? listDesign() ? 'Some movies need a choice before they can convert.' : 'Some jobs are blocked. Review their warnings.' : '';
