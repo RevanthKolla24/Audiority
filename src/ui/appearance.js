@@ -51,6 +51,7 @@ function applyChoices() {
   const style = document.documentElement.style;
   const set = (name, value) => value ? style.setProperty(name, value) : style.removeProperty(name);
   set('--text-size', { small: '0.9', large: '1.15' }[appearanceData.state.textSize]);
+  document.documentElement.dataset.textSize = appearanceData.state.textSize || 'normal';
   set('--theme-deckAccent', appearanceData.deckAccent);
 }
 function themeOptions(select, value) {

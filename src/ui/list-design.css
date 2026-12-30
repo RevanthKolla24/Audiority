@@ -7,7 +7,7 @@ html[data-inset-title] :is(.sidebar, main > header) { -webkit-app-region: drag; 
 html[data-inset-title] :is(button, input, select, summary, details) { -webkit-app-region: no-drag; }
 
 html:root[data-layout=list][data-platform] body {
-  display: grid; grid-template-columns: 208px minmax(0, 1fr); height: 100vh; overflow: hidden; font-size: calc(14px * var(--text-size, 1));
+  display: grid; grid-template-columns: calc(208px * max(1, var(--text-size, 1))) minmax(0, 1fr); height: 100vh; overflow: hidden; font-size: calc(14px * var(--text-size, 1));
 
   button, select, input:not([type=checkbox], [type=color]) { min-height: 32px; font-size: calc(14px * var(--text-size, 1)); border-radius: 7px; }
   /* Windows controls are taller than Mac ones throughout the app. */
@@ -159,7 +159,7 @@ html:root[data-layout=list][data-platform][data-inset-title] body .sidebar { pad
 html:root[data-layout=list][data-platform].compact body #list tbody > tr > * { padding-block: 5px; }
 @media (max-width: 1080px) {
   html:root[data-layout=list][data-platform] body {
-    grid-template-columns: 176px minmax(0, 1fr);
+    grid-template-columns: calc(176px * max(1, var(--text-size, 1))) minmax(0, 1fr);
     main.with-inspector { padding-right: 256px; }
     #inspector { width: 256px; padding: 16px 14px; }
     #list :is(th, td):nth-child(4) { display: none; }
@@ -176,6 +176,8 @@ html:root[data-layout=list][data-platform].compact body #list tbody > tr > * { p
   html:root[data-design=list][data-platform] body {
     main.with-inspector { padding-right: 208px; }
     #inspector { width: 208px; }
+    /* With large text the controls no longer fit beside the title. */
+    &:is([data-text-size=large] body) :is(main > header, #list-tools) { flex-wrap: wrap; row-gap: 6px; }
   }
 }
 /* Large text or browser zoom: stack the panel under the list and let the page scroll. */

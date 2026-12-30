@@ -434,8 +434,8 @@ app.on('browser-window-created', (_event, window) => {
       await execute(`document.querySelector('[data-settings="appearance"]').click()`);
       assert.equal(await execute(`!$('appearance-panel').hidden && $('about-panel').hidden && !$('theme-form').closest('#app-settings-form')`), true);
       await execute(`document.getElementById('theme-select').value='graphite'; document.getElementById('theme-select').dispatchEvent(new Event('change'))`);
-      await waitFor(`document.documentElement.dataset.theme === 'graphite' && !document.getElementById('theme-create').disabled`);
-      await execute(`document.getElementById('theme-create').click(); document.getElementById('theme-name').value='Custom smoke theme'; document.querySelector('#theme-colors input[data-token="accent"]').value='#77bbcc'; document.getElementById('theme-form').dispatchEvent(new Event('input')); document.getElementById('theme-form').requestSubmit()`);
+      await waitFor(`document.documentElement.dataset.theme === 'graphite' && !document.getElementById('theme-edit').disabled`);
+      await execute(`document.getElementById('theme-edit').click(); document.getElementById('theme-name').value='Custom smoke theme'; document.querySelector('#theme-colors input[data-token="accent"]').value='#77bbcc'; document.getElementById('theme-form').dispatchEvent(new Event('input')); document.getElementById('theme-form').requestSubmit()`);
       await waitFor(`document.getElementById('theme-select').options.length === 16 && document.getElementById('theme-form').hidden`);
       assert.equal(await execute(`document.documentElement.style.getPropertyValue('--theme-accent')`),'#77bbcc');
       await execute(`document.getElementById('theme-edit').click(); document.getElementById('theme-name').value='Edited smoke theme'; document.getElementById('theme-form').requestSubmit()`);
@@ -546,7 +546,7 @@ app.on('browser-window-created', (_event, window) => {
       assert.ok(Object.values(pathLayout).every(Boolean), JSON.stringify(pathLayout));
       dialog.showOpenDialog = originalDialog;
       await execute(`document.getElementById('nav-settings').click()`);
-      await waitFor(`!document.getElementById('settings-page').hidden && document.querySelectorAll('#theme-presets button').length === 15`);
+      await waitFor(`!document.getElementById('settings-page').hidden && document.querySelectorAll('#theme-select optgroup').length === 3`);
       await execute(`$('pref-outputSuffix').value='.unsaved-test'; $('pref-outputSuffix').dispatchEvent(new Event('input', { bubbles: true }))`);
       assert.equal(await execute(`$('settings-dirty').textContent === 'Unsaved changes' && !$('settings-discard').hidden`), true);
       await execute(`showSettingsCategory('audio'); showSettingsCategory('files')`);
@@ -564,7 +564,9 @@ app.on('browser-window-created', (_event, window) => {
         await execute(`$('settings-save').scrollIntoView({ block: 'nearest' })`);
         assert.equal(await execute(`$('settings-save').getBoundingClientRect().bottom <= innerHeight + 1`), true);
       } finally { window.setSize(...settingsSize); }
-      await execute(`document.getElementById('pref-compact').checked=true; document.getElementById('pref-reducedMotion').checked=true; document.getElementById('pref-outputSuffix').value='.compatible'; document.getElementById('pref-inspectionConcurrency').value='3'; document.getElementById('app-settings-form').requestSubmit()`);
+      // Spacing and motion are saved as soon as they are ticked.
+      for (const id of ['pref-compact', 'pref-reducedMotion']) { await execute(`$('${id}').click()`); await waitFor(`!themePending && $('${id}').checked`); }
+      await execute(`document.getElementById('pref-outputSuffix').value='.compatible'; document.getElementById('pref-inspectionConcurrency').value='3'; document.getElementById('app-settings-form').requestSubmit()`);
       await waitFor(`document.getElementById('settings-result').textContent === 'Settings saved.'`);
       fs.writeFileSync(path.join(os.tmpdir(), 'audiority-settings-preview.png'), (await capture('settings')).toPNG());
       const prefs = JSON.parse(fs.readFileSync(path.join(userData, 'app-settings.json'), 'utf8'));

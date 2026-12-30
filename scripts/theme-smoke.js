@@ -201,15 +201,15 @@ app.on('browser-window-created', (_e, window) => {
       await run(`$('nav-settings').click(); document.querySelector('[data-settings="appearance"]').click()`);
       await run(`$('theme-edit').click()`);
       const contrastNote = await run(`$('theme-contrast').textContent`);
-      for (const pair of ['accent on background', 'accent on surface', 'accent on hover']) assert.match(contrastNote, new RegExp(pair), 'a dark accent on a dark theme is reported');
+      for (const pair of ['Buttons and highlights on window background', 'Buttons and highlights on panels', 'Buttons and highlights on pointed-at item']) assert.match(contrastNote, new RegExp(pair), 'a dark accent on a dark theme is reported');
       await run(`void ($('theme-name').value = 'Draft in progress', $('theme-name').dispatchEvent(new Event('input', { bubbles: true })))`);
       const draftKept = async what => {
         assert.deepEqual(await run(`[$('theme-form').hidden, $('theme-name').value]`), [false, 'Draft in progress'], `${what} keeps the draft`);
       };
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(userData, 'exported.json') });
-      await run(`$('theme-export').click()`); await changed(); await draftKept('exporting');
+      await run(`$('look-share').click()`); await changed(); await draftKept('exporting');
       dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
-      await run(`$('theme-import').click()`); await changed(); await draftKept('cancelling an import');
+      await run(`$('look-open').click()`); await changed(); await draftKept('cancelling an import');
       await run(`$('theme-discard').click()`);
       // A save that fails: the folder cannot take the backup copy.
       const backup = path.join(userData, 'appearance.json.bak');
@@ -239,10 +239,10 @@ app.on('browser-window-created', (_e, window) => {
       await design('glass');
       assert.deepEqual([saved().activeId, saved().chosen], ['clean-light', true]);
       // The button goes through the real handler and lets the design bring its own colors again.
-      await run(`$('theme-reset').click()`); await changed();
+      await run(`void (window.confirm = () => true, $('theme-reset').click())`); await changed();
       assert.equal(await run(`$('theme-error').textContent`), '');
-      assert.deepEqual([saved().activeId, saved().chosen], ['glass', undefined]);
-      await design('list');
+      assert.deepEqual([saved().design, saved().activeId, saved().chosen], ['list', 'clean-light', undefined]);
+      await design('glass'); await design('list');
       assert.deepEqual([await run(`$('theme-select').value`), saved().activeId], ['clean-light', 'clean-light']);
 
       if (process.argv.includes('--checks-only')) { clearTimeout(timeout); app.exit(0); return; }
@@ -276,6 +276,38 @@ app.on('browser-window-created', (_e, window) => {
           if (results.slice(first).some(r => r.ratio < r.need)) {
             console.log(`Measuring ${design} ${theme.id} again.`);
             results.length = first; await pause(500); await combination();
+          }
+        }
+      }
+      // Accent colors at the extremes, on a light and a dark theme in every design: links, rings, rows and button text.
+      for (const design of ['list', 'classic', 'receiver', 'glass']) {
+        await run(`changeTheme({ type: 'design', design: '${design}' })`);
+        await waitFor(`document.documentElement.dataset.design === '${design}' && !themePending`);
+        for (const [theme, accent] of [['clean-light', '#ffffff'], ['clean-light', '#ffff00'], ['graphite', '#000000'], ['graphite', '#808080']]) {
+          step = `${design} ${theme} ${accent}`;
+          await run(`changeTheme({ type: 'select', id: '${theme}' })`); await changed();
+          await run(`changeTheme({ type: 'accent', color: '${accent}' })`); await changed();
+          const where = { design, theme: `${theme} with ${accent}`, page: 'queue' };
+          await run(`$('nav-queue').click()`); await pause(20);
+          if (design === 'classic') await measure(where);
+          else { await run(`void document.querySelectorAll('#list tbody tr')[0].click()`); await pause(20); await measure(where); await measureSelection(where); }
+        }
+      }
+      await run(`changeTheme({ type: 'accent', color: '' })`); await changed();
+      // Large and Small text change every piece of text, so no size was left fixed.
+      for (const design of ['list', 'classic', 'receiver', 'glass']) {
+        step = `${design} text size`;
+        await run(`changeTheme({ type: 'design', design: '${design}' })`); await changed();
+        for (const [page, open] of [['queue', `$('nav-queue').click()`], ['settings', `$('nav-settings').click(), document.querySelector('[data-settings="appearance"]').click()`]]) {
+          const sizes = () => run(`[...document.querySelectorAll('body *')].map(node => node.checkVisibility() && [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim()) && !node.closest('svg, option') ? [__name(node) + ' ' + node.textContent.trim().slice(0, 20), parseFloat(getComputedStyle(node).fontSize)] : null)`);
+          await run(`void (${open})`); await pause(100);
+          const normal = await sizes();
+          for (const [size, factor] of [['large', 1.15], ['small', 0.9]]) {
+            await run(`changeTheme({ type: 'textSize', size: '${size}' })`); await changed(); await pause(100);
+            const now = await sizes();
+            const fixed = normal.flatMap((entry, i) => entry && now[i] && Math.abs(now[i][1] / entry[1] - factor) > 0.02 ? [`${entry[0]}: ${entry[1]} → ${now[i][1]}`] : []);
+            assert.deepEqual(fixed, [], `${design} ${page} at ${size}`);
+            await run(`changeTheme({ type: 'textSize', size: 'normal' })`); await changed();
           }
         }
       }

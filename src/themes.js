@@ -64,10 +64,12 @@ const modes = ['light', 'dark'], fallback = { light: designThemes.list, dark: 'g
 // The theme on screen: the picked one, or while following the computer, the one for its light or dark setting.
 const shownId = (state, dark) => state.system ? state.system[dark ? 'dark' : 'light'] : state.activeId;
 // The first of these shades, from `color` toward black or white, that is readable as text on all of `behind`.
-function readableOn(color, behind, need = 4.5) {
+// `edges` are backgrounds where the color only draws a ring or a bar, which needs 3:1.
+function readableOn(color, behind, edges = []) {
   const worst = shade => Math.min(...behind.map(back => contrast(shade, back)));
+  const passes = shade => worst(shade) >= 4.5 && edges.every(back => contrast(shade, back) >= 3);
   const [first, second] = worst('#ffffff') > worst('#000000') ? ['#ffffff', '#000000'] : ['#000000', '#ffffff'];
-  for (const end of [first, second]) for (let step = 0; step <= 40; step++) { const shade = mix(color, end, step / 40); if (worst(shade) >= need) return shade; }
+  for (const end of [first, second]) for (let step = 0; step <= 40; step++) { const shade = mix(color, end, step / 40); if (passes(shade)) return shade; }
   return first;
 }
 const textOn = color => contrast(color, '#ffffff') >= contrast(color, '#000000') ? '#ffffff' : '#000000';
@@ -75,8 +77,9 @@ const textOn = color => contrast(color, '#ffffff') >= contrast(color, '#000000')
 // A color too faint for the theme's backgrounds is shaded until links, rings and the selected row can be read.
 function drawnTheme(theme, accent) {
   if (!accent) return theme;
-  const { background, surface, sidebar, hover } = theme.colors;
-  const shade = readableOn(accent.toLowerCase(), [background, surface, sidebar, hover]);
+  const { background, surface, sidebar, hover, text } = theme.colors;
+  // Glass lifts its selected row toward the text color in dark themes.
+  const shade = readableOn(accent.toLowerCase(), [background, surface, sidebar, hover], theme.mode === 'dark' ? [mix(surface, text, 0.24)] : []);
   return { ...theme, colors: { ...theme.colors, accent: shade, accentText: textOn(shade) } };
 }
 // Receiver's metal front panel is light in every theme, so its buttons need their own shade.
